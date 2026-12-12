@@ -194,3 +194,22 @@ class Triage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pipeline(unittest.TestCase):
+    def test_stages_tracks_duplicates_and_dependency_applicability(self):
+        doc = {"findings": [
+            {"id": "a", "tool": "sdi-drift-audit", "rule_id": "r1", "cwe": "CWE-362", "file": "p.java", "line": 37, "verdict": "needs_validation", "severity": "LOW", "corroborated_by": []},
+            {"id": "b", "tool": "sdi-drift-audit", "rule_id": "r2", "cwe": "CWE-362", "file": "p.java", "line": 37, "verdict": "needs_validation", "severity": "LOW", "corroborated_by": []},
+            {"id": "d", "tool": "osv-scanner", "rule_id": "GHSA-x", "cwe": "CWE-1395", "category": "dependencies", "file": "pom.xml", "line": 0, "verdict": "needs_validation", "severity": "HIGH", "corroborated_by": []},
+            {"id": "r", "tool": "semgrep", "rule_id": "md5", "cwe": "CWE-328", "file": "u.go", "line": 11, "verdict": "rejected", "severity": "LOW", "corroborated_by": [],
+             "evidence": {"review": {"verifier": {"verdict": "rejected"}}}},
+            {"id": "c", "tool": "semgrep", "rule_id": "sqli", "cwe": "CWE-89", "file": "s.py", "line": 3, "verdict": "needs_validation", "severity": "HIGH", "corroborated_by": ["bandit:B608@3"]}]}
+        TR.triage(doc, tempfile.mkdtemp())
+        f = {x["id"]: x for x in doc["findings"]}
+        self.assertEqual(len(f), 5)                                                      # nothing merged or dropped
+        self.assertEqual(f["b"]["evidence"]["possible_duplicate_of"], "a")
+        self.assertEqual(f["a"]["evidence"]["track"], "business_logic"); self.assertEqual(f["d"]["evidence"]["track"], "dependency")
+        self.assertIn("not analysed", f["d"]["evidence"]["applicability"])
+        self.assertEqual(f["r"]["evidence"]["pipeline_stage"], "criticized"); self.assertEqual(f["r"]["evidence"]["criticism"], "rejected")
+        self.assertEqual(f["c"]["evidence"]["pipeline_stage"], "correlated"); self.assertEqual(f["a"]["evidence"]["pipeline_stage"], "contextual")

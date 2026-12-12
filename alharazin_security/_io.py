@@ -33,3 +33,12 @@ def jload(path, mode="r", *, encoding=None):
 def jdump(obj, path, mode="w", *, encoding=None, **kw):
     with open(path, mode, encoding=encoding) as fh:
         json.dump(obj, fh, **kw)
+
+
+def nofollow_write(data, path, *, encoding="utf-8"):
+    """Create or truncate `path` without following a symlink at the final component (RR-2): a planted link makes this fail (ELOOP) instead of
+    redirecting the write. Text is encoded with `encoding`; bytes are written as they are."""
+    import os
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data if isinstance(data, (bytes, bytearray)) else data.encode(encoding))

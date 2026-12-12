@@ -55,14 +55,17 @@ def _no_symlink_below(path: str, root: str) -> None:
 def _docker_host() -> Optional[str]:
     """The owner's Docker endpoint, resolved once at start from the owner's environment (T12/T16): the child gets DOCKER_HOST explicitly,
     so the scrubbed environment cannot silently lose Docker and fall back to the host."""
-    if os.environ.get("DOCKER_HOST"):
-        return os.environ["DOCKER_HOST"]
+    # RR-3: ask the docker CLI for the endpoint of the context it would use itself (its own precedence of DOCKER_HOST, DOCKER_CONTEXT and the
+    # current context), instead of re-implementing that precedence. Only a local unix socket is accepted: a remote or TLS daemon cannot
+    # bind-mount the runner's private clone, so such endpoints fail closed.
     try:
         out = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], capture_output=True, text=True, timeout=20)
         h = out.stdout.strip()
-        return h if out.returncode == 0 and h else None
     except (OSError, subprocess.SubprocessError):
         return None
+    if out.returncode != 0 or not h:
+        return None
+    return h if h.startswith("unix://") else None
 
 
 class Config:
@@ -83,6 +86,8 @@ class Config:
         if not self.key or len(self.key) < 32:
             raise RunnerError("--key-file must hold at least 32 bytes")
         self.plan_file = os.path.abspath(plan_file)
+        if _inside(self.plan_file, self.repo) or _inside(self.plan_file, self.spool):
+            raise RunnerError("--plan-file must be outside the repository and the spool (copy the approved plan out first; the agent can write there)")
         self.approved = set(approved)
         if not self.approved or not all(_HEX64.fullmatch(a) for a in self.approved):
             raise RunnerError("--approved-plan needs at least one 64-hex plan fingerprint")
@@ -218,12 +223,28 @@ def verify_audit(evidence_dir: str, key: bytes, expect_head: Optional[str] = Non
             probs.append(f"result {n}: not bound to its directory"); continue
         if completed.get(n) != res.get("mac"):
             probs.append(f"result {n}: no matching `completed` audit record")
-        for relp, h in (res.get("outputs_sha256") or {}).items():
-            fp = os.path.join(rd, n, relp)
+        recorded = res.get("outputs_sha256") if isinstance(res.get("outputs_sha256"), dict) else {}
+        for relp, h in recorded.items():
+            fp = os.path.join(rd, n, str(relp))
             if not _inside(fp, os.path.join(rd, n)) or not os.path.isfile(fp) or _sha_file(fp) != h:
                 probs.append(f"result {n}: output {relp} missing or changed")
+        for dp, dns, fns in os.walk(os.path.join(rd, n)):              # RR-5: nothing stored that the signed manifest does not list
+            for x in dns + fns:
+                fp = os.path.join(dp, x); relp = os.path.relpath(fp, os.path.join(rd, n))
+                if os.path.islink(fp):
+                    probs.append(f"result {n}: unexpected symlink {relp}")
+                elif os.path.isfile(fp) and relp not in recorded and relp != "result.json":
+                    probs.append(f"result {n}: file {relp} is not in the signed manifest")
     for n in set(completed) - stored:
         probs.append(f"audit says {n} completed but its result is missing")
+    accepted = {r.get("nonce") for r in recs if r.get("event") == "accepted"}
+    finished = {r.get("nonce") for r in recs if r.get("event") in ("completed", "rejected")}
+    for n in sorted(x for x in accepted - finished if x):
+        probs.append(f"request {n} was accepted but never finished (interrupted run)")
+    if os.path.isdir(rd):
+        for n in sorted(os.listdir(rd)):
+            if n not in stored and n not in accepted:
+                probs.append(f"run directory {n} has no audit record")
     return not probs, probs
 
 
@@ -477,7 +498,15 @@ def serve(cfg: Config, once: bool = False, poll: float = 0.5) -> int:
         _audit(cfg, {"event": "start", "repo": cfg.repo, "allow": list(cfg.allow), "approved": sorted(cfg.approved), "base": cfg.base,
                      "runner": VERSION, "cli": cfg.cli, "docker_host": cfg.docker_host})
         while done < cfg.max_requests:
-            qfd, rfd = cfg.dirfd("requests"), cfg.dirfd("results")
+            try:
+                qfd, rfd = cfg.dirfd("requests"), cfg.dirfd("results")
+            except RunnerError as e:
+                # adversarial review F3: a swapped spool folder must not end the runner; record it, refuse to read through it, keep going
+                _audit(cfg, {"event": "spool_refused", "reason": str(e)[:200]})
+                if once:
+                    raise
+                time.sleep(max(poll, 2.0))
+                continue
             try:
                 names = []
                 with os.scandir(qfd) as it:

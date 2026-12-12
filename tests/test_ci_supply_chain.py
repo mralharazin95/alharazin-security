@@ -47,6 +47,8 @@ class SupplyChain(unittest.TestCase):
             self.assertNotIn("workflow_run", t)
             self.assertNotRegex(t, r"secrets\s*[\.\[]", "no job may read repository secrets")
             self.assertNotIn("github.token", t); self.assertNotIn("GITHUB_TOKEN", t)
+            self.assertNotRegex(t, r"github\s*\[\s*['\"]token", "indexed token access")                       # RR-11
+            self.assertNotRegex(t, r"toJSON\s*\(\s*(secrets|github)\s*\)", "whole-context serialisation")
 
     def test_checkout_never_persists_credentials(self):
         for p in FLOWS:
@@ -69,13 +71,13 @@ class SupplyChain(unittest.TestCase):
     def test_tool_installs_are_version_pinned(self):
         for p in FLOWS:
             t = code(p)
-            for ln in re.findall(r"pip3? install ([^\n]+)", t):
+            for ln in re.findall(r"pip3?\s+install\s+([^\n]+)", t):
                 for pkg in ln.split():
                     self.assertFalse(pkg.startswith("-"), f"pip options (index URLs, -r files, ...) are not allowed: {pkg}")
                     self.assertRegex(pkg, r"^[A-Za-z0-9_.-]+==[0-9][\w.]*$", f"unpinned package: {pkg}")
             self.assertNotRegex(t, r"\bpip3\b|\buv\b|\bpipx\b|\bnpm\b|\byarn\b|\bpnpm\b|\bgem install\b|\bcargo install\b|\bgo install\b|gh release download|\bwget\b",
                                 "only `python -m pip install` with pinned versions and checksum-verified curl downloads are allowed")
-            for ln in re.findall(r"apt-get install[^\n]*", t):
+            for ln in re.findall(r"\bapt(?:-get)?\s+install[^\n]*", t):
                 self.assertEqual(ln, "apt-get install -y bubblewrap openssl", "new apt packages need a recorded decision")
 
     def test_runner_images_are_fixed_and_no_caches_or_artifacts(self):
@@ -102,6 +104,36 @@ class PolicyBites(unittest.TestCase):
         self.assertRegex("  id-token: 'write'", r"""(?i):\s*['"]?write\b""")
         self.assertRegex("${{ secrets['X'] }}", r"secrets\s*[\.\[]")
         self.assertNotEqual("apt-get install -y bubblewrap openssl curl", "apt-get install -y bubblewrap openssl")
+
+
+class MutatedFixtures(unittest.TestCase):
+    """RR-11: the production checks run against mutated copies of the real workflow, not just against single expressions."""
+
+    def run_policy(self, text):
+        import tempfile, shutil
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".github", "workflows")); p = os.path.join(d, ".github", "workflows", "ci.yml")
+        open(p, "w").write(text)
+        global FLOWS
+        old = FLOWS; FLOWS = [p]
+        try:
+            res = unittest.TextTestRunner(stream=open(os.devnull, "w")).run(unittest.defaultTestLoader.loadTestsFromTestCase(SupplyChain))
+        finally:
+            FLOWS = old
+        return res.wasSuccessful()
+
+    def test_each_mutation_is_caught_and_the_real_file_passes(self):
+        real = text(FLOWS[0])
+        self.assertTrue(self.run_policy(real))
+        for bad in (real.replace("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@v4", 1),
+                    real.replace("contents: read", "contents: 'write'", 1),
+                    real + "\n      - run: echo ${{ github['token'] }}\n",
+                    real + "\n      - run: echo '${{ toJSON(secrets) }}'\n",
+                    real.replace("python -m pip install bandit==1.9.4", "python -m pip  install bandit", 1),
+                    real.replace("sudo apt-get update && sudo apt-get install -y bubblewrap openssl", "sudo apt install -y bubblewrap openssl curl", 1),
+                    real.replace("persist-credentials: false", "persist-credentials: true", 1)):
+            self.assertNotEqual(bad, real)
+            self.assertFalse(self.run_policy(bad), bad[:0] or "mutation not caught")
 
 
 class CompositeAction(unittest.TestCase):

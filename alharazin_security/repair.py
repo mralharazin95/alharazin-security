@@ -830,6 +830,11 @@ def pr_body(res: dict) -> str:
 HOST_AGENT_ISOLATION = "not isolated by Alharazin Security: the host agent ran with the host's own permissions"
 
 
+def _config_rels(plan: dict) -> List[str]:
+    from .fixplan import config_rel
+    return [r for r in (config_rel(plan, p) for p in plan.get("config_files", {})) if r]
+
+
 def config_from_plan(plan: dict, out_dir: Optional[str] = None) -> "FixConfig":
     """The only way a plan becomes gate settings: every gate on, nothing extra allowed, values exactly as the user authorized."""
     g = plan["gates"]
@@ -837,7 +842,9 @@ def config_from_plan(plan: dict, out_dir: Optional[str] = None) -> "FixConfig":
         raise RuntimeError("the plan relaxes a gate; plans with relaxed gates are refused")
     sbp = plan["sandbox"]
     return FixConfig(repo=plan["repo"], scan_cmd=plan["scan_cmd"], test_cmd=plan["test_cmd"], agent_cmd="", max_lines=int(plan["max_lines"]),
-                     timeout=int(plan["timeout"]), out_dir=out_dir or plan["out_dir"], protect=list(plan.get("protect", [])) + list(plan["config_files"]),
+                     timeout=int(plan["timeout"]), out_dir=out_dir or plan["out_dir"],
+                     # RR-1: diff paths are repository-relative, so config files inside the repository are protected by their relative path
+                     protect=list(plan.get("protect", [])) + list(plan["config_files"]) + _config_rels(plan),
                      allow=[], pass_env=list(plan.get("pass_env", [])), config_files=list(plan["config_files"]), noise_check=True, clean_verify=True,
                      security_tests=list(plan["security_tests"]), security_test_files=list(plan["security_test_files"]), revert_check=True,
                      playbook_gate=True, sandbox=sbp["mode"], sandbox_image=sbp["image"], sandbox_scope=sbp["scope"], scanner_image=sbp.get("scanner_image", ""))

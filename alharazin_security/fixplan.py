@@ -186,11 +186,29 @@ def load_plan(path: str, expect_sha: Optional[str] = None) -> (Dict, str):
     return plan, got
 
 
+def config_rel(plan: Dict, path: str) -> Optional[str]:
+    """Repository-relative form of a plan config file that lives inside the plan's repository, else None (RR-1)."""
+    root = os.path.realpath(plan.get("repo") or "")
+    ap = os.path.realpath(path)
+    if root and (ap == root or ap.startswith(root + os.sep)):
+        return os.path.relpath(ap, root).replace(os.sep, "/")
+    return None
+
+
 def integrity_problems(plan: Dict, repo: str) -> List[str]:
     """Everything the plan froze that has changed since. Any entry means: refuse to grade."""
     probs = []
     for p, want in plan.get("config_files", {}).items():
-        if not os.path.isfile(p):
+        rel = config_rel(plan, p)
+        if rel is not None:
+            # RR-1: a config file inside the repository is judged by its COMMITTED content at the base (what the scanner worktrees use),
+            # in the repository being evaluated - never by the mutable workspace copy and never by a path in another checkout
+            r = subprocess.run(["git", "show", f"{plan['base']}:{rel}"], cwd=repo, capture_output=True)
+            if r.returncode != 0:
+                probs.append(f"scanner config / rule file is not committed at the base: {rel}")
+            elif _sha_bytes(r.stdout) != want:
+                probs.append(f"scanner config / rule file at the base no longer matches the plan: {rel}")
+        elif not os.path.isfile(p):
             probs.append(f"scanner config / rule file is gone: {p}")
         elif _sha_file(p) != want:
             probs.append(f"scanner config / rule file changed since the plan: {p}")

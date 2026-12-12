@@ -563,6 +563,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     chunk = r.read1(8192) if hasattr(r, "read1") else r.read(8192)
                     if not chunk:
                         break
+                    if bud.clock() - bud.t0 > lim["max_total_seconds"]:
+                        self._ok = False                                          # RR-10: wall-clock budget spent mid-stream: cut, charge in full
+                        self.close_connection = True
+                        break
                     if sent + len(chunk) > room:
                         self._ok = False                                          # cut short: usage unknown, charge the full reservation
                         break                                                     # over budget: cut the stream, never forward the excess

@@ -42,7 +42,7 @@ class Base(unittest.TestCase):
         self.base = git(self.repo, "rev-parse", "HEAD")
         open(os.path.join(self.repo, "app.py"), "w").write("v = 2\n"); git(self.repo, "commit", "-qam", "fix")
         self.commit = git(self.repo, "rev-parse", "HEAD")
-        self.plan = os.path.join(self.d, "plan.json")
+        self.plan = os.path.join(self.d, "plan.json")       # outside the repository (required)
         self.set_plan({"branch": "alharazin-security/fix-t", "base": self.base, "sandbox": {"mode": "docker", "image": IMG, "scope": "all", "scanner_image": IMG}})
         self.key = os.path.join(self.d, "key"); open(self.key, "w").write(os.urandom(32).hex()); os.chmod(self.key, 0o600)
         self.ev = os.path.join(self.d, "evidence"); self.spool = os.path.join(self.repo, "sdi-drift-out", "runner")
@@ -264,6 +264,26 @@ class Configuration(Base):
                 self.cfg(**kw)
         with self.assertRaises(RN.RunnerError):
             RN.Config(self.repo, self.spool, self.ev, self.key, self.plan, [self.psha], "main", docker_host=DOCKER)
+
+
+class AdversarialReview(Base):
+    def test_f2_plan_file_inside_the_repository_is_refused(self):
+        inside = os.path.join(self.repo, "plan.json"); shutil.copy(self.plan, inside)
+        with self.assertRaises(RN.RunnerError):
+            RN.Config(self.repo, self.spool, self.ev, self.key, inside, [self.psha], self.base, docker_host=DOCKER)
+
+    def test_f3_a_swapped_spool_folder_does_not_end_a_serving_runner(self):
+        import threading
+        cfg = self.cfg(max_requests=1)
+        outside = os.path.join(self.d, "elsewhere"); os.makedirs(outside)
+        req = os.path.join(self.spool, "requests"); shutil.rmtree(req); os.symlink(outside, req)
+        done = []
+        t = threading.Thread(target=lambda: done.append(RN.serve(cfg, poll=0.1)), daemon=True); t.start()
+        time.sleep(2.5)
+        self.assertTrue(t.is_alive())                                                  # still serving, not crashed
+        os.unlink(req); os.makedirs(req); self.drop()
+        t.join(30); self.assertEqual(done, [1])
+        self.assertIn("spool_refused", open(os.path.join(self.ev, "audit.jsonl")).read())
 
 
 class Tamper(Base):

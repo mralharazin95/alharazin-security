@@ -212,15 +212,32 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
     return "\n".join(out)
 
 
+def _refuse_symlinked_dir(out_dir: str) -> None:
+    """RR-2: no component of a relative output directory (below the working directory) and not the directory itself may be a symlink, so a
+    checkout cannot redirect report writes outside the intended folder."""
+    ap = os.path.abspath(out_dir)
+    cwd = os.path.abspath(os.getcwd())
+    comps = os.path.relpath(ap, cwd).split(os.sep) if not os.path.isabs(out_dir) and not os.path.relpath(ap, cwd).startswith("..") else []
+    cur = cwd
+    for c in comps:
+        cur = os.path.join(cur, c)
+        if os.path.islink(cur):
+            raise ValueError(f"output path contains a symlink, refusing to write through it: {cur}")
+    if os.path.islink(ap):
+        raise ValueError(f"output directory is a symlink, refusing to write through it: {ap}")
+
+
 def write_outputs(doc: dict, out_dir: str) -> Dict[str, str]:
     from .findings import trusted_view
     doc = trusted_view(doc)  # a document not verified in this process cannot re-emit `confirmed`
+    _refuse_symlinked_dir(out_dir)
     os.makedirs(out_dir, exist_ok=True)
+    _refuse_symlinked_dir(out_dir)
     asvs = coverage(doc)
     paths = {"findings": os.path.join(out_dir, "findings.json"), "report": os.path.join(out_dir, "REPORT.md"), "asvs": os.path.join(out_dir, "asvs-coverage.json"),
              "asvs_5_0_0": os.path.join(out_dir, "asvs-5.0.0-coverage.json")}
-    _io.jdump(doc, paths["findings"], "w", encoding="utf-8", indent=2)
-    _io.owrite(render_report(doc, asvs), paths["report"], "w", encoding="utf-8")
-    _io.jdump(asvs, paths["asvs"], "w", encoding="utf-8", indent=1)
-    _io.jdump(coverage(doc, "5.0.0"), paths["asvs_5_0_0"], "w", encoding="utf-8", indent=1)
+    _io.nofollow_write(json.dumps(doc, indent=2), paths["findings"])
+    _io.nofollow_write(render_report(doc, asvs), paths["report"])
+    _io.nofollow_write(json.dumps(asvs, indent=1), paths["asvs"])
+    _io.nofollow_write(json.dumps(coverage(doc, "5.0.0"), indent=1), paths["asvs_5_0_0"])
     return paths

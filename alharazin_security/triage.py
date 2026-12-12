@@ -42,6 +42,11 @@ _WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "busybox
              "nice", "nohup", "setsid", "stdbuf", "chroot", "flock", "watch", "time", "exec", "eval", "find", "parallel", "script", "strace",
              "perl", "ruby", "node", "deno", "bun", "php", "lua", "Rscript", "osascript", "powershell", "pwsh", "cmd", "cmd.exe", "awk", "gawk",
              "sed", "git", "make", "docker", "kubectl", "npx", "uv", "pipx"}
+# RR-7: "--" and the T4 re-classification are only trusted for executables known not to run other programs or interpret their input
+_NON_LAUNCHERS = {"ping", "ping6", "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "du", "df", "stat", "file", "md5sum", "sha256sum",
+                  "sha1sum", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod", "chown", "ln", "tar", "gzip", "gunzip", "zip", "unzip", "convert",
+                  "identify", "ffmpeg", "ffprobe", "pdftotext", "dig", "nslookup", "host", "whois", "traceroute", "curl", "wget", "diff", "sort",
+                  "uniq", "cut", "tr", "basename", "dirname", "realpath", "readlink", "id", "whoami", "date", "echo", "printf"}
 _RELATED = {"pickle": {"CWE-502"}, "subprocess": {"CWE-78", "CWE-88"}, "xml": {"CWE-611", "CWE-776", "CWE-20"}, "lxml": {"CWE-611", "CWE-20"}}
 _SEV = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 _MAX_PY = 2 << 20
@@ -94,6 +99,17 @@ class _File:
                     if a.name in _SUBPROCESS_FUNCS:
                         self.func_aliases.add(a.asname or a.name)
 
+    def other_launchers_on(self, line: int) -> bool:
+        """RR-8: os.system/os.popen/os.spawn*/os.exec*/pty.spawn or any *Popen on the line besides the subprocess call."""
+        for n in ast.walk(self.tree):
+            if isinstance(n, ast.Call) and getattr(n, "lineno", -1) <= line <= (getattr(n, "end_lineno", None) or -1):
+                fn = n.func
+                name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else ""
+                if name in ("system", "popen", "Popen", "spawn") or re.match(r"^(spawn|exec)[lvpe]*$", name or ""):
+                    if not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in self.mod_aliases) and name not in self.func_aliases:
+                        return True
+        return False
+
     def calls_on(self, line: int) -> List[ast.Call]:
         out = []
         for n in ast.walk(self.tree):
@@ -142,8 +158,8 @@ def _shape(call: ast.Call):
     const = [isinstance(e, ast.Constant) and isinstance(e.value, str) for e in elts]
     if all(const):                                  # no input reaches it: stdin=/input= are not in the safe keyword set
         return "const", "every argument is a string constant", exe
-    if exe in _WRAPPERS or re.match(r"^(python|perl|ruby|node|php|pypy)[\d.]*$", exe):
-        return "unknown", f"{exe} runs or interprets its arguments or input", exe
+    if exe in _WRAPPERS or re.match(r"^(python|perl|ruby|node|php|pypy)[\d.]*$", exe) or exe not in _NON_LAUNCHERS:
+        return "unknown", f"{exe} may run or interpret its arguments (not on the non-launcher allow-list)", exe
     first_var = const.index(False)
     if any(isinstance(e, ast.Constant) and e.value == "--" for e in elts[1:first_var]):
         return "dashdash", f"non-constant arguments start at position {first_var}, after a literal '--'", exe
@@ -198,10 +214,14 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
     notes: List[str] = []
     context_ok = True
     if scan_doc is not None:
-        from .findings import tree_hash
-        want = (scan_doc.get("run") or {}).get("input_hash") or ""
+        from .findings import tree_hash, tree_complete
+        run = scan_doc.get("run") or {}
+        want = run.get("input_hash") or ""
+        root = os.path.realpath(repo)
+        scanned = os.path.realpath(os.path.join(root, run.get("scan_root") or "."))
         try:
-            context_ok = bool(want) and want == tree_hash(repo)
+            # RR-9: a truncated/unreadable hash cannot bind the scan to this source; a sub-directory scan is compared on that sub-tree
+            context_ok = (tree_complete(want) and (scanned == root or scanned.startswith(root + os.sep)) and want == tree_hash(scanned))
         except OSError:
             context_ok = False
         if not context_ok:
@@ -217,7 +237,7 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
         if f.get("tool") == "bandit" and rid in ("B603", "B607"):
             src = _load(repo, f.get("file") or "", cache)
             calls = src.calls_on(int(f.get("line") or 0)) if src is not None else []
-            if len(calls) == 1:
+            if len(calls) == 1 and not src.other_launchers_on(int(f.get("line") or 0)):
                 shape, detail, exe = _shape(calls[0])
                 if rid == "B607" and shape in ("const", "dashdash") and _path_touched(repo, cache):
                     shape = "unknown"                 # a partial path is only settled when nothing in the repository controls PATH (re-review)
@@ -276,9 +296,51 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
     for f in deduped:
         if f.get("verdict") != "confirmed":
             _cwe.annotate(f)
+    annotate_pipeline(deduped, raw)
     doc["findings"] = deduped
     doc["raw_signals"] = raw
     if counts:
         notes.append(f"context triage v{TRIAGE_VERSION}: " + ", ".join(f"{k} x{v}" for k, v in sorted(counts.items())) +
                      "; moved signals stay in findings.json `raw_signals` and in REPORT.md (nothing deleted, nothing confirmed)")
     return notes
+
+
+# ---------------------------------------------------------------- detection pipeline annotations (generalization step 3)
+# Stages a record passes through. Nothing is ever removed by a stage; a record records the furthest stage it reached.
+#   raw         scanner signal kept in raw_signals (not a finding)
+#   correlated  a finding corroborated by another tool or rule, or merged duplicates
+#   contextual  a finding the context rules looked at and kept (or a scanner finding they could not settle)
+#   criticized  an independent reviewer attached a review (verdict kept, rejected with a reason, or unresolved)
+#   confirmed   only with verified trusted evidence (never from model confidence)
+TRACK_OF_CATEGORY = {"dependencies": "dependency", "secrets": "secrets", "iac": "config", "container": "config"}
+_BL = {"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-284", "CWE-566", "CWE-840", "CWE-841", "CWE-362", "CWE-367", "CWE-682", "CWE-1284",
+       "CWE-799", "CWE-837"}
+
+
+def annotate_pipeline(findings: List[Dict], raw: List[Dict]) -> None:
+    for r in raw:
+        r.setdefault("triage", {})["stage"] = "raw"
+    by_loc: Dict = {}
+    for f in findings:
+        ev = _ev(f)
+        track = TRACK_OF_CATEGORY.get(str(f.get("category") or "").lower()) or ("business_logic" if f.get("cwe") in _BL else "code")
+        ev["track"] = track
+        if f.get("verdict") == "confirmed":
+            stage = "confirmed"
+        elif isinstance(ev.get("review"), dict):
+            v = ((ev["review"].get("verifier") or {}).get("verdict")) or ""
+            stage = "criticized"
+            ev["criticism"] = "rejected" if f.get("verdict") == "rejected" else ("kept" if v in ("needs_validation", "supported") else "unresolved")
+        elif f.get("corroborated_by"):
+            stage = "correlated"
+        else:
+            stage = "contextual"
+        ev["pipeline_stage"] = stage
+        if track == "dependency":
+            ev.setdefault("applicability", "not analysed: the advisory matches the declared version; reachability of the vulnerable code is unknown")
+        if f.get("tool") == "sdi-drift-audit" and f.get("verdict") != "rejected" and int(f.get("line") or 0) > 0:
+            key = (f.get("file"), f.get("line"), f.get("cwe"))
+            if key in by_loc:
+                ev["possible_duplicate_of"] = by_loc[key]   # flagged, never merged: two claims may still be independent issues
+            else:
+                by_loc[key] = f.get("id")

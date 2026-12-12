@@ -42,6 +42,11 @@ class Up(http.server.BaseHTTPRequestHandler):
             for i in range(5):
                 self.wfile.write(b"data: %d\n\n" % i); self.wfile.flush(); time.sleep(0.02)
             return
+        elif self.path.startswith("/slowstream"):
+            self.send_response(200); self.end_headers()
+            for i in range(8):
+                self.wfile.write(b"data: %d\n\n" % i); self.wfile.flush(); time.sleep(0.5)
+            return
         elif self.path.startswith("/slow"):
             time.sleep(3); out = b"late"
         elif self.path.startswith("/redir"):
@@ -109,7 +114,7 @@ class Base(unittest.TestCase):
     def start_proxy(cls, base, extra=None, limits=None):
         sec = os.path.join(cls.tmp, "k"); _io.owrite(DUMMY, sec, "w")
         pol = os.path.join(cls.tmp, "pol.json")
-        u = {"base": base, "allow_private": True, "secret_file": sec, "methods": ["GET", "POST"], "path_allow": [r"/v1/.*", r"/big", r"/stream", r"/slow", r"/redir"]}
+        u = {"base": base, "allow_private": True, "secret_file": sec, "methods": ["GET", "POST"], "path_allow": [r"/v1/.*", r"/big", r"/stream", r"/slow", r"/slowstream", r"/redir"]}
         u.update(extra or {})
         _io.jdump({"limits": limits or {}, "upstreams": {"p": u}}, pol, "w")
         cls.sock = os.path.join(cls.tmp, "e.sock")
@@ -262,6 +267,23 @@ class Budgets(Base):
         out, errs = burst(20, lambda: via_proxy(self.sock, req("GET", "/p/v1/x"))[0])
         self.assertEqual(errs, []); self.assertEqual(len(out), 20)                       # every agent got an HTTP answer, none was refused at connect()
         self.assertEqual(out.count(200), 5); self.assertEqual(out.count(429), 15); self.assertEqual(len(Up.seen), 5)
+
+
+class StreamDeadline(Base):
+    """RR-10: a slowly progressing upstream stream cannot hold a slot past the wall-clock budget."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        port = cls.start_upstream()
+        cls.start_proxy(f"http://127.0.0.1:{port}", limits={"max_total_seconds": 1, "rate_per_minute": 1000, "read_timeout": 5})
+
+    def test_stream_is_cut_when_the_wall_clock_budget_is_spent(self):
+        t = time.time()
+        code, body = via_proxy(self.sock, req("GET", "/p/slowstream"), timeout=10)
+        self.assertEqual(code, 200)
+        self.assertLess(time.time() - t, 3.5)                                            # the 8 x 0.5 s stream would take 4 s
+        self.assertLess(body.count(b"data:"), 8)
 
 
 class AcceptQueue(Base):

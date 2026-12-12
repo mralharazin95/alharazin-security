@@ -92,10 +92,15 @@ class SubmitFromFile(unittest.TestCase):
         import subprocess, sys, tempfile, shutil
         repo = tempfile.mkdtemp(); out = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, repo, True); self.addCleanup(shutil.rmtree, out, True)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        txt = os.path.join(out, "notes.txt"); open(txt, "w").write("# notes\nnothing more\n")
+        os.makedirs(os.path.join(repo, "sdi-drift-out"))
+        txt = os.path.join(repo, "sdi-drift-out", "notes.txt"); open(txt, "w").write("# notes\nnothing more\n")
         root = os.path.join(os.path.dirname(__file__), "..")
         run = lambda *a: subprocess.run([sys.executable, "-m", "alharazin_security", "audit-submit", "--repo", repo, "--kind", "notes", "--dry-run", *a],
                                         capture_output=True, text=True, cwd=root)
         r = run("--input", txt); self.assertEqual(r.returncode, 0, r.stderr)
-        link = os.path.join(out, "link.txt"); os.symlink(txt, link)
-        r = run("--input", link); self.assertNotEqual(r.returncode, 0)
+        link = os.path.join(repo, "sdi-drift-out", "link.txt"); os.symlink(txt, link)
+        self.assertNotEqual(run("--input", link).returncode, 0)                          # final symlink
+        elsewhere = os.path.join(out, "x.txt"); open(elsewhere, "w").write("x")
+        self.assertNotEqual(run("--input", elsewhere).returncode, 0)                     # RR-6: outside the audit root
+        os.symlink(out, os.path.join(repo, "sdi-drift-out", "via"))
+        self.assertNotEqual(run("--input", os.path.join(repo, "sdi-drift-out", "via", "x.txt")).returncode, 0)   # RR-6: symlinked folder

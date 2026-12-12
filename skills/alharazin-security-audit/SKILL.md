@@ -77,7 +77,8 @@ needs their explicit go-ahead).
 1. Scope and authorization: confirm the directory to audit and give the message above.
 2. Architecture reconnaissance: `alharazin-security recon --repo . --out sdi-drift-out`.
 3. Deterministic scanners (optional): `alharazin-security scan` when the tools exist. If one is missing, say so; its absence is not a clean result.
-4. Candidate discovery: phases 0 to 2 below, reading only.
+4. Candidate discovery: phases 0 to 2 below, reading only. One candidate per root cause: when two of your candidates describe the same
+   weakness at the same place, submit one. Report the sink line as `line` and name the source/handler in `evidence.source-trace`.
 5. Candidate review: phase 3 below (fresh verifier pass). Without a trusted runner, nothing is `confirmed`.
 6. Authorized artifact submission: write the candidates in the text format (contract below) with your file-writing tool to
    `OUT/candidates.txt` (in-repo case: `sdi-drift-out/candidates.txt`), then run one
@@ -86,6 +87,13 @@ needs their explicit go-ahead).
    the audit without a report. No braces in either.
    An existing file is never replaced unless the user asks for `--force`.
 7. Report generation (required, never skip it): `alharazin-security audit-report --repo .` (add `--out-dir OUT/audit` in the external case). The audit is not finished until this command has written `findings.json`; a summary in the conversation alone is not the deliverable.
+7a. Independent criticism of EVERY finding (required): a fresh reviewer (a subagent/Task when the host has one; otherwise switch perspective
+   explicitly) reads `findings.json` and the code, and for each finding, scanner findings included, decides one of: reject (give the concrete
+   reason from the code: safe construct such as a bound parameter or an allow-list, non-security use such as a hash for a cache key or ETag,
+   unreachable, duplicate of finding <id>), keep (needs_validation, with the source-to-sink reasoning), or unresolved (say what is missing).
+   Never reject because a finding is low severity, and never reject a dependency advisory only because reachability is unknown. Write all
+   reviews in the review text format to `OUT/reviews.txt`, submit once with `audit-submit --kind review --format text --input OUT/reviews.txt`,
+   then run `audit-report` again. Rejected findings stay in findings.json with their reason; nothing is deleted.
 8. Coverage and limitations: read `sdi-drift-out/audit/REPORT.md` and `NEEDS-VALIDATION.md` and tell the user what was and was not covered,
    which inputs were missing, and that every candidate still needs validation.
 
@@ -124,6 +132,13 @@ the code do. Classic yields:
   are guessable or reusable, logout that does not invalidate.
 - V5/V11 Validation and business rules: invariants enforced nowhere (negative balance,
   transfer to self, voting twice), error paths that skip the check.
+
+Parallel units (when the host can run subagents/Tasks): split the to-hunt chapters by unit (one surface x trust boundary x weakness
+class, from `architecture.json` and the coverage ledger) and give each unit to its own isolated hunter with only that unit's scope; the
+parent merges their candidates, keeps one record per root cause, and is the only one that submits. Cross-unit flows (a source in one unit, a
+sink in another, a helper or middleware in a third) are a unit of their own. After the hunters, run one coverage critic that reads the ledger
+and the candidates and names units nobody hunted or hunted only superficially; hunt those before step 6, or record them as not covered.
+Without subagents, do the same units one after another and say the run was sequential.
 
 For every candidate, record immediately in your candidate list (contract below; submitted in step 6): file, line,
 CWE, severity, a title, the code excerpt, and your reasoning. A candidate without a concrete

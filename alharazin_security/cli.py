@@ -141,7 +141,7 @@ def legacy_main(argv: Optional[List[str]] = None) -> int:
 
 
 def _main(argv: Optional[List[str]] = None) -> int:
-    ap = argparse.ArgumentParser(prog="alharazin-security", description=__doc__)
+    ap = argparse.ArgumentParser(prog="alharazin-security", description=__doc__, allow_abbrev=False)
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="mode", required=True)
     f = sub.add_parser("fix", help="EXPERIMENTAL: evidence-gated repair loop around an external coding agent (never merges or pushes)")
@@ -178,7 +178,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     f.add_argument("--also-scan", action="append", default=[], help="second-opinion scanner command (repeatable, same {src}/{out} contract): the patch must clear the targeted findings under every scanner (differential gate)")
     f.add_argument("--no-revert-check", action="store_true", help="skip the mutation check (revert the patch; every security test must fail again)")
     f.add_argument("--no-playbook-gate", action="store_true", help="skip the CWE playbook gate (reject known fake-fix shapes such as escaping instead of parameterizing)")
-    fc = sub.add_parser("fix-check", help="EXPERIMENTAL: judge a patch your own coding agent already made on a branch, with the gates of `fix` (read-only for your repo; never commits, merges or pushes)")
+    fc = sub.add_parser("fix-check", allow_abbrev=False, help="EXPERIMENTAL: judge a patch your own coding agent already made on a branch, with the gates of `fix` (read-only for your repo; never commits, merges or pushes)")
     fc.add_argument("--repo", default=".")
     fc.add_argument("--plan", help="authorized repair plan from `fix-plan` (recommended): every gate setting comes from it and cannot be changed here")
     fc.add_argument("--plan-sha256", help="the plan fingerprint the user authorized; the plan file must hash to it")
@@ -571,6 +571,18 @@ def _main(argv: Optional[List[str]] = None) -> int:
             if a.mode == "audit-submit":
                 if a.input:
                     import stat as _stat
+                    root = (os.path.dirname(os.path.abspath(a.out_dir).rstrip(os.sep)) if os.path.isabs(a.out_dir)
+                            else os.path.join(os.path.abspath(a.repo), "sdi-drift-out"))
+                    ip = os.path.abspath(a.input)
+                    if not (ip.startswith(root + os.sep)):
+                        raise AIO.AuditIOError(f"--input must be a file under {root} (where the audit writes), not elsewhere", 2)
+                    cur = root
+                    for comp in os.path.relpath(ip, root).split(os.sep)[:-1]:          # RR-6: no symlinked folder below that root
+                        cur = os.path.join(cur, comp)
+                        if os.path.islink(cur):
+                            raise AIO.AuditIOError(f"--input path goes through a symlink: {cur}", 2)
+                    if os.path.islink(root):
+                        raise AIO.AuditIOError(f"the audit output root is a symlink: {root}", 2)
                     try:
                         fd = os.open(a.input, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
                     except OSError as e:
