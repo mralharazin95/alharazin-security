@@ -3,6 +3,7 @@
   REAL DAEMON runs only where Docker works (CI); proves kernel-enforced read-only source mount and no store/key visibility.
   NOT RUN     a real model provider and an egress proxy allow-list: R-17, BLOCKED (needs an authorized environment)."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
+PY_IMAGE = "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"   # pinned by digest (supply chain)
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -126,8 +127,8 @@ class RealDaemon(unittest.TestCase):
     controller's store and key are not visible. Does NOT prove anything about a real agent CLI, provider egress or proxy allow-lists."""
 
     def test_read_only_mount_and_no_store_visibility(self):
-        subprocess.run(["docker", "pull", "-q", "python:3.12-slim"], capture_output=True, timeout=600)
-        iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "python:3.12-slim"], capture_output=True, text=True).stdout.strip()
+        subprocess.run(["docker", "pull", "-q", PY_IMAGE], capture_output=True, timeout=600)
+        iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", PY_IMAGE], capture_output=True, text=True).stdout.strip()
         self.assertTrue(iid.startswith("sha256:"))
         base = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, base, True)
         repo = os.path.join(base, "repo"); os.makedirs(repo); _io.owrite("x = 1\n", os.path.join(repo, "app.py"), "w")

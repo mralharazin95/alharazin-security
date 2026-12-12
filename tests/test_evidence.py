@@ -5,6 +5,7 @@ writes. They exercise the verifier's gates. They are not proof that a sandboxed 
 that really executes a reproduction (RealDocker) is skipped, with the blocker stated, when Docker is unusable.
 """
 import importlib.util, json, os, shutil, stat, subprocess, sys, tempfile, unittest
+PY_IMAGE = "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"   # pinned by digest (supply chain)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
@@ -330,7 +331,7 @@ class RealDocker(Fx):
         # the operator step the runner deliberately does not do for them: make the image available locally
         from alharazin_security.sandbox import docker_works
         if docker_works() is None:
-            subprocess.run(["docker", "pull", "-q", "python:3.12-slim"], capture_output=True, timeout=600)
+            subprocess.run(["docker", "pull", "-q", PY_IMAGE], capture_output=True, timeout=600)
 
     def test_isolation_assumptions_hold_in_a_real_container(self):
         """Independent check behind the B108 rationale: /tmp in the container is a tmpfs, the root is read-only, no network, no caps."""
@@ -352,7 +353,7 @@ class RealDocker(Fx):
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "repro")
         from alharazin_security.sandbox import resolve
         # REAL daemon: execute by the image's immutable id (an operator-approved digest), never by tag
-        iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "python:3.12-slim"], capture_output=True, text=True, timeout=60).stdout.strip()
+        iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", PY_IMAGE], capture_output=True, text=True, timeout=60).stdout.strip()
         self.assertTrue(iid.startswith("sha256:"), iid)
         rec = E.run_reproduction(E.Request("python", "repro.py", FP), self.repo, self.store, RUN, sandbox=resolve("docker", image=iid), approved_digests=[iid])
         self.assertEqual(rec["execution_status"], "completed", {k: rec.get(k) for k in ("note", "sandbox_validation", "container_image_pinned")})
@@ -362,7 +363,7 @@ class RealDocker(Fx):
 
     def test_real_daemon_refuses_tag_in_strict_and_does_not_pull(self):
         from alharazin_security.sandbox import resolve
-        rec = E.run_reproduction(E.Request("python", "repro.py", FP), self.repo, self.store, RUN, sandbox=resolve("docker", image="python:3.12-slim"), approved_digests=[])
+        rec = E.run_reproduction(E.Request("python", "repro.py", FP), self.repo, self.store, RUN, sandbox=resolve("docker", image=PY_IMAGE), approved_digests=[])
         self.assertEqual(rec["execution_status"], "runner_unavailable")
         self.assertIn("digest", rec["note"])
 

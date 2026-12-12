@@ -54,9 +54,10 @@ class Up(http.server.BaseHTTPRequestHandler):
 
 
 def via_proxy(sock_path, raw, timeout=10):
-    s = socket.socket(socket.AF_UNIX); s.settimeout(timeout); s.connect(sock_path); s.sendall(raw)
+    s = socket.socket(socket.AF_UNIX); s.settimeout(timeout)
     buf = b""
     try:
+        s.connect(sock_path); s.sendall(raw)
         while True:
             c = s.recv(65536)
             if not c:
@@ -64,10 +65,28 @@ def via_proxy(sock_path, raw, timeout=10):
             buf += c
     except socket.timeout:
         pass
-    s.close()
+    finally:
+        s.close()
     head, _, body = buf.partition(b"\r\n\r\n")
     code = int(head.split()[1]) if head else 0
     return code, body
+
+
+def burst(n, fn):
+    """R17-CI-1: run fn() in n threads released together. Returns (results, errors). A thread that raises is an ERROR the test must see,
+    never a silently missing result (the CI log of run 49014468302 showed EAGAIN in client threads while the tests still passed)."""
+    out, errs, lock, gate = [], [], threading.Lock(), threading.Barrier(n)
+    def run():
+        try:
+            gate.wait(10); r = fn()
+            with lock:
+                out.append(r)
+        except BaseException as e:  # noqa: BLE001 - recorded and asserted by the caller
+            with lock:
+                errs.append(repr(e))
+    ts = [threading.Thread(target=run) for _ in range(n)]
+    [t.start() for t in ts]; [t.join(60) for t in ts]
+    return out, errs
 
 
 def req(method, path, body=b"", extra=""):
@@ -233,18 +252,68 @@ class Budgets(Base):
 
     def test_concurrency_cap(self):
         self.make(max_concurrent=2, rate_per_minute=1000, read_timeout=5, max_total_requests=100)
-        out = []
-        ts = [threading.Thread(target=lambda: out.append(via_proxy(self.sock, req("GET", "/p/slow"), timeout=8)[0])) for _ in range(6)]
-        [t.start() for t in ts]; [t.join() for t in ts]
+        out, errs = burst(6, lambda: via_proxy(self.sock, req("GET", "/p/slow"), timeout=8)[0])
+        self.assertEqual(errs, []); self.assertEqual(len(out), 6)
         self.assertGreaterEqual(out.count(429), 4, out)
         self.assertLessEqual(len(Up.seen), 2)
 
     def test_budget_is_shared_across_connections_so_parallel_agents_cannot_bypass_it(self):
         self.make(max_total_requests=5, rate_per_minute=1000, max_concurrent=8)
-        out = []
-        ts = [threading.Thread(target=lambda: out.append(via_proxy(self.sock, req("GET", "/p/v1/x"))[0])) for _ in range(20)]
-        [t.start() for t in ts]; [t.join() for t in ts]
-        self.assertEqual(out.count(200), 5); self.assertEqual(len(Up.seen), 5)
+        out, errs = burst(20, lambda: via_proxy(self.sock, req("GET", "/p/v1/x"))[0])
+        self.assertEqual(errs, []); self.assertEqual(len(out), 20)                       # every agent got an HTTP answer, none was refused at connect()
+        self.assertEqual(out.count(200), 5); self.assertEqual(out.count(429), 15); self.assertEqual(len(Up.seen), 5)
+
+
+class AcceptQueue(Base):
+    """R17-CI-1 regression tests. Root cause: UServer kept socketserver's default listen backlog (5); on Linux a burst of parallel agents was refused
+    at connect() with EAGAIN before reaching the budget, and each accepted connection spawned an unbounded handler thread."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        port = cls.start_upstream()
+        cls.start_proxy(f"http://127.0.0.1:{port}", limits={"rate_per_minute": 100000, "max_concurrent": 4, "max_total_requests": 100000, "read_timeout": 2})
+
+    def test_listen_backlog_is_not_the_default_five(self):
+        self.assertGreaterEqual(EP.UServer.request_queue_size, 128)
+
+    def test_burst_of_96_simultaneous_connections_all_get_an_http_answer(self):
+        Up.seen.clear()
+        out, errs = burst(96, lambda: via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=20)[0])
+        self.assertEqual(errs, []); self.assertEqual(len(out), 96)
+        self.assertTrue(set(out) <= {200, 429, 503}, out)                                  # admitted, over the concurrency cap, or over the connection cap
+        self.assertGreaterEqual(out.count(200), 1); self.assertEqual(len(Up.seen), out.count(200))
+        self.assertEqual(self.proxy.budget.reqs, len(Up.seen))                          # accounting: one request counted per upstream call, none lost
+
+    def test_connection_cap_fails_closed_with_a_bare_503_and_recovers(self):
+        self.proxy.conn_slots = threading.BoundedSemaphore(8); self.addCleanup(setattr, self.proxy, "conn_slots", threading.BoundedSemaphore(EP.MAX_CONNECTIONS))
+        idle = []
+        for _ in range(8):                                                               # 8 silent clients hold every handler slot
+            s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(self.sock); idle.append(s)
+        time.sleep(0.3)
+        before = len(Up.seen)
+        try:
+            got = via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=5)
+        except (BrokenPipeError, ConnectionResetError):
+            got = "reset"                                                                # the proxy closed before our request was written
+        self.assertIn(got, [(503, b""), "reset"])                                        # fail closed either way: no upstream call, no detail
+        self.assertEqual(len(Up.seen), before)
+        for s in idle:
+            s.close()
+        deadline = time.time() + 5
+        while time.time() < deadline and via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=5)[0] != 200:
+            time.sleep(0.1)
+        self.assertEqual(len(Up.seen), before + 1)                                       # slots were released: the proxy serves again
+        with open(os.path.join(self.tmp, "e.log")) as f:
+            self.assertIn("connection cap", f.read())
+
+    def test_handler_threads_are_released_after_the_burst(self):
+        base = threading.active_count()
+        burst(40, lambda: via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=20)[0])
+        deadline = time.time() + 10
+        while time.time() < deadline and threading.active_count() > base + 2:
+            time.sleep(0.1)
+        self.assertLessEqual(threading.active_count(), base + 2)
 
 
 @unittest.skipUnless(HAVE_OPENSSL, "openssl not available: TLS tests NOT executed")

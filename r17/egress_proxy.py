@@ -565,12 +565,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_CONNECT = do_HEAD = do_OPTIONS = _handle
 
 
+MAX_CONNECTIONS = 64   # R17-CI-1: live handler threads; beyond this an accepted connection gets a bare 503 and is closed (fail closed, nothing forwarded)
+_OVERFLOW = b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+
 class UServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    request_queue_size = 128   # R17-CI-1: the socketserver default (5) made Linux refuse bursts of parallel agents at connect() with EAGAIN
 
-    def get_request(self):
-        c, _ = super().get_request()
-        return c, ("uds", 0)
+    def process_request(self, request, client_address):
+        """Bounded handler threads (R17-CI-1): one slot per live connection. No slot: bare 503, close, log for the operator. The budget is never
+        touched for such a connection because it never reaches Handler."""
+        slot = self.conn_slots                      # released on this same object, even if the attribute is replaced meanwhile
+        if not slot.acquire(blocking=False):
+            try:
+                request.settimeout(1); request.sendall(_OVERFLOW)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            rec = json.dumps({"ts": round(time.time(), 3), "upstream": "-", "method": "-", "status": 503, "bytes": 0, "reason": "connection cap"})
+            with self.loglock:
+                self.logfile.write(rec + "\n"); self.logfile.flush()
+            return
+        try:
+            threading.Thread(target=self._serve_in_slot, args=(request, client_address, slot), daemon=True).start()
+        except BaseException:
+            slot.release(); self.shutdown_request(request)   # the thread never started: give the slot back and drop the connection
+            raise
+
+    def _serve_in_slot(self, request, client_address, slot):
+        try:
+            self.process_request_thread(request, client_address)
+        finally:
+            slot.release()
 
     def shutdown(self):
         """Stop serving AND release the listening socket and the log file (no leaked descriptors)."""
@@ -592,6 +619,7 @@ def serve(policy_path, sock_path, log_path):
     os.chmod(sock_path, 0o600)
     srv.upstreams, srv.limits = load_policy(policy_path)
     srv.budget, srv.logfile, srv.loglock = Budget(srv.limits), open(log_path, "a"), threading.Lock()
+    srv.conn_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
     return srv
 
 

@@ -208,9 +208,9 @@ class Metered(unittest.TestCase):
 
     def test_parallel_agents_cannot_overshoot_the_token_budget(self):
         b = self.make(limits={"max_total_tokens": 1000, "max_tokens_per_call": 300})
-        out = []
-        ts = [threading.Thread(target=lambda: out.append(self.call("/v1/slowok", body(max_tokens=300)))) for _ in range(30)]   # all in flight together
-        [t.start() for t in ts]; [t.join() for t in ts]
+        from tests.test_r17_proxy import burst
+        out, errs = burst(30, lambda: self.call("/v1/slowok", body(max_tokens=300)))      # all in flight together
+        self.assertEqual(errs, []); self.assertEqual(len(out), 30)                      # R17-CI-1: no agent may vanish at connect()
         self.assertLessEqual(out.count(200), 2)                              # each in-flight reservation is ~360 (prompt estimate + 300): 2 fit, a 3rd does not
         self.assertGreaterEqual(out.count(200), 1)
         self.assertEqual(len(Prov.calls), out.count(200)); self.assertLessEqual(b.tokens, 1000)
