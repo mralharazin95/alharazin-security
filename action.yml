@@ -48,10 +48,11 @@ runs:
         IN_SEMGREP_CONFIG: ${{ inputs.semgrep-config }}
         IN_FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        case "$IN_OUT" in ""|-*|/*|*..*|*[!A-Za-z0-9._/-]*) echo "::error::out must be a relative path of letters, digits, . _ / -"; exit 2;; esac
+        case "$IN_OUT" in ""|.|./|-*|/*|*..*|*[!A-Za-z0-9._/-]*) echo "::error::out must be a relative sub-directory of letters, digits, . _ / -"; exit 2;; esac
+        echo "out=$IN_OUT" >> "$GITHUB_OUTPUT"
         case "$IN_TOOLS" in *[!a-z0-9,-]*) echo "::error::tools must be a comma-separated list of tool names"; exit 2;; esac
         case "$IN_FAIL_ON" in ""|critical|high|medium|low) ;; *) echo "::error::fail-on must be critical, high, medium or low"; exit 2;; esac
-        args=(scan --out "$IN_OUT" --require "${IN_TOOLS:-semgrep,bandit,pip-audit}")
+        args=(scan --out "$IN_OUT" --require "${IN_TOOLS:-semgrep}")
         [ -n "$IN_TOOLS" ] && args+=(--tools "$IN_TOOLS")
         read -r -a cfgs <<< "$IN_SEMGREP_CONFIG"
         for cfg in "${cfgs[@]}"; do args+=(--semgrep-config "$cfg"); done
@@ -59,9 +60,9 @@ runs:
         alharazin-security "${args[@]}" -- "$IN_SRC"
         echo "findings=$IN_OUT/findings.json" >> "$GITHUB_OUTPUT"
     - name: Upload findings
-      if: always()
+      if: always() && steps.scan.outputs.out != ''      # only a validated output directory is ever uploaded (re-review)
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: alharazin-security-findings
-        path: ${{ inputs.out }}/
+        path: ${{ steps.scan.outputs.out }}/
         retention-days: 30

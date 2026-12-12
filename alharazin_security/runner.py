@@ -117,11 +117,18 @@ class Config:
             os.makedirs(p, mode=0o700, exist_ok=True)
 
     def dirfd(self, sub: str) -> int:
-        """Opened per pass with O_NOFOLLOW|O_DIRECTORY; every later file operation is relative to it (T7/T15: no swapped directories)."""
+        """Walks from the repository root one component at a time with O_NOFOLLOW|O_DIRECTORY relative to the parent fd, so a component
+        swapped for a symlink between check and use cannot redirect the spool (T15, re-review); later operations are relative to the fd."""
         p = os.path.join(self.spool, sub)
         _no_symlink_below(p, self.repo_abs)
+        root = self.repo_abs if (p == self.repo_abs or p.startswith(self.repo_abs + os.sep)) else os.path.dirname(self.spool)
+        rel = os.path.relpath(p, root)
         try:
-            return os.open(p, _DIRFLAGS)
+            fd = os.open(root, _DIRFLAGS)
+            for comp in rel.split(os.sep):
+                nfd = os.open(comp, _DIRFLAGS, dir_fd=fd)
+                os.close(fd); fd = nfd
+            return fd
         except OSError as e:
             raise RunnerError(f"spool {sub}/ is not a real directory ({e.strerror})")
 
@@ -358,6 +365,8 @@ def _read_plan(cfg: Config, want: str, td: str) -> Tuple[str, str]:
     sb = doc.get("sandbox") if isinstance(doc.get("sandbox"), dict) else {}
     if cfg.require_docker and (sb.get("mode") != "docker" or not _DIGEST_IMAGE.fullmatch(str(sb.get("image") or ""))):
         raise RunnerError("the approved plan must use sandbox mode `docker` with a digest-pinned image (fail closed: agent tests never run on the host)")
+    if cfg.require_docker and (sb.get("scope") != "all" or not _DIGEST_IMAGE.fullmatch(str(sb.get("scanner_image") or ""))):
+        raise RunnerError("the approved plan must box the scanner too (sandbox scope `all` with a digest-pinned scanner image): a host scanner reads agent-written code")
     p = os.path.join(td, "plan.json")
     with open(p, "wb") as f:
         f.write(data)                                       # T4: the copy is what runs; later edits in the workspace do not matter

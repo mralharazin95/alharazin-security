@@ -851,7 +851,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 print("alharazin-security: error: runner serve needs --repo, --spool, --plan-file, --base and --approved-plan", file=sys.stderr)
                 return 2
             cfg = RN.Config(a.repo, a.spool, a.evidence_dir, a.key_file, a.plan_file, a.approved_plan, a.base, allow=a.allow or RN.OPS,
-                            timeout=a.timeout, max_requests=a.max_requests, cli=[os.path.abspath(a.cli)] if a.cli else None)
+                            timeout=a.timeout, max_requests=a.max_requests, cli=[a.cli] if a.cli else None)
             n = RN.serve(cfg, once=a.once)
             print(f"runner processed {n} request(s); results in {cfg.spool}/results, evidence in {cfg.evidence_dir}")
             print(f"audit head (keep it; `runner verify --expect-head` detects a truncated log): {cfg.last_head}")

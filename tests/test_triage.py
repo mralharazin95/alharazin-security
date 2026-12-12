@@ -61,8 +61,8 @@ class Triage(unittest.TestCase):
     def test_shell_true_is_never_triaged(self):
         self.w("s.py", "import subprocess\ndef f(h):\n    subprocess.run('ping ' + h, shell=True)\n")
         doc, _ = self.run_t([rec("x", "bandit", "B602", "CWE-78", "s.py", 3), rec("y", "bandit", "B603", "CWE-78", "s.py", 3)])
-        self.assertEqual(self.ids(doc["findings"]), ["x"])                                    # the shell=True finding is kept
-        self.assertEqual([r["triage"]["rule"] for r in doc["raw_signals"]], ["T6 duplicate"])   # B603 on the same call: a duplicate, not "safe"
+        self.assertEqual(self.ids(doc["findings"]), ["x", "y"])                               # both kept: shell=True is never settled, and two
+        self.assertEqual(doc["raw_signals"], [])                                               # rules of one tool are never merged (re-review)
 
     # T5
     def test_partial_path_is_raw_only_when_nothing_controls_path(self):
@@ -173,6 +173,16 @@ class Triage(unittest.TestCase):
         from alharazin_security.standards import in_cwe_top25
         self.assertEqual(g["cwe_top25_2025"], in_cwe_top25("CWE-88"))
         self.assertTrue(g["evidence"]["cwe_classification"]["basis"].startswith("triage-reclassified"))
+
+    def test_stdin_input_to_a_constant_interpreter_keeps_the_finding(self):
+        self.w("i.py", "import subprocess\ndef f(code):\n    subprocess.run(['python3'], input=code)\n")
+        doc, _ = self.run_t([rec("x", "bandit", "B603", "CWE-78", "i.py", 3)])
+        self.assertEqual(self.ids(doc["findings"]), ["x"])
+
+    def test_constant_partial_path_is_kept_when_the_repository_touches_path(self):
+        self.w("c.py", "import subprocess\nsubprocess.run(['git', 'status'])\n"); self.w("env.py", "import os\nos.environ['PATH'] = '/x'\n")
+        doc, _ = self.run_t([rec("x", "bandit", "B607", "CWE-78", "c.py", 2)])
+        self.assertEqual(self.ids(doc["findings"]), ["x"])
 
     def test_report_lists_raw_signals(self):
         from alharazin_security.scan import render_report

@@ -374,6 +374,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._watch.start()
 
     def _expire(self):
+        self._expired = True                       # re-review: EOF after shutdown must not let unfinished headers be forwarded
         try:
             self.connection.shutdown(socket.SHUT_RDWR)
         except OSError:
@@ -402,6 +403,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._log(up, code, reason=reason)
 
     def _handle(self):
+        if getattr(self, "_expired", False):
+            self.close_connection = True
+            return                                 # the request deadline passed while reading: nothing is admitted or forwarded
         code = self.server.budget.admit()
         if code:
             return self._deny(code)
@@ -439,6 +443,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._deny(413, name)
         body = self.rfile.read(n) if n else None
         self._watch.cancel()                                   # the request is fully read: the read deadline no longer applies
+        if getattr(self, "_expired", False):
+            return                                             # expired while the body was arriving: nothing is forwarded
         if n and (body is None or len(body) != n):
             return self._deny(400, name)
         info = None

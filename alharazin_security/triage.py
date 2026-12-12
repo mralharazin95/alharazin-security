@@ -21,7 +21,8 @@ Rules (version TRIAGE_VERSION, v2 after the independent review of v1, acceptance
   T5 partial-path  B607 on a constant, non-wrapper executable with only safe keywords, when no Python file of the repository (regular files,
                    not followed through symlinks, <= 2 MiB) mentions PATH, putenv or a mutation of os.environ: moved to raw.
   T6 duplicate     two promoted records of SAST or agent origin (bandit, semgrep, sdi-drift-audit; never dependency, secret or IaC tools),
-                   not confirmed/rejected, same file, same CWE, same line (line > 0): the scanner one (or the later one) moves to raw as a
+                   not confirmed/rejected, same file, same CWE, same line (line > 0) and either the same rule or one agent claim and one
+                   scanner record (two different rules of one origin stay separate): the scanner one (or the later one) moves to raw as a
                    duplicate; the kept record takes the higher severity and lists the other in `corroborated_by`.
 """
 import ast
@@ -35,8 +36,8 @@ SCANNERS = ("bandit", "semgrep")
 DEDUP_TOOLS = ("bandit", "semgrep", "sdi-drift-audit")
 _IMPORT_HINT_RULES = {"B403", "B404", "B405", "B406", "B407", "B408", "B409", "B410"}
 _SUBPROCESS_FUNCS = {"run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"}
-_SAFE_KW = {"check", "capture_output", "text", "timeout", "stdout", "stderr", "stdin", "encoding", "errors", "universal_newlines", "input",
-            "close_fds", "bufsize", "shell"}
+_SAFE_KW = {"check", "capture_output", "text", "timeout", "stdout", "stderr", "encoding", "errors", "universal_newlines", "close_fds", "bufsize",
+            "shell"}                                 # stdin= and input= can feed a program to an interpreter: never "safe" (re-review)
 _WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "busybox", "env", "xargs", "ssh", "sudo", "su", "doas", "timeout",
              "nice", "nohup", "setsid", "stdbuf", "chroot", "flock", "watch", "time", "exec", "eval", "find", "parallel", "script", "strace",
              "perl", "ruby", "node", "deno", "bun", "php", "lua", "Rscript", "osascript", "powershell", "pwsh", "cmd", "cmd.exe", "awk", "gawk",
@@ -139,10 +140,10 @@ def _shape(call: ast.Call):
         return "unknown", "the executable itself is not a constant", None
     exe = os.path.basename(e0.value)
     const = [isinstance(e, ast.Constant) and isinstance(e.value, str) for e in elts]
-    if all(const):
+    if all(const):                                  # no input reaches it: stdin=/input= are not in the safe keyword set
         return "const", "every argument is a string constant", exe
     if exe in _WRAPPERS or re.match(r"^(python|perl|ruby|node|php|pypy)[\d.]*$", exe):
-        return "unknown", f"{exe} runs or interprets its arguments", exe
+        return "unknown", f"{exe} runs or interprets its arguments or input", exe
     first_var = const.index(False)
     if any(isinstance(e, ast.Constant) and e.value == "--" for e in elts[1:first_var]):
         return "dashdash", f"non-constant arguments start at position {first_var}, after a literal '--'", exe
@@ -218,6 +219,8 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
             calls = src.calls_on(int(f.get("line") or 0)) if src is not None else []
             if len(calls) == 1:
                 shape, detail, exe = _shape(calls[0])
+                if rid == "B607" and shape in ("const", "dashdash") and _path_touched(repo, cache):
+                    shape = "unknown"                 # a partial path is only settled when nothing in the repository controls PATH (re-review)
                 if shape == "const":
                     raw.append(_to_raw(f, "T2 const-argv", "no input reaches the command: " + detail)); counts["T2"] = counts.get("T2", 0) + 1
                     continue
@@ -242,7 +245,8 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
     order = {id(f): i for i, f in enumerate(keep)}
     for f in sorted(keep, key=lambda x: (x.get("tool") in SCANNERS, order[id(x)])):
         if f.get("tool") in DEDUP_TOOLS and f.get("verdict") not in ("confirmed", "rejected") and isinstance(f.get("line"), int) and f["line"] > 0:
-            twin = next((s for s in seen if s.get("file") == f.get("file") and s.get("cwe") == f.get("cwe") and s.get("line") == f.get("line")), None)
+            twin = next((s for s in seen if s.get("file") == f.get("file") and s.get("cwe") == f.get("cwe") and s.get("line") == f.get("line")
+                         and (s.get("rule_id") == f.get("rule_id") or (s.get("tool") in SCANNERS) != (f.get("tool") in SCANNERS))), None)
             if twin is not None:
                 twin["corroborated_by"] = list(twin.get("corroborated_by") or []) + [f"{f.get('tool')}:{f.get('rule_id')}@{f.get('line')}"]
                 if _SEV.get(str(f.get("severity")), 0) > _SEV.get(str(twin.get("severity")), 0):

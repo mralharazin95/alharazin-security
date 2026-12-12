@@ -18,6 +18,8 @@ from typing import Dict, List, Optional
 
 
 def _git(repo: str, *args: str) -> str:
+    from .repair import no_repo_hooks
+    no_repo_hooks()
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
 

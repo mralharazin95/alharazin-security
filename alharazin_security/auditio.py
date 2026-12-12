@@ -638,6 +638,9 @@ def _post_process(mdoc: Dict, repo: str, audit_run: Optional[Dict], scan_doc: Op
                          "the claim is kept as submitted, not overwritten")
         elif not claimed and real:
             notes.append("the candidates did not claim a source_ref; the real repository state above was measured, not taken from the submission")
+    for f in mdoc.get("findings", []):
+        if not isinstance(f.get("evidence"), dict):
+            f["evidence"] = {}                     # schema-valid `evidence: null` must not crash post-processing (re-review)
     missing = unattributed = 0
     for f in mdoc.get("findings", []):
         fp = f.get("file", "")

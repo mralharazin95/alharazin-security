@@ -54,7 +54,18 @@ CONCEAL_RE = re.compile(r"getattr\([^)]*[\"']\s*\+|__import__\(|(?<![\w.])(?:eva
 SAFE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR", "SYSTEMROOT")
 # Host-side Docker CLIENT connection settings. They select which daemon the docker binary talks to and never enter the container (the
 # container only receives explicit `-e NAME` from pass_env). Without them a scrubbed HOME (e.g. the trusted runner) loses the daemon.
-DOCKER_CLIENT_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
+# DOCKER_CONFIG is deliberately NOT forwarded: its proxy settings would be injected into containers (re-review).
+DOCKER_CLIENT_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
+
+
+def no_repo_hooks() -> None:
+    """Verification never runs hooks of the (agent-writable) repository: every git subprocess started after this inherits
+    core.hooksPath=/dev/null through git's environment configuration (git >= 2.31)."""
+    n = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
+    if any(os.environ.get(f"GIT_CONFIG_KEY_{i}") == "core.hooksPath" for i in range(n)):
+        return
+    os.environ[f"GIT_CONFIG_KEY_{n}"] = "core.hooksPath"; os.environ[f"GIT_CONFIG_VALUE_{n}"] = os.devnull
+    os.environ["GIT_CONFIG_COUNT"] = str(n + 1)
 
 
 def sha(data) -> str:
@@ -839,6 +850,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
     The user's repository is only read: the patch is checked in temporary detached worktrees; nothing is committed, merged,
     pushed, and no branch is created or moved. The agent did not run in our container, so the evidence label always says
     `host-agent` and the report records that the agent was not isolated by this tool (SKILL_FIRST_ARCHITECTURE.md section 4)."""
+    no_repo_hooks()
     repo = os.path.abspath(cfg.repo)
     if plan is not None:
         from .fixplan import integrity_problems

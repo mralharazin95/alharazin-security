@@ -43,7 +43,7 @@ class Base(unittest.TestCase):
         open(os.path.join(self.repo, "app.py"), "w").write("v = 2\n"); git(self.repo, "commit", "-qam", "fix")
         self.commit = git(self.repo, "rev-parse", "HEAD")
         self.plan = os.path.join(self.d, "plan.json")
-        self.set_plan({"branch": "alharazin-security/fix-t", "base": self.base, "sandbox": {"mode": "docker", "image": IMG}})
+        self.set_plan({"branch": "alharazin-security/fix-t", "base": self.base, "sandbox": {"mode": "docker", "image": IMG, "scope": "all", "scanner_image": IMG}})
         self.key = os.path.join(self.d, "key"); open(self.key, "w").write(os.urandom(32).hex()); os.chmod(self.key, 0o600)
         self.ev = os.path.join(self.d, "evidence"); self.spool = os.path.join(self.repo, "sdi-drift-out", "runner")
         self.stub = os.path.join(self.d, "stub.py"); open(self.stub, "w").write(STUB)
@@ -169,16 +169,21 @@ class Rejected(Base):
         self.assertRejected(res, "does not hash"); self.assertFalse(os.path.exists(os.path.join(self.ev, "runs", r["nonce"], "out")))
 
     def test_plan_without_docker_or_with_a_tag_image_is_refused(self):
-        for sb in ({"mode": "auto", "image": IMG}, {"mode": "docker", "image": "python:3.12-slim"}, None):
+        for sb in ({"mode": "auto", "image": IMG, "scope": "all", "scanner_image": IMG}, {"mode": "docker", "image": "python:3.12-slim", "scope": "all", "scanner_image": IMG}, None):
             self.set_plan(dict({"branch": "b", "base": self.base}, **({"sandbox": sb} if sb else {})))
             self.assertRejected(self.one(), "digest-pinned")
 
     def test_plan_with_a_hostile_branch_or_other_base_is_refused(self):
         for doc, why in (({"branch": "--upload-pack=x", "base": self.base}, "branch"), ({"branch": "a/../b", "base": self.base}, "branch"),
                          ({"branch": "ok", "base": "0" * 40}, "base differs")):
-            doc["sandbox"] = {"mode": "docker", "image": IMG}
+            doc["sandbox"] = {"mode": "docker", "image": IMG, "scope": "all", "scanner_image": IMG}
             self.set_plan(doc)
             self.assertRejected(self.one(), why)
+
+    def test_plan_with_a_host_scanner_or_tag_scanner_image_is_refused(self):
+        for sb in ({"mode": "docker", "image": IMG, "scope": "tests", "scanner_image": IMG}, {"mode": "docker", "image": IMG, "scope": "all", "scanner_image": "semgrep/semgrep:latest"}):
+            self.set_plan({"branch": "b", "base": self.base, "sandbox": sb})
+            self.assertRejected(self.one(), "box the scanner")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFOs")
     def test_plan_replaced_by_a_fifo_does_not_block(self):
