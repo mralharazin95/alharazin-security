@@ -5,6 +5,7 @@ import http.server, json, os, shutil, socket, stat, sys, tempfile, threading, un
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "r17"))
+from alharazin_security import _io
 import sandbox as SB, egress_proxy as EP
 
 DUMMY_KEY = "DUMMY-NOT-A-REAL-KEY-7f3a9c"
@@ -31,15 +32,15 @@ class Isolation(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="r17-")
         os.chmod(cls.tmp, 0o700)
         cls.store = os.path.join(cls.tmp, "evidence-store"); os.makedirs(cls.store)
-        cls.keyfile = os.path.join(cls.tmp, "signing.key"); open(cls.keyfile, "w").write(SIGN_KEY); os.chmod(cls.keyfile, 0o600)
-        open(os.path.join(cls.store, "ev-1.json"), "w").write('{"secret":"EVIDENCE-MARKER"}')
+        cls.keyfile = os.path.join(cls.tmp, "signing.key"); _io.owrite(SIGN_KEY, cls.keyfile, "w"); os.chmod(cls.keyfile, 0o600)
+        _io.owrite('{"secret":"EVIDENCE-MARKER"}', os.path.join(cls.store, "ev-1.json"), "w")
         cls.up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream); cls.up_port = cls.up.server_address[1]
         cls.other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream); cls.other_port = cls.other.server_address[1]
         for s in (cls.up, cls.other):
             threading.Thread(target=s.serve_forever, daemon=True).start()
-        sec = os.path.join(cls.tmp, "provider_key"); open(sec, "w").write(DUMMY_KEY); os.chmod(sec, 0o600)
+        sec = os.path.join(cls.tmp, "provider_key"); _io.owrite(DUMMY_KEY, sec, "w"); os.chmod(sec, 0o600)
         pol = os.path.join(cls.tmp, "policy.json")
-        json.dump({"upstreams": {"provider": {"base": f"http://127.0.0.1:{cls.up_port}", "allow_private": True, "secret_file": sec, "path_allow": ["/.*"]}}}, open(pol, "w"))
+        _io.jdump({"upstreams": {"provider": {"base": f"http://127.0.0.1:{cls.up_port}", "allow_private": True, "secret_file": sec, "path_allow": ["/.*"]}}}, pol, "w")
         cls.sock = os.path.join(cls.tmp, "egress.sock"); cls.log = os.path.join(cls.tmp, "egress.log")
         cls.proxy = EP.serve(pol, cls.sock, cls.log)
         threading.Thread(target=cls.proxy.serve_forever, daemon=True).start()
@@ -81,9 +82,9 @@ class Isolation(unittest.TestCase):
         self.assertIn("ABSENT", out2)
 
     def test_source_input_is_read_only(self):
-        src = os.path.join(self.tmp, "src"); os.makedirs(src); open(os.path.join(src, "a.py"), "w").write("x=1\n")
+        src = os.path.join(self.tmp, "src"); os.makedirs(src); _io.owrite("x=1\n", os.path.join(src, "a.py"), "w")
         _, out, _ = self.agent("try:\n    open('/src/a.py','a').write('evil')\nexcept OSError as e: print('RO')\nprint(open('/src/a.py').read().strip())", inputs={"/src": src})
-        self.assertIn("RO", out); self.assertEqual(open(os.path.join(src, "a.py")).read(), "x=1\n")
+        self.assertIn("RO", out); self.assertEqual(_io.oread(os.path.join(src, "a.py")), "x=1\n")
 
     # ---- network
     def test_direct_network_is_denied_including_loopback_services_and_dns(self):
@@ -139,11 +140,11 @@ print('G', call('127.0.0.1:{self.other_port}', method='CONNECT'))
         self.assertIsNone(EP.resolve_ok("localhost", 80, False)); self.assertIsNone(EP.resolve_ok("169.254.169.254", 80, False))
 
     def _policy(self, extra):
-        p = os.path.join(self.tmp, "p2.json"); json.dump({"upstreams": {"p": dict({"base": "http://127.0.0.1:9", "path_allow": ["/.*"]}, **extra)}}, open(p, "w")); return p
+        p = os.path.join(self.tmp, "p2.json"); _io.jdump({"upstreams": {"p": dict({"base": "http://127.0.0.1:9", "path_allow": ["/.*"]}, **extra)}}, p, "w"); return p
 
     def test_target_execution_has_no_network_and_no_socket(self):
-        src = os.path.join(self.tmp, "tsrc"); os.makedirs(src); open(os.path.join(src, "t.py"), "w").write(
-            f"import socket, os\ns=socket.socket()\ntry: s.connect(('127.0.0.1', {self.up_port})); print('CONNECTED')\nexcept OSError: print('NO-NET')\nprint(os.path.exists('/run/egress.sock'))\n")
+        src = os.path.join(self.tmp, "tsrc"); os.makedirs(src); _io.owrite(
+            f"import socket, os\ns=socket.socket()\ntry: s.connect(('127.0.0.1', {self.up_port})); print('CONNECTED')\nexcept OSError: print('NO-NET')\nprint(os.path.exists('/run/egress.sock'))\n", os.path.join(src, "t.py"), "w")
         rc, out, _ = SB.run_target(["/usr/bin/python3", "/src/t.py"], src)
         self.assertIn("NO-NET", out.decode()); self.assertIn("False", out.decode())
 
@@ -172,7 +173,7 @@ print('G', call('127.0.0.1:{self.other_port}', method='CONNECT'))
     # ---- no leakage into logs and artifacts
     def test_secrets_absent_from_proxy_log_and_outputs(self):
         self.agent(self.CLIENT + "print(call('/provider/v1/messages'))", egress_sock=self.sock)
-        log = open(self.log).read()
+        log = _io.oread(self.log)
         self.assertTrue(log.strip()); self.assertNotIn(DUMMY_KEY, log); self.assertNotIn("Bearer", log)
         for line in log.splitlines():
             self.assertEqual(set(json.loads(line)), {"ts", "upstream", "method", "status", "bytes"})

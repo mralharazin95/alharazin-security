@@ -3,8 +3,9 @@ upstream text."""
 import json, os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "bench"))
+from alharazin_security import _io
 import parity_score
-from sdi_drift import audit as A, orchestrate as O
+from alharazin_security import audit as A, orchestrate as O
 
 
 class Catalog(unittest.TestCase):
@@ -43,7 +44,7 @@ class Catalog(unittest.TestCase):
 
     def test_catalog_builder_is_reproducible(self):
         import build_catalog
-        self.assertEqual(json.load(open(os.path.join(ROOT, "sdi_drift", "data", "attack_class_catalog.json"))), build_catalog.build())
+        self.assertEqual(_io.jload(os.path.join(ROOT, "alharazin_security", "data", "attack_class_catalog.json")), build_catalog.build())
 
 
 if __name__ == "__main__":

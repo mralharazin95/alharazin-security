@@ -22,4 +22,4 @@ No claim of security is made. SDI weights are a heuristic.
 
 ## Evidence integrity (Stage 1, unreleased)
 
-`confirmed` findings require an `sdi-evidence/1` record written by the trusted Docker runner into a store outside the repo and re-verified by `sdi_drift.evidence.verify_evidence` (hashes, commit, run, fingerprint, isolation flags, outcome line). Agent-supplied evidence fields are ignored. Does not stop: a privileged actor who can write the store (unsigned records) or read the HMAC key; a test that prints the outcome line without a real violation; weak host Docker isolation. See `docs/adr/0001-trusted-evidence.md`.
+`confirmed` findings require an `sdi-evidence/1` record written by the trusted Docker runner into a store outside the repo and re-verified by `alharazin_security.evidence.verify_evidence` (hashes, commit, run, fingerprint, isolation flags, outcome line). Agent-supplied evidence fields are ignored. Does not stop: a privileged actor who can write the store (unsigned records) or read the HMAC key; a test that prints the outcome line without a real violation; weak host Docker isolation. See `docs/adr/0001-trusted-evidence.md`.

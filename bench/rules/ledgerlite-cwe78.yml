@@ -1,0 +1,8 @@
+rules:
+  - id: ledgerlite-subprocess-shell-concat
+    languages: [python]
+    severity: ERROR
+    message: subprocess call with shell=True and a command built by string concatenation (command injection)
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+    pattern: subprocess.run($CMD + ..., ..., shell=True, ...)

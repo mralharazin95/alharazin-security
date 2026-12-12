@@ -1,6 +1,6 @@
 # Security policy
 
-sdi-drift runs commands you give it and reads files produced by scanners. Treat both as untrusted input.
+alharazin-security runs commands you give it and reads files produced by scanners. Treat both as untrusted input.
 
 ## Reporting a vulnerability
 
@@ -11,7 +11,7 @@ Open a private security advisory on the GitHub repository (Security tab, "Report
 - No shell: scanner, test and agent commands are split with `shlex` and run as an argument list.
 - Commands run with an allowlisted environment (PATH, HOME, LANG and similar). Anything else must be passed with `--pass-env`.
 - Every command has a timeout.
-- `sdi-drift fix` works in a separate git worktree on a new branch. It never merges, never pushes and never changes your working tree.
+- `alharazin-security fix` works in a separate git worktree on a new branch. It never merges, never pushes and never changes your working tree.
 - SARIF input is size-capped (200 MB) and parsed as JSON only. Nothing from a SARIF file is executed or used as a file path on disk.
 - Scanner text sent to an agent is fenced and labelled as untrusted. Secret-class findings (hardcoded credentials) are sent as location only.
 - The HTML report is one offline file; all dynamic text is HTML-escaped and there are no external assets or scripts.

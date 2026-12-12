@@ -4,6 +4,7 @@ Does not need bubblewrap, so it runs everywhere openssl exists."""
 import http.server, json, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "r17"))
+from alharazin_security import _io
 import egress_proxy as EP
 
 DUMMY = "dummy-provider-key-NOT-REAL"
@@ -13,12 +14,12 @@ HAVE_OPENSSL = shutil.which("openssl") is not None
 def mk_ca(d):
     def sh(*a):
         subprocess.run(a, cwd=d, check=True, capture_output=True)
-    sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=r17 test CA")
+    sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=r17 test CA", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     return sh
 
 
 def mk_leaf(d, sh, name, san):
-    open(os.path.join(d, name + ".ext"), "w").write("subjectAltName=" + san + "\n")
+    _io.owrite("subjectAltName=" + san + "\nauthorityKeyIdentifier=keyid,issuer\nsubjectKeyIdentifier=hash\nbasicConstraints=critical,CA:FALSE\n", os.path.join(d, name + ".ext"), "w")   # AKI: RFC 5280 leaf, required by VERIFY_X509_STRICT (Python >= 3.13)
     sh("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key", "-out", name + ".csr", "-subj", "/CN=" + name)
     sh("openssl", "x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", name + ".pem", "-days", "2", "-extfile", name + ".ext")
 
@@ -87,11 +88,11 @@ class Base(unittest.TestCase):
 
     @classmethod
     def start_proxy(cls, base, extra=None, limits=None):
-        sec = os.path.join(cls.tmp, "k"); open(sec, "w").write(DUMMY)
+        sec = os.path.join(cls.tmp, "k"); _io.owrite(DUMMY, sec, "w")
         pol = os.path.join(cls.tmp, "pol.json")
         u = {"base": base, "allow_private": True, "secret_file": sec, "methods": ["GET", "POST"], "path_allow": [r"/v1/.*", r"/big", r"/stream", r"/slow", r"/redir"]}
         u.update(extra or {})
-        json.dump({"limits": limits or {}, "upstreams": {"p": u}}, open(pol, "w"))
+        _io.jdump({"limits": limits or {}, "upstreams": {"p": u}}, pol, "w")
         cls.sock = os.path.join(cls.tmp, "e.sock")
         cls.proxy = EP.serve(pol, cls.sock, os.path.join(cls.tmp, "e.log"))
         threading.Thread(target=cls.proxy.serve_forever, daemon=True).start()
@@ -104,7 +105,7 @@ class Base(unittest.TestCase):
     def tearDownClass(cls):
         for a in ("proxy", "up"):
             if hasattr(cls, a):
-                getattr(cls, a).shutdown()
+                getattr(cls, a).shutdown(); getattr(cls, a).server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
 
@@ -181,7 +182,7 @@ class Limits(Base):
     def test_unknown_limit_key_or_missing_path_allow_fails_closed(self):
         for pol in ({"limits": {"bogus": 1}, "upstreams": {}}, {"limits": {"max_concurrent": 0}, "upstreams": {}}, {"limits": {"rate_per_minute": True}, "upstreams": {}},
                     {"upstreams": {"p": {"base": "http://127.0.0.1:9"}}}):
-            p = os.path.join(self.tmp, "bad.json"); json.dump(pol, open(p, "w"))
+            p = os.path.join(self.tmp, "bad.json"); _io.jdump(pol, p, "w")
             with self.assertRaises(ValueError):
                 EP.load_policy(p)
 
@@ -189,7 +190,7 @@ class Limits(Base):
 class Budgets(Base):
     def make(self, **lim):
         port = self.start_upstream()
-        self.addCleanup(self.up.shutdown)
+        self.addCleanup(lambda s=self.up: (s.shutdown(), s.server_close()))
         self.start_proxy(f"http://127.0.0.1:{port}", limits=lim)
         self.addCleanup(self.proxy.shutdown)
         Up.seen.clear()
@@ -268,7 +269,7 @@ class TLS(Base):
         ctx.sni_callback = lambda sock, name, c: self.sni.append(name)
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.shutdown)
+        self.addCleanup(lambda s=srv: (s.shutdown(), s.server_close()))
         return srv.server_address[1]
 
     def proxy_for(self, port, **extra):
@@ -309,7 +310,7 @@ class TLS(Base):
         ctx = EP.tls_context()
         self.assertTrue(ctx.check_hostname); self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
         self.assertGreaterEqual(ctx.minimum_version, ssl.TLSVersion.TLSv1_2)
-        src = open(EP.__file__).read()
+        src = _io.oread(EP.__file__)
         self.assertNotIn("CERT_NONE", src); self.assertNotIn("_create_unverified_context", src); self.assertNotIn("check_hostname = False", src)
 
 

@@ -5,7 +5,8 @@ nothing about promotion: only the existing trusted evidence gates move a candida
 import json, os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import audit as A
+from alharazin_security import _io
+from alharazin_security import audit as A
 from tests.test_orchestrate import GOOD, responder
 from tests.test_parallel_hunters import Base, Probe, doc_for
 
@@ -22,7 +23,7 @@ class RichEvidence(Base):
             self.assertTrue(c["validator_invocation_id"].startswith("inv-"))
 
     def test_source_revision_is_stamped_by_the_orchestrator_not_the_agent(self):
-        from sdi_drift.evidence import git_head, tree_hash
+        from alharazin_security.evidence import git_head, tree_hash
         cuckoo = dict(GOOD, source_revision="agent-claims-this-revision")
         res = self.go(Probe(lambda role: {"candidates": [cuckoo], "coverage": []}, delay=0.0), concurrency=1)
         want = git_head(self.repo) or tree_hash(self.repo)
@@ -47,7 +48,7 @@ class RichEvidence(Base):
 
     def test_emitted_record_carries_rich_fields_and_reviewer_provenance(self):
         res = self.go(Probe(doc_for, delay=0.0), concurrency=1)
-        emitted = json.load(open(os.path.join(self.out, "candidates.json")))["candidates"]
+        emitted = _io.jload(os.path.join(self.out, "candidates.json"))["candidates"]
         self.assertTrue(emitted)
         for e in emitted:
             self.assertTrue(e["evidence"]["reproduction_evidence"])

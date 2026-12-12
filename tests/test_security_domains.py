@@ -3,7 +3,8 @@ and the needs-validation report, and unknown input changes nothing. Prompt guida
 import json, os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "bench"))
-from sdi_drift import domains as D, orchestrate as O, audit as A
+from alharazin_security import _io
+from alharazin_security import domains as D, orchestrate as O, audit as A
 import build_domains
 
 REQUIRED = {"injection", "access-control", "authn-session", "business-logic", "crypto", "ssrf", "path-file", "deserialization", "memory-safety", "concurrency",
@@ -25,7 +26,7 @@ class Domains(unittest.TestCase):
         for d in D.load():
             for a in d["applies_to"]:
                 self.assertIn(a.split(":", 1)[1], ids, d["id"])
-        self.assertEqual(json.load(open(os.path.join(ROOT, "sdi_drift", "data", "security_domains.json"))), build_domains.build())
+        self.assertEqual(_io.jload(os.path.join(ROOT, "alharazin_security", "data", "security_domains.json")), build_domains.build())
 
     def test_cwe_lookup(self):
         self.assertEqual([d["id"] for d in D.for_cwe("CWE-89")], ["injection"])

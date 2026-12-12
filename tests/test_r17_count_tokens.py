@@ -4,6 +4,7 @@ documented by the vendor as an estimate and has NOT been exercised."""
 import http.server, json, os, shutil, sys, tempfile, threading, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "r17"))
+from alharazin_security import _io
 import egress_proxy as EP
 from tests.test_r17_proxy import via_proxy, req
 
@@ -43,14 +44,14 @@ class CountTokens(unittest.TestCase):
     def make(self, **ct):
         self.tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.tmp, True)
         Prov.seen.clear(); Prov.count_status, Prov.count_value = 200, 1000
-        up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Prov); threading.Thread(target=up.serve_forever, daemon=True).start(); self.addCleanup(up.shutdown)
-        sec = os.path.join(self.tmp, "k"); open(sec, "w").write("dummy-key")
+        up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Prov); threading.Thread(target=up.serve_forever, daemon=True).start(); self.addCleanup(lambda s=up: (s.shutdown(), s.server_close()))
+        sec = os.path.join(self.tmp, "k"); _io.owrite("dummy-key", sec, "w")
         lim = {"max_total_tokens": 100_000, "max_total_usd": 5.0, "max_invocations": 50, "max_tokens_per_call": 1000, "rate_per_minute": 10_000,
                "max_total_requests": 1000, "max_concurrent": 4}
         m = {"provider": "anthropic", "models": PRICES, "count_tokens": dict({"path": "/v1/messages/count_tokens", "margin": 0.10, "overhead": 1000}, **ct)}
         pol = os.path.join(self.tmp, "p.json")
-        json.dump({"limits": lim, "upstreams": {"p": {"base": f"http://127.0.0.1:{up.server_address[1]}", "allow_private": True, "secret_file": sec,
-                                                      "methods": ["POST"], "path_allow": ["/v1/.*"], "meter": m}}}, open(pol, "w"))
+        _io.jdump({"limits": lim, "upstreams": {"p": {"base": f"http://127.0.0.1:{up.server_address[1]}", "allow_private": True, "secret_file": sec,
+                                                      "methods": ["POST"], "path_allow": ["/v1/.*"], "meter": m}}}, pol, "w")
         self.sock = os.path.join(self.tmp, "e.sock"); self.proxy = EP.serve(pol, self.sock, os.path.join(self.tmp, "e.log"))
         threading.Thread(target=self.proxy.serve_forever, daemon=True).start(); self.addCleanup(self.proxy.shutdown)
         return self.proxy.budget

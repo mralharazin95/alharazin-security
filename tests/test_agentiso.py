@@ -6,10 +6,11 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import agentiso as AI
-from sdi_drift import execprofile as X
-from sdi_drift import orchestrate as O
-from sdi_drift.sandbox import docker_works
+from alharazin_security import _io
+from alharazin_security import agentiso as AI
+from alharazin_security import execprofile as X
+from alharazin_security import orchestrate as O
+from alharazin_security.sandbox import docker_works
 
 DIG = "sha256:" + "a" * 64
 
@@ -129,8 +130,8 @@ class RealDaemon(unittest.TestCase):
         iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "python:3.12-slim"], capture_output=True, text=True).stdout.strip()
         self.assertTrue(iid.startswith("sha256:"))
         base = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, base, True)
-        repo = os.path.join(base, "repo"); os.makedirs(repo); open(os.path.join(repo, "app.py"), "w").write("x = 1\n")
-        store = os.path.join(base, "store"); os.makedirs(store); open(os.path.join(store, "key"), "w").write("SECRET-KEY-MATERIAL")
+        repo = os.path.join(base, "repo"); os.makedirs(repo); _io.owrite("x = 1\n", os.path.join(repo, "app.py"), "w")
+        store = os.path.join(base, "store"); os.makedirs(store); _io.owrite("SECRET-KEY-MATERIAL", os.path.join(store, "key"), "w")
         os.environ["SDI_TEST_PROVIDER_KEY"] = "provider-value"
         root, ws, _ = O.make_workspace(repo, world_readable=True)
         self.addCleanup(O.drop_workspace, root)
@@ -150,15 +151,15 @@ class RealDaemon(unittest.TestCase):
         self.assertEqual([k for k in res["key_env"] if k not in baked], ["SDI_TEST_PROVIDER_KEY"])  # only the approved provider variable was injected; the image's own defaults are not host leakage
         self.assertNotEqual(res["uid"], 0)
         self.assertEqual(ad.last_validation["failures"], [])
-        self.assertEqual(open(os.path.join(ws, "app.py")).read(), "x = 1\n")
+        self.assertEqual(_io.oread(os.path.join(ws, "app.py")), "x = 1\n")
 
 
 class ReviewBinding(unittest.TestCase):
     """The orchestrator records, from its own data, which finding and which exact test an invocation reviewed. SYNTHETIC agent (test double)."""
     def test_review_test_records_subject_and_signs_log(self):
-        from sdi_drift import evidence as E
+        from alharazin_security import evidence as E
         repo = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, repo, True)
-        open(os.path.join(repo, "t.py"), "w").write("print('x')\n")
+        _io.owrite("print('x')\n", os.path.join(repo, "t.py"), "w")
         ad = O.ScriptedAdapter(lambda role, prompt: O.OPEN + json.dumps({"verdict": "approve", "notes": "n"}) + O.CLOSE)
         log = []
         e = O.review_test(ad, repo, "fp-1", "t.py", O.Budget("standard", None, 0), log)

@@ -1,5 +1,6 @@
 """Closure part 3 guard: the pinned Cloudflare validator tests run in a dedicated CI job behind the skip-rejecting gate, with Node installed explicitly."""
 import os, re, unittest
+from alharazin_security import _io
 
 CI = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "ci.yml")
 
@@ -11,7 +12,7 @@ def job(text, name):
 
 class MandatoryJobs(unittest.TestCase):
     def setUp(self):
-        self.text = open(CI, encoding="utf-8").read()
+        self.text = _io.oread(CI, encoding="utf-8")
 
     def test_compat_validator_job_is_gated_and_installs_node(self):
         j = job(self.text, "compat-validators")

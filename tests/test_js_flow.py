@@ -1,7 +1,7 @@
 import unittest
 
-from sdi_drift.lang.js_flow import analyze_source
-from sdi_drift.lang.js_flow import routes as analyze_routes
+from alharazin_security.lang.js_flow import analyze_source
+from alharazin_security.lang.js_flow import routes as analyze_routes
 
 VULN_SQL = """
 app.get('/user', (req, res) => {

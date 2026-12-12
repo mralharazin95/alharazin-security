@@ -3,8 +3,8 @@ be anything but unverified candidates."""
 import copy, os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.interop import cloudflare as C
-from sdi_drift import findings as F
+from alharazin_security.interop import cloudflare as C
+from alharazin_security import findings as F
 
 TR = [{"kind": "entrypoint", "file": "a.py", "line": 3, "scope": "h", "description": "d"}, {"kind": "sink", "file": "b.py", "line": 9, "scope": "q", "description": "d"}]
 EV = [{"file": "b.py", "line": 9, "description": "sink"}]
@@ -43,7 +43,7 @@ class Interop(unittest.TestCase):
 
     def test_core_does_not_import_interop(self):
         import subprocess
-        r = subprocess.run([sys.executable, "-c", "import sys, sdi_drift, sdi_drift.cli; print(any(m.startswith('sdi_drift.interop') for m in sys.modules))"],
+        r = subprocess.run([sys.executable, "-c", "import sys, alharazin_security, alharazin_security.cli; print(any(m.startswith('alharazin_security.interop') for m in sys.modules))"],
                            capture_output=True, text=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
         self.assertEqual(r.stdout.strip(), "False", r.stderr)
 

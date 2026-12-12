@@ -35,7 +35,7 @@ print(len(cands), "advisories with a github fix commit")
 json.dump(cands, open(os.path.join(work, "candidates.json"), "w"), indent=1)
 EOF
 
-sdi-drift eval-realfix --candidates "$WORK/candidates.json" --n "$N" --seed "$SEED" \
+alharazin-security eval-realfix --candidates "$WORK/candidates.json" --n "$N" --seed "$SEED" \
   --tools bandit,semgrep --json "benchmarks/realfix-$EXPORT_DATE.json" \
   --markdown benchmarks/REALFIX.md --export-date "$EXPORT_DATE"
 echo "wrote benchmarks/REALFIX.md and benchmarks/realfix-$EXPORT_DATE.json"

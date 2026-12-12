@@ -2,6 +2,7 @@
 import json, os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+from alharazin_security import _io
 import build_registry as B
 REG = os.path.join(ROOT, "docs", "remediation", "parity", "CAPABILITY_REGISTRY.json")
 REQ = ("id", "kind", "upstream_reference", "required_behavior", "current_implementation", "status", "priority", "dependencies", "acceptance_criteria",
@@ -10,7 +11,7 @@ REQ = ("id", "kind", "upstream_reference", "required_behavior", "current_impleme
 
 class Registry(unittest.TestCase):
     def setUp(self):
-        self.r = json.load(open(REG))
+        self.r = _io.jload(REG)
 
     def test_reproducible(self):
         self.assertEqual(self.r, B.build())
@@ -52,7 +53,7 @@ class Registry(unittest.TestCase):
         self.assertTrue(B.reconcile(bad))
 
     def test_docs_quote_the_registry_total(self):
-        doc = open(os.path.join(ROOT, "docs", "remediation", "parity", "PARITY_MATRIX.md")).read()
+        doc = _io.oread(os.path.join(ROOT, "docs", "remediation", "parity", "PARITY_MATRIX.md"))
         self.assertIn(f"{self.r['summary']['total']} entries", doc)
 
     def test_no_overclaim(self):

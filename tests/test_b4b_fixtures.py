@@ -6,10 +6,11 @@ evidence, not real-agent detection measurement and not a false-positive-rate cla
 import json, os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import audit as A
+from alharazin_security import _io
+from alharazin_security import audit as A
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-GT = json.load(open(os.path.join(ROOT, "bench", "ground_truth", "b4b.json")))
+GT = _io.jload(os.path.join(ROOT, "bench", "ground_truth", "b4b.json"))
 
 
 def flags(case, variant):

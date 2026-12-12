@@ -3,10 +3,11 @@ plumbing and every trust-boundary control, not audit quality. No real model was 
 import io, contextlib, json, os, shutil, stat, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import orchestrate as O
-from sdi_drift.cli import main
+from alharazin_security import _io
+from alharazin_security import orchestrate as O
+from alharazin_security.cli import main
 
-EMIT = os.path.join(os.path.dirname(__file__), "..", "skills", "sdi-drift-audit", "scripts", "emit_findings.py")
+EMIT = os.path.join(os.path.dirname(__file__), "..", "skills", "alharazin-security-audit", "scripts", "emit_findings.py")
 
 
 def wrap(d):
@@ -15,7 +16,7 @@ def wrap(d):
 
 def make_repo():
     d = tempfile.mkdtemp()
-    open(os.path.join(d, "app.py"), "w").write("from flask import Flask\napp = Flask(__name__)\n@app.route('/o/<id>')\ndef o(id):\n    return db.get(id)\n# line5\n")
+    _io.owrite("from flask import Flask\napp = Flask(__name__)\n@app.route('/o/<id>')\ndef o(id):\n    return db.get(id)\n# line5\n", os.path.join(d, "app.py"), "w")
     return d
 
 
@@ -80,18 +81,18 @@ class Flow(Base):
         roles = set(r.split(":")[0] for r in log)
         self.assertTrue({"hunter", "validator", "critic", "final"} <= roles)
         self.assertEqual(res.agents_launched, len(log))
-        rep = open(os.path.join(self.out, "REPORT.md")).read()
+        rep = _io.oread(os.path.join(self.out, "REPORT.md"))
         self.assertIn("SIMULATED RUN", rep); self.assertIn("No confirmed vulnerability does not mean", rep)
-        det = open(os.path.join(self.out, "FINDINGS-DETAIL.md")).read(); nv = open(os.path.join(self.out, "NEEDS-VALIDATION.md")).read()
+        det = _io.oread(os.path.join(self.out, "FINDINGS-DETAIL.md")); nv = _io.oread(os.path.join(self.out, "NEEDS-VALIDATION.md"))
         self.assertIn("unverified candidate", det); self.assertNotIn("status: confirmed", det)
         self.assertIn("missing:", nv); self.assertIn("no trusted reproduction recorded", nv)
-        meta = json.load(open(os.path.join(self.out, "run-metadata.json")))
+        meta = _io.jload(os.path.join(self.out, "run-metadata.json"))
         self.assertTrue(meta["simulated"]); self.assertIn("not independent evaluations", meta["independence"])
         # artifacts feed emit_findings; the result is needs_validation, not confirmed
         out = os.path.join(self.out, "f.json")
         r = subprocess.run([sys.executable, EMIT, os.path.join(self.out, "candidates.json"), out], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.load(open(out))["findings"][0]["verdict"], "needs_validation")
+        self.assertEqual(_io.jload(out)["findings"][0]["verdict"], "needs_validation")
 
     def test_report_files_treat_agent_text_as_data(self):
         res = O.RunResult.__new__(O.RunResult)
@@ -168,7 +169,7 @@ class Flow(Base):
         self.assertEqual(res.run_status, "incomplete")
 
     def derived_unit_id(self):
-        from sdi_drift import coverage as COV, audit as A
+        from alharazin_security import coverage as COV, audit as A
         return COV.derive_units(A.recon(self.repo), "standard")[0]["id"]
 
     def test_covered_claim_needs_real_paths_and_critic_can_dispute(self):
@@ -185,7 +186,7 @@ class Flow(Base):
     def test_ledger_is_architecture_derived_with_stable_ids_and_explicit_unknowns(self):
         res = self.run_it(responder())
         self.assertEqual(res.ledger["basis"], "architecture-derived")
-        from sdi_drift import coverage as COV
+        from alharazin_security import coverage as COV
         self.assertTrue(all(u["id"].startswith(("CU-",) + COV.LEAD_PREFIXES) for u in res.ledger["units"]))   # CU- architecture units plus integrated analysis-lead units
         self.assertNotIn("see recon entry points", [u["entry_point"] for u in res.ledger["units"]])
         self.assertIn("undetermined_areas", res.ledger)
@@ -194,15 +195,15 @@ class Flow(Base):
 
     def test_unsupported_language_falls_back_and_is_labelled_incomplete(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
-        open(os.path.join(d, "server.js"), "w").write("const app = require('express')();\napp.get('/x', (req,res)=>res.send(req.query.q));\n")
+        _io.owrite("const app = require('express')();\napp.get('/x', (req,res)=>res.send(req.query.q));\n", os.path.join(d, "server.js"), "w")
         out = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, out, True)
         res = O.run_audit(d, out, O.ScriptedAdapter(responder(any_hunter=True, hunt={"candidates": [], "coverage": []}), "h", "m"))
         self.assertEqual(res.ledger["basis"], "fallback-playbook-units"); self.assertIn("fallback_limitations", res.ledger)
         self.assertEqual(res.run_status, "incomplete"); self.assertTrue(any("fallback coverage units" in r for r in res.incomplete_reasons))
 
     def test_candidate_attached_by_component_and_attack_class(self):
-        from sdi_drift import coverage as COV
-        from sdi_drift import audit as A
+        from alharazin_security import coverage as COV
+        from alharazin_security import audit as A
         units = COV.derive_units(A.recon(self.repo), "standard")
         cov = {"candidates": [GOOD], "coverage": [{"unit_id": u["id"], "status": "candidate", "reviewed_paths": ["app.py"], "verification_method": "read", "evidence": ["t"], "limitations": ""} for u in units]}
         res = self.run_it(responder(any_hunter=True, hunt=cov))
@@ -212,7 +213,7 @@ class Flow(Base):
 
     # --- NEW-05: bounded follow-up hunting --------------------------------------------------------------------------------------
     def test_critic_gap_triggers_follow_up_hunt_and_validation(self):
-        extra = os.path.join(self.repo, "extra.py"); open(extra, "w").write("def g(x):\n    return x\n")   # source path nobody reviewed
+        extra = os.path.join(self.repo, "extra.py"); _io.owrite("def g(x):\n    return x\n", extra, "w")   # source path nobody reviewed
         roles = []
         res = self.run_it(responder(log=roles, any_hunter=True, hunt={"candidates": [], "coverage": []}), profile="standard")
         self.assertTrue(any(r.startswith("followup1:") for r in roles), roles)
@@ -227,14 +228,14 @@ class Flow(Base):
                 calls["n"] += 1
                 return wrap({"candidates": [dict(GOOD, line=2, rule_id="idor-2", file="app.py")], "coverage": []})
             return base(role, prompt)
-        open(os.path.join(self.repo, "extra.py"), "w").write("def g(x):\n    return x\n")
+        _io.owrite("def g(x):\n    return x\n", os.path.join(self.repo, "extra.py"), "w")
         res = O.run_audit(self.repo, self.out, O.ScriptedAdapter(resp, "h", "m"), profile="standard")
         self.assertTrue(calls["n"] >= 1)
         fu = [c for c in res.candidates if c["discovered_by"]["id"].startswith("followup")]
         self.assertTrue(fu); self.assertTrue(all(c["validator"]["id"].startswith("validator:") and c["confirmed_by_agent"] is False for c in fu))
 
     def test_quick_profile_does_not_hunt_follow_ups_and_budget_reserve_is_kept(self):
-        open(os.path.join(self.repo, "extra.py"), "w").write("def g(x):\n    return x\n")
+        _io.owrite("def g(x):\n    return x\n", os.path.join(self.repo, "extra.py"), "w")
         roles = []
         self.run_it(responder(log=roles, any_hunter=True), profile="quick")
         self.assertFalse(any(r.startswith("followup") for r in roles))
@@ -247,7 +248,7 @@ class Flow(Base):
     def test_independence_label_when_validator_differs(self):
         v = O.ScriptedAdapter(responder(), "v", "model-b")
         self.run_it(responder(), validator=v)
-        meta = json.load(open(os.path.join(self.out, "run-metadata.json")))
+        meta = _io.jload(os.path.join(self.out, "run-metadata.json"))
         self.assertIn("different adapter or model", meta["independence"])
 
 
@@ -285,8 +286,8 @@ print("<<<SDI-JSON" + json.dumps(out) + "SDI-JSON>>>")
 class Command(Base):
     def setUp(self):
         super().setUp()
-        self.stub = os.path.join(self.out, "stub.py"); open(self.stub, "w").write(STUB)
-        self.snap = tempfile.mkdtemp(); open(os.path.join(self.snap, "app.py"), "w").write("x\n"); self.addCleanup(shutil.rmtree, self.snap, True)
+        self.stub = os.path.join(self.out, "stub.py"); _io.owrite(STUB, self.stub, "w")
+        self.snap = tempfile.mkdtemp(); _io.owrite("x\n", os.path.join(self.snap, "app.py"), "w"); self.addCleanup(shutil.rmtree, self.snap, True)
 
     def adapter(self, **k):
         return O.CommandAdapter([sys.executable, self.stub], **k)
@@ -323,7 +324,7 @@ class Command(Base):
             rc = main(["audit-run", "--repo", self.repo, "--out", os.path.join(self.out, "o"), "--agent-cmd", f"{sys.executable} {self.stub}", "--max-invocations", "40"])
         self.assertEqual(rc, 3)  # stub reports no coverage, so the run is honestly incomplete
         self.assertIn("audit run incomplete", buf.getvalue())
-        meta = json.load(open(os.path.join(self.out, "o", "run-metadata.json")))
+        meta = _io.jload(os.path.join(self.out, "o", "run-metadata.json"))
         self.assertFalse(meta["simulated"]); self.assertGreater(meta["agents_launched"], 0)
 
 
@@ -337,15 +338,15 @@ class AgentWorkspaceIsolation(unittest.TestCase):
     def repo(self):
         import tempfile
         r = tempfile.mkdtemp()
-        open(os.path.join(r, "app.py"), "w").write("x = 1\n")
-        open(os.path.join(r, ".env"), "w").write("TOKEN=abc\n")
-        os.makedirs(os.path.join(r, "keys")); open(os.path.join(r, "keys", "server.pem"), "w").write("KEY")
-        outside = os.path.join(tempfile.mkdtemp(), "host-secret.txt"); open(outside, "w").write("host")
+        _io.owrite("x = 1\n", os.path.join(r, "app.py"), "w")
+        _io.owrite("TOKEN=abc\n", os.path.join(r, ".env"), "w")
+        os.makedirs(os.path.join(r, "keys")); _io.owrite("KEY", os.path.join(r, "keys", "server.pem"), "w")
+        outside = os.path.join(tempfile.mkdtemp(), "host-secret.txt"); _io.owrite("host", outside, "w")
         os.symlink(outside, os.path.join(r, "leak"))
         return r
 
     def test_workspace_has_no_secrets_or_links_and_is_read_only(self):
-        from sdi_drift.orchestrate import make_workspace, drop_workspace
+        from alharazin_security.orchestrate import make_workspace, drop_workspace
         r = self.repo()
         root, src, excluded = make_workspace(r)
         try:
@@ -361,7 +362,7 @@ class AgentWorkspaceIsolation(unittest.TestCase):
         self.assertFalse(os.path.exists(root))
 
     def test_one_invocation_cannot_contaminate_the_next(self):
-        import sdi_drift.orchestrate as O
+        import alharazin_security.orchestrate as O
         r = self.repo()
         seen = []
 
@@ -370,7 +371,7 @@ class AgentWorkspaceIsolation(unittest.TestCase):
             def invoke(self, role, prompt, cwd, timeout):
                 seen.append((cwd, sorted(os.listdir(cwd))))
                 try:
-                    open(os.path.join(cwd, "planted.py"), "w").write("evil")
+                    _io.owrite("evil", os.path.join(cwd, "planted.py"), "w")
                 except OSError:
                     pass
                 return O.AgentResult(True, "", adapter="spy", simulated=True)
@@ -386,10 +387,10 @@ class AgentWorkspaceIsolation(unittest.TestCase):
 
     def test_command_adapter_timeout_kills_grandchildren(self):
         import sys, tempfile, time
-        import sdi_drift.orchestrate as O
+        import alharazin_security.orchestrate as O
         d = tempfile.mkdtemp(); marker = os.path.join(d, "alive")
-        child = os.path.join(d, "c.py"); open(child, "w").write("import time\ntime.sleep(3)\nopen(%r,'w').write('x')\n" % marker)
-        par = os.path.join(d, "p.py"); open(par, "w").write("import subprocess,sys,time\nsubprocess.Popen([sys.executable,%r])\ntime.sleep(60)\n" % child)
+        child = os.path.join(d, "c.py"); _io.owrite("import time\ntime.sleep(3)\nopen(%r,'w').write('x')\n" % marker, child, "w")
+        par = os.path.join(d, "p.py"); _io.owrite("import subprocess,sys,time\nsubprocess.Popen([sys.executable,%r])\ntime.sleep(60)\n" % child, par, "w")
         r = self.repo()
         ad = O.CommandAdapter([sys.executable, par])
         root, ws, _ = O.make_workspace(r)
@@ -404,7 +405,7 @@ class AgentWorkspaceIsolation(unittest.TestCase):
 
 class PriorRunStamps(Base):
     def test_run_stamps_covered_units_so_a_later_change_reopens_them(self):
-        from sdi_drift import coverage as COV, audit as A
+        from alharazin_security import coverage as COV, audit as A
         units = COV.derive_units(A.recon(self.repo), "standard")
         cov = {"candidates": [], "coverage": [{"unit_id": u["id"], "status": "covered", "reviewed_paths": ["app.py"], "verification_method": "read", "evidence": ["t"], "limitations": ""} for u in units]}
         res = self.run_it(responder(any_hunter=True, hunt=cov))
@@ -412,5 +413,5 @@ class PriorRunStamps(Base):
         self.assertTrue(covered and all("impact" in u for u in covered))
         self.assertEqual(COV.revalidate(res.ledger, self.repo, A.recon(self.repo))["reopened"], [])
         self.assertTrue(COV.revalidate(res.ledger, self.repo)["reopened"])     # stamped with architecture facts: they must be supplied
-        open(os.path.join(self.repo, "requirements.txt"), "w").write("flask==0.1\n")        # configuration change
+        _io.owrite("flask==0.1\n", os.path.join(self.repo, "requirements.txt"), "w")        # configuration change
         self.assertEqual(sorted(COV.revalidate(res.ledger, self.repo, A.recon(self.repo))["reopened"]), sorted(u["id"] for u in covered))

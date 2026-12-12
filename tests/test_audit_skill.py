@@ -1,11 +1,12 @@
 import json, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.cli import main
-from sdi_drift.findings import validate
+from alharazin_security import _io
+from alharazin_security.cli import main
+from alharazin_security.findings import validate
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-EMIT = os.path.join(ROOT, "skills", "sdi-drift-audit", "scripts", "emit_findings.py")
+EMIT = os.path.join(ROOT, "skills", "alharazin-security-audit", "scripts", "emit_findings.py")
 
 
 def candidates(**over):
@@ -31,14 +32,14 @@ class EmitTests(unittest.TestCase):
         self.out = os.path.join(self.t, "findings.json")
 
     def emit(self, doc):
-        json.dump(doc, open(self.raw, "w"))
+        _io.jdump(doc, self.raw, "w")
         r = subprocess.run([sys.executable, EMIT, self.raw, self.out], capture_output=True, text=True)
         return r
 
     def test_needs_validation_by_default_and_doc_valid(self):
         r = self.emit(candidates(candidates=[CAND]))
         self.assertEqual(r.returncode, 0, r.stderr)
-        doc = json.load(open(self.out))
+        doc = _io.jload(self.out)
         self.assertEqual(validate(doc), [])
         f = doc["findings"][0]
         self.assertEqual(f["verdict"], "needs_validation")
@@ -52,7 +53,7 @@ class EmitTests(unittest.TestCase):
                      verifier={"verdict": "confirmed", "notes": "", "reject_reason": ""})
         r = self.emit(candidates(candidates=[claim], audit={**candidates()["audit"], "validation_environment": "container"}))
         self.assertEqual(r.returncode, 0, r.stderr)
-        f = json.load(open(self.out))["findings"][0]
+        f = _io.jload(self.out)["findings"][0]
         self.assertEqual(f["verdict"], "needs_validation")
         self.assertEqual(f["evidence"]["evidence_status"], "legacy_unverified")
         self.assertIn("downgraded", f["evidence"]["validation_note"])
@@ -64,7 +65,7 @@ class EmitTests(unittest.TestCase):
         ok = dict(CAND, verifier={"verdict": "rejected", "notes": "", "reject_reason": "middleware checks ownership"})
         r = self.emit(candidates(candidates=[ok]))
         self.assertEqual(r.returncode, 0, r.stderr)
-        f = json.load(open(self.out))["findings"][0]
+        f = _io.jload(self.out)["findings"][0]
         self.assertEqual(f["verdict"], "rejected")
         self.assertEqual(f["triage_reason"], "middleware checks ownership")
 
@@ -97,15 +98,15 @@ class MergeTests(unittest.TestCase):
 
     def test_merge_corroborates_and_feeds_asvs(self):
         raw = os.path.join(self.t, "c.json"); audit_out = os.path.join(self.t, "audit.json")
-        json.dump(candidates(candidates=[dict(CAND, cwe="CWE-639")]), open(raw, "w"))
+        _io.jdump(candidates(candidates=[dict(CAND, cwe="CWE-639")]), raw, "w")
         r = subprocess.run([sys.executable, EMIT, raw, audit_out], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         sp = os.path.join(self.t, "scan.json")
-        json.dump(scan_doc(cwe="CWE-639"), open(sp, "w"))
+        _io.jdump(scan_doc(cwe="CWE-639"), sp, "w")
         out = os.path.join(self.t, "merged")
         rc = main(["merge", sp, audit_out, "--out", out])
         self.assertEqual(rc, 0)
-        doc = json.load(open(os.path.join(out, "findings.json")))
+        doc = _io.jload(os.path.join(out, "findings.json"))
         self.assertEqual(validate(doc), [])
         self.assertEqual(len(doc["findings"]), 2)
         for f in doc["findings"]:
@@ -113,7 +114,7 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(doc["metrics"]["corroborated"], 2)
         self.assertEqual(doc["metrics"]["unique_issues"], 1)
         self.assertEqual(doc["metrics"]["by_category"]["manual"]["count"], 1)
-        asvs = json.load(open(os.path.join(out, "asvs-coverage.json")))
+        asvs = _io.jload(os.path.join(out, "asvs-coverage.json"))
         self.assertEqual(sum(asvs["counts"].values()), len(asvs["requirements"]))
         # the audit finding's CWE now counts in the ASVS coverage statuses
         hit = [x for x in asvs["requirements"] if 639 in x["related_cwes"] and x["findings"]]
@@ -123,10 +124,10 @@ class MergeTests(unittest.TestCase):
 
     def test_merge_refuses_single_or_invalid_doc(self):
         p = os.path.join(self.t, "one.json")
-        json.dump(scan_doc(), open(p, "w"))
+        _io.jdump(scan_doc(), p, "w")
         self.assertEqual(main(["merge", p, "--out", self.t]), 2)
         bad = os.path.join(self.t, "bad.json")
-        json.dump({"schema": "nope"}, open(bad, "w"))
+        _io.jdump({"schema": "nope"}, bad, "w")
         self.assertEqual(main(["merge", p, bad, "--out", self.t]), 2)
 
 

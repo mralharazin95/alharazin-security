@@ -10,11 +10,12 @@ No real-agent verification is claimed anywhere in this file."""
 import json, os, shutil, subprocess, sys, textwrap, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import evidence as E, lifecycle as L, repair as R
+from alharazin_security import _io
+from alharazin_security import evidence as E, lifecycle as L, repair as R
 from tests.test_evidence import git, RUN
 from tests.test_lifecycle import Env, KEY
 from tests.test_orchestrate import GOOD
-from sdi_drift import orchestrate as O
+from alharazin_security import orchestrate as O
 
 PY = sys.executable
 HEAD = "app = type('A', (), {'route': staticmethod(lambda p: (lambda f: f))})\nDOCS = {'doc-alice': {'owner': 'alice', 'body': 'secret'}}\n\n\n@app.route('/o/<id>')\ndef o(user, doc_id):\n"
@@ -38,7 +39,7 @@ REPRO = textwrap.dedent('''
     if violated:
         print("SDI-EVIDENCE-OUTCOME " + json.dumps({"fingerprint": FP, "outcome": "boundary_violated"}))
 ''')
-SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\ntry:\n    app.o('mallory', 'doc-alice'); sys.exit(1)\nexcept PermissionError:\n    sys.exit(0)\n"
+SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\ntry:\n    app.o('mallory', 'doc-alice')\n    print('SDI-EVIDENCE-OUTCOME {\"fingerprint\": \"t1\", \"outcome\": \"boundary_violated\"}'); sys.exit(1)\nexcept PermissionError:\n    sys.exit(0)\n"
 CHECK = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\nassert app.o('alice', 'doc-alice') == 'secret'\n"
 SCANNER = textwrap.dedent('''
     import sys, os, json
@@ -85,15 +86,15 @@ class E2E(Env):
     def extra_files(self):
         os.makedirs(os.path.join(self.repo, "tests"))
         for rel, txt in (("repro.py", REPRO % {"fp": O.candidate_id(GOOD)}), ("tests/sec.py", SEC), ("tests/check.py", CHECK)):
-            open(os.path.join(self.repo, rel), "w").write(txt)
-        self.scanner = os.path.join(self.base, "scanner.py"); open(self.scanner, "w").write(SCANNER)
+            _io.owrite(txt, os.path.join(self.repo, rel), "w")
+        self.scanner = os.path.join(self.base, "scanner.py"); _io.owrite(SCANNER, self.scanner, "w")
 
     def setUp(self):
         super().setUp()
         self.agent_fix = os.path.join(self.base, "agent_fix.py")
 
     def agent_script(self, text):
-        p = os.path.join(self.base, "agent.py"); open(p, "w").write(f"import sys, os\nsrc = sys.argv[1]\n{text}\n"); return p
+        p = os.path.join(self.base, "agent.py"); _io.owrite(f"import sys, os\nsrc = sys.argv[1]\n{text}\n", p, "w"); return p
 
     def cfg(self, agent_text, **kw):
         a = self.agent_script(agent_text)
@@ -126,7 +127,7 @@ class E2E(Env):
         self.assertTrue(d["simulated"]); self.assertEqual(d["overall"], "simulated")     # scripted agents: never reported as verified
         br = d["stages"]["remediate"]["branch"]
         self.assertEqual(subprocess.run(["git", "-C", self.repo, "show", f"{br}:app.py"], capture_output=True, text=True).stdout, APP_FIXED)
-        self.assertEqual(open(os.path.join(self.repo, "app.py")).read(), APP_VULN)        # the working tree and main were never touched
+        self.assertEqual(_io.oread(os.path.join(self.repo, "app.py")), APP_VULN)        # the working tree and main were never touched
         self.assertTrue(os.path.isfile(os.path.join(self.out, "LIFECYCLE.md")))
         print("\n[e2e] target execution isolation used:", sorted(self.ex.isolation))
 
@@ -154,7 +155,7 @@ class E2E(Env):
         self.assertNotIn("repaired_verified", self.states(d))
 
     def test_incomplete_coverage_never_verified(self):
-        open(os.path.join(self.repo, "extra.py"), "w").write("def g():\n    return 1\n"); git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "extra")
+        _io.owrite("def g():\n    return 1\n", os.path.join(self.repo, "extra.py"), "w"); git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "extra")
         d = self.life(self.FIX)
         self.assertEqual(d["stages"]["validate"]["outcome"], "incomplete"); self.assertNotEqual(d["overall"], "verified")
 

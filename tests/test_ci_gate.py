@@ -1,6 +1,7 @@
 """Demonstrates that intentional failures, errors, skips, crashes and too-few-tests all FAIL the mandatory CI gate, and a clean run passes.
 The fixtures under tests/gate_fixtures are deliberately failing/skipping and are never collected by normal discovery (they are not named test_*.py)."""
 import os, shutil, subprocess, sys, tempfile, unittest
+from alharazin_security import _io
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GATE = os.path.join(ROOT, "r17", "ci_gate.sh")
@@ -38,7 +39,7 @@ class Gate(unittest.TestCase):
         rc, out = self.run_gate("x", cmd=[sys.executable, "-c", "import sys; sys.exit(7)"]); self.assertEqual(rc, 7, out)
 
     def test_the_workflow_uses_the_gate_and_no_pipe_masks_the_status(self):
-        y = open(os.path.join(ROOT, ".github", "workflows", "ci.yml")).read()
+        y = _io.oread(os.path.join(ROOT, ".github", "workflows", "ci.yml"))
         self.assertIn("r17/ci_gate.sh", y)
         for line in y.splitlines():
             if "unittest" in line and "ci_gate" not in line and "live-isolation" in line:

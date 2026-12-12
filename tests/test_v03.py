@@ -2,9 +2,10 @@ import json, os, subprocess, sys, tempfile, unittest, io, contextlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
-from sdi_drift.cli import main
-from sdi_drift.core import comparability, noise
-from sdi_drift.sarif import Snapshot, load_sarif
+from alharazin_security import _io
+from alharazin_security.cli import main
+from alharazin_security.core import comparability, noise
+from alharazin_security.sarif import Snapshot, load_sarif
 
 from test_fix import FixTests as _Base, AGENTS, SCANNER
 
@@ -31,9 +32,9 @@ class ExplainNoiseConfig(unittest.TestCase):
     def test_explain_in_json_and_html(self):
         d = tempfile.mkdtemp(); j = os.path.join(d, "r.json"); h = os.path.join(d, "r.html")
         quiet(["run", *self.sarifs(), "--explain", "--json", j, "--html", h])
-        steps = json.load(open(j))["steps"]
+        steps = _io.jload(j)["steps"]
         self.assertTrue(all("contributors" in s for s in steps)); self.assertTrue(steps[0]["contributors"])
-        self.assertIn("Why step 1 moved", open(h).read())
+        self.assertIn("Why step 1 moved", _io.oread(h))
 
     def test_noise_identical_and_different(self):
         s = self.sarifs()
@@ -77,7 +78,7 @@ class FixV03(_Base):
                          "--test-cmd", f"{py} tests/check.py", "--agent-cmd", f"{py} {self.agent(name)} {{src}}",
                          "--max-rounds", "1", "--sandbox", "off", "--out", self.out, *extra])
         p = os.path.join(self.out, "fix-report.json")
-        return rc, (json.load(open(p)) if os.path.exists(p) else None)
+        return rc, (_io.jload(p) if os.path.exists(p) else None)
 
     def test_good_fix_records_noise_and_clean_checkout(self):
         rc, res = self.run_fix_args("good")
@@ -90,17 +91,17 @@ class FixV03(_Base):
         self.assertEqual(len(log.strip().splitlines()), 1)  # exactly one commit, no leftovers
 
     def test_flaky_scanner_refused(self):
-        open(self.scanner, "w").write(SCANNER + "\n" +
+        _io.owrite(SCANNER + "\n" +
             "import json as _j\nd = _j.load(open(out)); n = os.path.join(os.path.dirname(os.path.abspath(out)), 'count')\n"
             "c = int(open(n).read()) if os.path.exists(n) else 0; open(n, 'w').write(str(c + 1))\n"
             "if c % 2 == 1:\n    d['runs'][0]['results'].append({'ruleId': 'hardcoded', 'level': 'error', 'message': {'text': 'x'}, 'locations': [{'physicalLocation': {'artifactLocation': {'uri': 'ghost.py'}, 'region': {'startLine': 1}}}]})\n"
-            "_j.dump(d, open(out, 'w'))\n")
+            "_j.dump(d, open(out, 'w'))\n", self.scanner, "w")
         subprocess.run(["git", "commit", "-qam", "x"], cwd=self.repo, capture_output=True)
         rc, res = self.run_fix_args("good")
         self.assertEqual(rc, 2)
 
     def test_untracked_ignored_dependency_caught_by_fresh_checkout(self):
-        open(os.path.join(self.repo, ".gitignore"), "w").write("cache/\n"); self.commit("ignore")
+        _io.owrite("cache/\n", os.path.join(self.repo, ".gitignore"), "w"); self.commit("ignore")
         self.add_agent("hidden",
             "os.makedirs(sys.argv[1]+'/cache', exist_ok=True); open(sys.argv[1]+'/cache/pw.py','w').write('PW = 1\\n')\n"
             "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\", 'from cache.pw import PW as PASSWORD'); open(p,'w').write(s)")
@@ -112,20 +113,20 @@ class FixV03(_Base):
         self.assertIs(r["clean_checkout"], False)
 
     def test_scanner_config_file_is_protected(self):
-        open(os.path.join(self.repo, "scan.cfg"), "w").write("rules=all\n"); self.commit("cfg")
+        _io.owrite("rules=all\n", os.path.join(self.repo, "scan.cfg"), "w"); self.commit("cfg")
         self.add_agent("cfgedit", "open(sys.argv[1]+'/scan.cfg','w').write('rules=none\\n')")
         rc, res = self.run_fix_args("cfgedit", ["--config-file", "scan.cfg"])
         self.assertEqual(res["rounds"][0]["verdict"], "rejected")
 
     def test_known_limitation_obfuscation_passes_the_gates(self):
-        """DOCUMENTED LIMITATION: the gates only see what the scanner sees. Splitting the secret hides it, and sdi-drift accepts the patch.
+        """DOCUMENTED LIMITATION: the gates only see what the scanner sees. Splitting the secret hides it, and alharazin-security accepts the patch.
         This test exists so the README claim 'a patch can hide a problem from the scanner' stays true and visible."""
         self.add_agent("obfuscate", "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\", 'PASSWORD = \"\".join([\"hun\", \"ter2\"])'); open(p,'w').write(s)")
         rc, res = self.run_fix_args("obfuscate")
         self.assertEqual(rc, 0)
         self.assertEqual(res["rounds"][0]["verdict"], "accepted")
         self.assertIn("human review required", res["verdict"])
-        readme = open(os.path.join(os.path.dirname(__file__), "..", "README.md")).read()
+        readme = _io.oread(os.path.join(os.path.dirname(__file__), "..", "README.md"))
         self.assertIn("hide a problem from the scanner", readme)
 
 

@@ -5,6 +5,7 @@ import json, os, sys, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "r17"))
+from alharazin_security import _io
 import egress_proxy as EP
 
 POL = os.path.join(ROOT, "r17", "policy.optionA.example.json")
@@ -12,11 +13,11 @@ POL = os.path.join(ROOT, "r17", "policy.optionA.example.json")
 
 class OptionA(unittest.TestCase):
     def load(self):
-        d = json.load(open(POL))
+        d = _io.jload(POL)
         import tempfile
-        t = tempfile.mkdtemp(); sec = os.path.join(t, "k"); open(sec, "w").write("dummy")
+        t = tempfile.mkdtemp(); sec = os.path.join(t, "k"); _io.owrite("dummy", sec, "w")
         d["upstreams"]["provider"]["secret_file"] = sec; d["limits"].pop("state_file")
-        p = os.path.join(t, "p.json"); json.dump(d, open(p, "w")); return d, EP.load_policy(p)
+        p = os.path.join(t, "p.json"); _io.jdump(d, p, "w"); return d, EP.load_policy(p)
 
     def test_policy_loads_and_everything_is_metered_and_restricted(self):
         d, (ups, lim) = self.load()

@@ -2,7 +2,8 @@
 import json, os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import coverage as COV, orchestrate as O
+from alharazin_security import _io
+from alharazin_security import coverage as COV, orchestrate as O
 from tests.test_orchestrate import GOOD, make_repo, responder
 
 
@@ -49,7 +50,7 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(gr[0]["is_finding"])
         self.assertIn("never a vulnerability", res.ledger["critic"]["note"])
         self.assertTrue(all("ghost" not in str(c.get("file")) for c in res.candidates))   # a gap is not a finding
-        rep = open(os.path.join(out, "report.md"), encoding="utf-8").read() if os.path.exists(os.path.join(out, "report.md")) else ""
+        rep = _io.oread(os.path.join(out, "report.md"), encoding="utf-8") if os.path.exists(os.path.join(out, "report.md")) else ""
         if rep:
             self.assertIn("coverage gap (not a vulnerability, not a finding", rep)
 

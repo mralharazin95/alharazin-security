@@ -1,14 +1,15 @@
 """Business-logic analysis tests: vulnerable fixtures, non-vulnerable negative controls, adversarial cases, application-specific invariants.
 Candidates only: nothing here proves a vulnerability."""
 import json, os, shutil, tempfile, unittest
-from sdi_drift import invariants as I
+from alharazin_security import invariants as I
+from alharazin_security import _io
 
 
 def run(files):
     d = tempfile.mkdtemp()
     try:
         for rel, t in files.items():
-            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(t, p, "w")
         return I.analyze(d, sorted(files))
     finally:
         shutil.rmtree(d, True)

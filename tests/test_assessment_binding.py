@@ -2,9 +2,10 @@
 (no container is run), signed with a test key; the verifier and binding code under test are the real ones."""
 import json, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from alharazin_security import _io
 from tests.test_evidence import Fx, FP, RUN, git
-from sdi_drift import assessment as AS
-from sdi_drift import evidence as E
+from alharazin_security import assessment as AS
+from alharazin_security import evidence as E
 
 KEY = b"k" * 32
 
@@ -14,8 +15,8 @@ class Binding(Fx):
         super().setUp()
         r = self.record(stdout=(E.OUTCOME_PREFIX + json.dumps({"fingerprint": FP, "outcome": "boundary_violated"}) + "\n").encode())
         p = os.path.join(self.store, r["evidence_id"] + ".json")
-        rec = json.load(open(p)); rec["signature"] = E.sign(rec, KEY)
-        os.chmod(p, 0o644); json.dump(rec, open(p, "w")); os.chmod(p, 0o444)
+        rec = _io.jload(p); rec["signature"] = E.sign(rec, KEY)
+        os.chmod(p, 0o644); _io.jdump(rec, p, "w"); os.chmod(p, 0o444)
         self.r = r
         self.F = dict(standard_id="owasp-asvs", standard_version="4.0.3", requirement_id="V1.1.1", scope="service-a", expected_outcome="boundary_violated",
                       relation="violates", assessment_id="assess-1")
@@ -50,7 +51,7 @@ class Binding(Fx):
         self.assertTrue(any("binding_id" in x for x in self.errs(self.doc(ref={"binding_id": ""}))))
         self.assertTrue(any("no signed assessment binding" in x for x in self.errs(self.doc(ref={"binding_id": "bind-forged"}))))
         p = E.binding_path(self.store, self.b["binding_id"])
-        d = json.load(open(p)); d["scope"] = "service-b"; os.chmod(p, 0o644); json.dump(d, open(p, "w"))
+        d = _io.jload(p); d["scope"] = "service-b"; os.chmod(p, 0o644); _io.jdump(d, p, "w")
         self.assertTrue(any("signature" in x for x in self.errs(self.doc())))
 
     def test_binding_for_another_finding_or_evidence_rejected(self):
@@ -72,7 +73,7 @@ if __name__ == "__main__":
 
 class SarifBoundary(unittest.TestCase):
     def test_sarif_plain_dict_cannot_export_forged_confirmed(self):
-        from sdi_drift.sarif_export import to_sarif
+        from alharazin_security.sarif_export import to_sarif
         f = {"id": "x", "tool": "t", "rule_id": "r", "severity": "HIGH", "message": "m", "file": "a.py", "line": 1, "cwe": "CWE-79",
              "verdict": "confirmed", "category": "code", "evidence_status": "verified"}
         out = to_sarif({"tools": [{"tool": "t", "status": "ok"}], "findings": [f]})

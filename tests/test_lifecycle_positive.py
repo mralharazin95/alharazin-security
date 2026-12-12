@@ -2,7 +2,8 @@
 import json, os, stat, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import evidence as E, lifecycle as L, attest as AT, findings as F, repair as R
+from alharazin_security import _io
+from alharazin_security import evidence as E, lifecycle as L, attest as AT, findings as F, repair as R
 from tests.test_evidence import git, RUN
 from tests.test_lifecycle import Env, Honest, Cfg, KEY
 
@@ -92,8 +93,8 @@ class Provenance(Env):
 
     def test_tampering_any_field_breaks_signature(self):
         res, path, tests = self.prepare()
-        os.chmod(path, 0o600); a = json.load(open(path)); a["mutation"]["checked"] = False; a["patched_commit"] = a["original_commit"]
-        json.dump(a, open(path, "w"))
+        os.chmod(path, 0o600); a = _io.jload(path); a["mutation"]["checked"] = False; a["patched_commit"] = a["original_commit"]
+        _io.jdump(a, path, "w")
         self.assertEqual(self.v(path, tests, res), ["bad_signature"])
 
     def test_wrong_key_or_no_key(self):
@@ -112,10 +113,10 @@ class Provenance(Env):
 
     def test_hash_chain_without_mac_is_not_authentic(self):
         res, path, tests = self.prepare()
-        lines = [json.loads(l) for l in open(res["ledger"])]
+        lines = [json.loads(l) for l in _io.olines(res["ledger"])]
         e = lines[0]; e.pop("mac", None); e.pop("hash")
         e["event"] = "forged"; e["hash"] = R.sha(json.dumps(dict(e), sort_keys=True))
-        open(res["ledger"], "w").write(json.dumps(e, sort_keys=True) + "\n")
+        _io.owrite(json.dumps(e, sort_keys=True) + "\n", res["ledger"], "w")
         self.assertTrue(R.verify_ledger(res["ledger"]))          # the bare hash chain still "verifies"
         self.assertFalse(R.verify_ledger(res["ledger"], KEY))     # the authenticated chain does not
         self.assertIn("ledger_invalid", self.v(path, tests, res, consume=False))
@@ -123,7 +124,7 @@ class Provenance(Env):
     def test_label_only_repair_result_is_rejected_by_lifecycle(self):
         class Unsigned(Honest):
             def attest(s, *a, **k):
-                p = os.path.join(s.env.out, "fake-att.json"); json.dump({"schema": AT.SCHEMA, "signature": "x"}, open(p, "w")); return p
+                p = os.path.join(s.env.out, "fake-att.json"); _io.jdump({"schema": AT.SCHEMA, "signature": "x"}, p, "w"); return p
         d = self.run_lc(Unsigned(self), fix_cfg=Cfg())
         self.assertNotIn("repaired_verified", {i["state"] for i in d["items"]}); self.assertTrue(any("not authenticated" in i["note"] for i in d["items"]))
 
@@ -139,7 +140,7 @@ class Freshness(Env):
         self.assertFalse(F.tree_complete(F.tree_hash(self.repo, max_files=1)))
 
     def test_unreadable_file_makes_attestation_incomplete(self):
-        p = os.path.join(self.repo, "secret.bin"); open(p, "w").write("x"); os.chmod(p, 0)
+        p = os.path.join(self.repo, "secret.bin"); _io.owrite("x", p, "w"); os.chmod(p, 0)
         try:
             if os.access(p, os.R_OK):
                 self.skipTest("running as a user that can read mode-000 files")
@@ -159,7 +160,7 @@ class Freshness(Env):
     def test_revoked_evidence_is_never_accepted(self):
         ex = Honest(self)
         rec = ex.reproduce(self.req, self.repo, self.store, RUN, KEY)
-        json.dump([rec["evidence_id"]], open(os.path.join(self.store, "revoked-evidence.json"), "w"))
+        _io.jdump([rec["evidence_id"]], os.path.join(self.store, "revoked-evidence.json"), "w")
         r = L.verify_reproduction(rec["evidence_id"], self.store, self.repo, RUN, self.fp, KEY, False, set())
         self.assertFalse(r["ok"])
 
@@ -168,7 +169,7 @@ class Freshness(Env):
             def repair(s, cfg):
                 r = super().repair(cfg)
                 eids = [f[:-5] for f in os.listdir(s.env.store) if f.startswith("ev-") and f.endswith(".json")]
-                json.dump(eids, open(os.path.join(s.env.store, "revoked-evidence.json"), "w")); return r
+                _io.jdump(eids, os.path.join(s.env.store, "revoked-evidence.json"), "w"); return r
         d = self.run_lc(Revoke(self), fix_cfg=Cfg())
         self.assertNotEqual(d["overall"], "verified"); self.assertNotIn("repaired_verified", {i["state"] for i in d["items"]})
 

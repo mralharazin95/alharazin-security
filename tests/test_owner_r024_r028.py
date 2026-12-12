@@ -3,8 +3,9 @@
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import compat as C
-from sdi_drift.lang.js_flow import analyze_source
+from alharazin_security import _io
+from alharazin_security import compat as C
+from alharazin_security.lang.js_flow import analyze_source
 from tests.test_orchestrate import GOOD
 
 NODE = shutil.which("node")
@@ -125,7 +126,7 @@ class R028ExporterOwnsDedupAndCollisions(unittest.TestCase):
     def test_pinned_validator_accepts_exporter_output_without_test_side_dedup(self):
         doc = C.export_findings([dict(GOOD, id="cand-dup"), dict(GOOD, id="cand-dup"), dict(GOOD, id="a b", line=5), dict(GOOD, id="cand-a-b", line=9)])
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
-        p = os.path.join(d, "f.json"); json.dump(doc, open(p, "w"))
+        p = os.path.join(d, "f.json"); _io.jdump(doc, p, "w")
         r = subprocess.run([NODE, os.path.join(VENDOR, "validate-findings.cjs"), p], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -159,7 +160,7 @@ class R026SanitizerContext(unittest.TestCase):
         self.assertEqual(classes(src), [])  # injection mitigated
         out = analyze_source("function f(req){ const n = parseInt(req.query.id); fetchRecord(n); }")
         self.assertEqual(out, [])
-        from sdi_drift.lang import js_flow
+        from alharazin_security.lang import js_flow
         self.assertIn("n", js_flow.provenance_after_sanitizers("function f(req){ const n = parseInt(req.query.id); }")["f"])
 
 

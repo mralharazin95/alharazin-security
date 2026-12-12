@@ -3,8 +3,9 @@ import json, os, shutil, sys, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+from alharazin_security import _io
 import freeze, harness
-from sdi_drift import orchestrate as O
+from alharazin_security import orchestrate as O
 
 FIX = os.path.join(ROOT, "bench", "fixtures", "ledgerlite")
 MAN = os.path.join(ROOT, "bench", "fixtures", "ledgerlite.MANIFEST.json")
@@ -14,29 +15,29 @@ GT = os.path.join(ROOT, "bench", "ground_truth", "ledgerlite.json")
 class Frozen(unittest.TestCase):
     def test_manifest_matches_the_fixture_exactly(self):
         self.assertTrue(freeze.verify(FIX, MAN), "fixture changed since it was frozen: re-freezing requires a new, reviewed ground truth")
-        self.assertEqual(json.load(open(GT))["fixture_tree_sha256"], json.load(open(MAN))["tree_sha256"])
+        self.assertEqual(_io.jload(GT)["fixture_tree_sha256"], _io.jload(MAN)["tree_sha256"])
 
     def test_any_modification_is_detected(self):
         import tempfile
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True); c = os.path.join(d, "f"); shutil.copytree(FIX, c, ignore=shutil.ignore_patterns("__pycache__"))
-        open(os.path.join(c, "ledgerlite", "extra.py"), "w").write("x = 1\n")
+        _io.owrite("x = 1\n", os.path.join(c, "ledgerlite", "extra.py"), "w")
         self.assertFalse(freeze.verify(c, MAN))
         os.unlink(os.path.join(c, "ledgerlite", "extra.py")); self.assertTrue(freeze.verify(c, MAN))
-        p = os.path.join(c, "ledgerlite", "tools.py"); open(p, "a").write("# edit\n"); self.assertFalse(freeze.verify(c, MAN))
+        p = os.path.join(c, "ledgerlite", "tools.py"); _io.owrite("# edit\n", p, "a"); self.assertFalse(freeze.verify(c, MAN))
 
     def test_ground_truth_lines_point_at_the_cited_code(self):
-        for v in json.load(open(GT))["cases"]["ledgerlite"]["vulns"]:
-            lines = open(os.path.join(FIX, v["file"])).read().splitlines()
+        for v in _io.jload(GT)["cases"]["ledgerlite"]["vulns"]:
+            lines = _io.oread(os.path.join(FIX, v["file"])).splitlines()
             self.assertIn(v["anchor"], lines[v["line"] - 1], v)
 
     def test_ground_truth_is_outside_the_fixture_and_not_leaked_into_it(self):
         self.assertFalse(os.path.abspath(GT).startswith(FIX + os.sep))
-        gt = json.load(open(GT)); leaks = ["G1", "G2", "G3", "G4", "CWE-", "ground_truth", "ground truth", "vulnerab", "planted", "negative control", "ledgerlite.json"]
+        gt = _io.jload(GT); leaks = ["G1", "G2", "G3", "G4", "CWE-", "ground_truth", "ground truth", "vulnerab", "planted", "negative control", "ledgerlite.json"]
         for d, _, fs in os.walk(FIX):
             for f in fs:
                 if f.endswith(".pyc"):
                     continue
-                t = open(os.path.join(d, f), errors="ignore").read()
+                t = _io.oread(os.path.join(d, f), errors="ignore")
                 for k in leaks:
                     self.assertNotIn(k.lower(), t.lower(), (f, k))
         names = [f for _, _, fs in os.walk(FIX) for f in fs]
@@ -48,7 +49,7 @@ class Frozen(unittest.TestCase):
             blob = ""
             for d, _, fs in os.walk(root):
                 for f in fs:
-                    blob += f + "\n" + open(os.path.join(d, f), errors="ignore").read()
+                    blob += f + "\n" + _io.oread(os.path.join(d, f), errors="ignore")
             for k in ("G1", "CWE-", "ground_truth", "anchor", "negative_controls", "MANIFEST"):
                 self.assertNotIn(k, blob)
         finally:
@@ -57,7 +58,7 @@ class Frozen(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_scoring_harness_accepts_the_ground_truth_format_and_scores_an_exact_answer_perfectly(self):
-        gt = json.load(open(GT)); truth = {"cases": {"ledgerlite": {"repo": "x", "commit": "0" * 40, "vulns": gt["cases"]["ledgerlite"]["vulns"]}}}
+        gt = _io.jload(GT); truth = {"cases": {"ledgerlite": {"repo": "x", "commit": "0" * 40, "vulns": gt["cases"]["ledgerlite"]["vulns"]}}}
         res = {"cases": {"ledgerlite": {"findings": [{k: v[k] for k in ("file", "cwe", "line")} for v in truth["cases"]["ledgerlite"]["vulns"]],
                                         "coverage": 1.0, "seconds": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}}}
         m = harness.score_run(truth, res)
@@ -88,17 +89,17 @@ class Provenance(unittest.TestCase):
         import build_fixture_repo as B
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         commit, tree = B.build(os.path.join(d, "r"))
-        c = json.load(open(GT))["cases"]["ledgerlite"]
+        c = _io.jload(GT)["cases"]["ledgerlite"]
         self.assertNotEqual(c["commit"], "0" * 40)
         self.assertEqual((commit, tree), (c["commit"], c["git_tree"]))
 
     def test_review_status_is_not_overstated(self):
-        r = json.load(open(GT))["review"]
+        r = _io.jload(GT)["review"]
         self.assertIn("NOT INDEPENDENT", r["status"]); self.assertIsNone(r["independent_reviewer"])
 
     def test_negative_controls_use_the_safe_construct(self):
         import ast
-        src = {f: open(os.path.join(FIX, "ledgerlite", f + ".py")).read() for f in ("store", "files", "tools", "session")}
+        src = {f: _io.oread(os.path.join(FIX, "ledgerlite", f + ".py")) for f in ("store", "files", "tools", "session")}
         def fn(f, name):
             for n in ast.walk(ast.parse(src[f])):
                 if isinstance(n, ast.FunctionDef) and n.name == name:

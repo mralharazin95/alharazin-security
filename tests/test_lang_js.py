@@ -2,15 +2,16 @@
 import os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.lang import js as J
-from sdi_drift import audit as A, routing as RT, sourcecov as SC
+from alharazin_security import _io
+from alharazin_security.lang import js as J
+from alharazin_security import audit as A, routing as RT, sourcecov as SC
 
 
 def run(files):
     d = tempfile.mkdtemp()
     try:
         for rel, t in files.items():
-            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(t, p, "w")
         return J.analyze(d, sorted(files))
     finally:
         shutil.rmtree(d, True)
@@ -66,7 +67,7 @@ class Integration(unittest.TestCase):
     def mk(self, files):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         for rel, t in files.items():
-            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(t, p, "w")
         return d
 
     def test_syntax_flow_candidates_present_and_labelled(self):
@@ -111,7 +112,7 @@ class Integration(unittest.TestCase):
 
     def test_registry_does_not_claim_more_than_lexical_for_js(self):
         import json
-        reg = json.load(open(os.path.join(os.path.dirname(__file__), "..", "docs", "remediation", "parity", "CAPABILITY_REGISTRY.json")))
+        reg = _io.jload(os.path.join(os.path.dirname(__file__), "..", "docs", "remediation", "parity", "CAPABILITY_REGISTRY.json"))
         c = next(c for c in reg["capabilities"] if c.get("key") == "multilang-arch")
         self.assertEqual(c["status"], "PARTIAL"); self.assertIn("UNSUPPORTED", c["limitations"]); self.assertIn("LEXICAL", c["current_implementation"])
 

@@ -3,7 +3,8 @@ workspace isolation, deterministic merge, deduplication, failure and cancellatio
 import json, os, shutil, sys, tempfile, threading, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import orchestrate as O
+from alharazin_security import _io
+from alharazin_security import orchestrate as O
 from tests.test_orchestrate import wrap, GOOD, responder
 
 APP = """from flask import Flask, request
@@ -67,7 +68,7 @@ def doc_for(role):
 class Base(unittest.TestCase):
     def setUp(self):
         self.repo = tempfile.mkdtemp(); self.out = tempfile.mkdtemp()
-        open(os.path.join(self.repo, "app.py"), "w").write(APP)
+        _io.owrite(APP, os.path.join(self.repo, "app.py"), "w")
         self.addCleanup(shutil.rmtree, self.repo, True); self.addCleanup(shutil.rmtree, self.out, True)
 
     def go(self, adapter, **kw):
@@ -247,7 +248,7 @@ class Validators(Base):
 
     def test_reviewer_provenance_links_candidate_digest_and_invocation(self):
         res = self.go(VProbe(doc_many(2), delay=0.0), concurrency=2)
-        meta = json.load(open(os.path.join(self.out, "run-metadata.json")))
+        meta = _io.jload(os.path.join(self.out, "run-metadata.json"))
         by_inv = {l.get("invocation_id"): l for l in meta["invocations"]}
         for c in res.candidates:
             inv = by_inv[c["validator_invocation_id"]]          # the orchestrator recorded which invocation reviewed this candidate

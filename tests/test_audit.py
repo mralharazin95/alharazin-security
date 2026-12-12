@@ -1,8 +1,9 @@
 import json, os, shutil, sys, tempfile, unittest, io, contextlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import audit as A
-from sdi_drift.cli import main
+from alharazin_security import _io
+from alharazin_security import audit as A
+from alharazin_security.cli import main
 
 
 def unit(**o):
@@ -42,7 +43,7 @@ class Ledger(unittest.TestCase):
 
     def test_reviewed_path_must_exist_inside_repo(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
-        open(os.path.join(d, "a.py"), "w").write("x")
+        _io.owrite("x", os.path.join(d, "a.py"), "w")
         base = dict(status="covered", verification_method="m", evidence=["e"], assigned_reviewer="r")
         self.assertEqual(A.validate_ledger(ledger(unit(reviewed_paths=["a.py"], **base)), d), [])
         self.assertTrue(A.validate_ledger(ledger(unit(reviewed_paths=["nope.py"], **base)), d))
@@ -60,10 +61,10 @@ class Recon(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.d, True)
         os.makedirs(os.path.join(self.d, ".github", "workflows"))
-        open(os.path.join(self.d, "app.py"), "w").write("from flask import Flask\napp = Flask(__name__)\n@app.route('/x')\ndef x():\n    return session['user']\n")
-        open(os.path.join(self.d, "Dockerfile"), "w").write("FROM python\n")
-        open(os.path.join(self.d, ".github", "workflows", "ci.yml"), "w").write("on: push\n")
-        open(os.path.join(self.d, "requirements.txt"), "w").write("flask\n")
+        _io.owrite("from flask import Flask\napp = Flask(__name__)\n@app.route('/x')\ndef x():\n    return session['user']\n", os.path.join(self.d, "app.py"), "w")
+        _io.owrite("FROM python\n", os.path.join(self.d, "Dockerfile"), "w")
+        _io.owrite("on: push\n", os.path.join(self.d, ".github", "workflows", "ci.yml"), "w")
+        _io.owrite("flask\n", os.path.join(self.d, "requirements.txt"), "w")
         os.symlink("/etc/passwd", os.path.join(self.d, "link.py"))
 
     def test_recon_and_selection(self):
@@ -130,7 +131,7 @@ class Cli(unittest.TestCase):
 
     def test_commands(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
-        open(os.path.join(d, "app.py"), "w").write("@app.route('/')\ndef i(): pass\n")
+        _io.owrite("@app.route('/')\ndef i(): pass\n", os.path.join(d, "app.py"), "w")
         out = os.path.join(d, "out")
         rc, _ = self.run_cli("recon", "--repo", d, "--out", out); self.assertEqual(rc, 0)
         self.assertTrue(os.path.exists(os.path.join(out, "architecture.json")))
@@ -138,9 +139,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 3); self.assertIn("incomplete", o)
         rc, o = self.run_cli("audit-plan", "--repo", d, "--max-invocations", "20", "--out", out)
         self.assertEqual(rc, 0); self.assertIn("agents launched: 0", o)
-        lp = os.path.join(d, "l.json"); json.dump(ledger(unit(status="covered")), open(lp, "w"))
+        lp = os.path.join(d, "l.json"); _io.jdump(ledger(unit(status="covered")), lp, "w")
         rc, o = self.run_cli("coverage", lp); self.assertEqual(rc, 3); self.assertIn("INVALID", o)
-        json.dump(ledger(unit(status="planned")), open(lp, "w"))
+        _io.jdump(ledger(unit(status="planned")), lp, "w")
         rc, o = self.run_cli("coverage", lp, "--architecture", os.path.join(out, "architecture.json")); self.assertEqual(rc, 0); self.assertIn("incomplete", o)
 
 
@@ -153,7 +154,7 @@ class ArchitectureRecon(unittest.TestCase):
     def repo(self, files):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         for rel, txt in files.items():
-            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(txt)
+            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(txt, p, "w")
         return d
 
     APP = ("import os, subprocess, hashlib\nfrom flask import Flask\nfrom flask_login import login_required\napp = Flask(__name__)\n"
@@ -175,7 +176,7 @@ class ArchitectureRecon(unittest.TestCase):
         self.assertTrue(any(b["id"] == "TB-import-core-web" for b in a["trust_boundaries"]))
 
     def test_no_placeholder_fields_and_empty_ones_say_why(self):
-        from sdi_drift import arch as AR
+        from alharazin_security import arch as AR
         a = A.recon(self.repo({"lib/x.py": "def f():\n    return 1\n"}))
         self.assertEqual(AR.placeholders(a), [])
         self.assertIn("auth_mechanisms", a["undetermined"])
@@ -204,12 +205,12 @@ class ArchitectureRecon(unittest.TestCase):
 class CoverageIntegrity(unittest.TestCase):
     """P1.2: units derive from the architecture; dropped scope, phantom entries, wrong candidate links and stale reviews are caught."""
     def setUp(self):
-        from sdi_drift import coverage as C
+        from alharazin_security import coverage as C
         self.C = C
         self.d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.d, True)
         os.makedirs(os.path.join(self.d, "web"))
-        open(os.path.join(self.d, "web", "app.py"), "w").write(ArchitectureRecon.APP)
-        open(os.path.join(self.d, "web", "util.py"), "w").write("def f():\n    return 1\n")
+        _io.owrite(ArchitectureRecon.APP, os.path.join(self.d, "web", "app.py"), "w")
+        _io.owrite("def f():\n    return 1\n", os.path.join(self.d, "web", "util.py"), "w")
         self.arch = A.recon(self.d)
 
     def test_units_come_from_architecture_and_ids_are_stable(self):
@@ -265,7 +266,7 @@ class CoverageIntegrity(unittest.TestCase):
         return led, u
 
     def _w(self, rel, text):
-        full = os.path.join(self.d, rel); os.makedirs(os.path.dirname(full), exist_ok=True); open(full, "w").write(text)
+        full = os.path.join(self.d, rel); os.makedirs(os.path.dirname(full), exist_ok=True); _io.owrite(text, full, "w")
 
     def test_revalidation_reopens_when_a_callee_changes(self):
         self._w("web/helper.py", "def h():\n    return 1\n"); self._w("web/util.py", "from web import helper\n\ndef f():\n    return helper.h()\n")
@@ -323,7 +324,7 @@ class CoverageIntegrity(unittest.TestCase):
         self.assertEqual(self.C.revalidate(led, self.d)["reopened"], [u["id"]])           # never stamped: not trusted
         self.C.stamp_hashes(led, self.d)
         self.assertEqual(self.C.revalidate(led, self.d)["reopened"], [])                  # unchanged: stays covered
-        open(os.path.join(self.d, "web", "util.py"), "w").write("def f():\n    return 2\n")
+        _io.owrite("def f():\n    return 2\n", os.path.join(self.d, "web", "util.py"), "w")
         r = self.C.revalidate(led, self.d)
         self.assertEqual(r["reopened"], [u["id"]]); self.assertEqual(r["ledger"]["units"][0]["status"], "planned")
         self.assertEqual(r["ledger"]["units"][0]["evidence"], [])

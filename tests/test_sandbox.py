@@ -1,7 +1,7 @@
 import os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import sandbox as sbx
+from alharazin_security import sandbox as sbx
 
 
 class SandboxTests(unittest.TestCase):

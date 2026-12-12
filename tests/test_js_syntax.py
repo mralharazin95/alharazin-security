@@ -1,6 +1,6 @@
 import unittest
 
-from sdi_drift.lang.js_syntax import (assignments, function_scopes,
+from alharazin_security.lang.js_syntax import (assignments, function_scopes,
                                       split_statements, tokenize)
 
 

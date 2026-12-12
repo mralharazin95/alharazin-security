@@ -1,4 +1,4 @@
-name: tests
+name: Alharazin Security tests
 on: [push, pull_request]
 permissions:
   contents: read
@@ -98,7 +98,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install bandit
-      - run: bandit -r sdi_drift -ll
+      - run: bandit -r alharazin_security -ll
       - name: bandit-dependent tests (skip when bandit is missing; here they are mandatory)
         run: bash r17/ci_gate.sh 3 /tmp/realfix.log -- python -m unittest tests.test_realfix -v
   live-semgrep:

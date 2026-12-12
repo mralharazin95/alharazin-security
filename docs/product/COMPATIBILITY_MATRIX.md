@@ -1,0 +1,43 @@
+# Compatibility matrix (evidence only)
+
+Rule: a cell says **VERIFIED** only when this repository's acceptance evidence shows a real run. Everything else is **UNVERIFIED** (designed or
+structurally tested only), **BLOCKED** (cannot be run here without an owner decision) or **NOT SUPPORTED**. Evidence paths are relative to the
+owner's checkout `~/sdi-drift-src-r6/acceptance/` (local, not in the repository). Last updated 2026-12-12 on branch `roadmap/native-remediation`.
+
+## Host agents
+
+| Host | Skills install path | Conversational use | Repair (`fix` / `fix-check`) | Evidence |
+|---|---|---|---|---|
+| Claude Code 2.1.336, model claude-opus-5-5, macOS | `.claude/skills` (project) and plugin `--plugin-dir` | **VERIFIED**, with limits: 6 standard prompts EN+AR. `af1f3f4`: 6/6 on one pass. `ae8182d` (renamed): 2/6 on the first pass, 4/4 on a re-run of the failed prompts. Routing is a model choice; n is small | `fix`: scripted/synthetic agents only. `fix-check`: fixture-tested only. No real host-agent repair run | `integration/final/conversational/`, `rebrand/verify/conversational/` |
+| Codex CLI | `.agents/skills` (documented by OpenAI; matches `skills/install.py`) | **BLOCKED**: CLI not installed on the test Mac | BLOCKED | `rebrand/roadmap/codex-spec-notes.md` |
+| Gemini CLI, Cursor, others | none shipped | UNVERIFIED (not attempted) | UNVERIFIED | none |
+| Any agent via `orchestrate.CommandAdapter` | n/a | n/a | UNVERIFIED with a real agent (scripted adapters only) | `r17/BYO_AGENT.md` |
+
+## Platforms and runtimes
+
+| Item | Status | Evidence |
+|---|---|---|
+| macOS 26.6.2 arm64, Python 3.15.2 | **VERIFIED**: full suite 909 run, 0 failures, 24 skips | `rebrand/roadmap/full-suite.txt`, `rebrand/verify/full-suite.txt` |
+| Python 3.9–3.12 on ubuntu-22.04 (CI matrix) | UNVERIFIED for the renamed code: CI needs a push, which is not authorized | `.github/workflows/ci.yml` |
+| Python 3.13/3.14 | UNVERIFIED in CI (not in the matrix; R17 TLS risk, see TRACKER/INTEGRATION_CHECKPOINT §3) | — |
+| Linux host (non-CI) | UNVERIFIED | — |
+| Windows | NOT SUPPORTED / untested | — |
+| Fresh `pip install` from a source archive (Python 3.15.2) | **VERIFIED**: 60/60 files byte-identical, both console scripts | `rebrand/verify/venv-*.txt` |
+
+## Execution isolation
+
+| Item | Status | Evidence |
+|---|---|---|
+| Docker Desktop 29.8.0 (macOS arm64), `--sandbox docker`, scope `all` | **VERIFIED**: network none, caps dropped, read-only root, tmpfs `/tmp`, limits, uid 501:20 (live probe) | `rebrand/verify/verify-new-evidence.json` |
+| Docker unavailable | **VERIFIED** fail-closed (`--sandbox docker` refuses and runs nothing) | `rebrand/verify/owner-docker-check.*.attempt1-docker-down.log` |
+| Podman, rootless Docker, Linux Docker Engine | UNVERIFIED | — |
+
+## Scanners
+
+| Scanner | Status | Evidence |
+|---|---|---|
+| Semgrep in Docker, pinned `semgrep/semgrep@sha256:6b9720fe…f880c8` (semgrep 1.188.0, linux/arm64) | **VERIFIED** end to end (LedgerLite, pinned local rule) | `rebrand/verify/docker-run-semgrep/` |
+| Semgrep 1.182.0 on host | detected by `doctor`; used in earlier conversational scans | `rebrand/verify/doctor.txt` |
+| gitleaks 8.30.1, osv-scanner 2.7.0 on host | **VERIFIED** in conversational audits (`scan --tools gitleaks,osv-scanner`) | `integration/final/conversational/runs/` |
+| Bandit, pip-audit | UNVERIFIED on this Mac (not installed); Bandit runs in CI config only | — |
+| CodeQL and other SARIF producers | UNVERIFIED (SARIF format support, no real fixtures) | README |

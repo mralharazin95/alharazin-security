@@ -1,0 +1,15 @@
+{
+  "description": "Alharazin Security routing note. Claude Code passes CLAUDE_PLUGIN_ROOT, Codex passes PLUGIN_ROOT. Adds a short fixed text to the session context so security requests reach the alharazin-security skill even when the host shortens the skill listing. Reads nothing from the project and sends nothing anywhere.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/hooks/routing.md\""
+          }
+        ]
+      }
+    ]
+  }
+}

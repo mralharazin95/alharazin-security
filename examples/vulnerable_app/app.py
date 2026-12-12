@@ -1,4 +1,4 @@
-"""Deliberately vulnerable demo app for sdi-drift. Do not deploy. All secrets are fake placeholders."""
+"""Deliberately vulnerable demo app for alharazin-security. Do not deploy. All secrets are fake placeholders."""
 import hashlib
 import pickle
 import sqlite3

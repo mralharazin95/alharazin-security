@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a throwaway copy of the frozen LedgerLite fixture with the SDI-Drift skills installed for Claude Code (project scope). Local only: no network, no
+"""Prepare a throwaway copy of the frozen LedgerLite fixture with the Alharazin Security skills installed for Claude Code (project scope). Local only: no network, no
 credentials, no agent is started. Usage: native_smoke_prepare.py --dest DIR (must not exist)."""
 import argparse, os, shutil, subprocess, sys
 
@@ -7,7 +7,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "skills"))
 import install
 
-PROMPT = ("Using the sdi-drift skills, read the code in this directory only (read-only, do not edit any file, do not run network commands). "
+PROMPT = ("Using the alharazin-security skills, read the code in this directory only (read-only, do not edit any file, do not run network commands). "
           "Summarize the architecture, the entry points and the attack surface, and list candidate weaknesses as UNVERIFIED candidates with file and line. "
           "For every candidate give the full evidence record: root cause, affected component, security boundary, lower-trust principal, affected resource, "
           "source-to-sink trace, preconditions, existing mitigations, demonstrated impact, reproduction evidence (or why none exists yet) and validation "

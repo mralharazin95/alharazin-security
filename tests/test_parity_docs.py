@@ -2,6 +2,7 @@
 import json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+from alharazin_security import _io
 import parity_score
 P = os.path.join(ROOT, "docs", "remediation", "parity")
 FILES = ("AI-AND-LLM ATTACK-CLASSES CLIENT-SIDE CLOUD-AND-DEPLOYMENT DATA-ISOLATION-AND-LIFECYCLE DESKTOP-MOBILE-AND-LOCAL-IPC HUNTING MEMORY-SAFETY-AND-BINARY "
@@ -10,24 +11,24 @@ FILES = ("AI-AND-LLM ATTACK-CLASSES CLIENT-SIDE CLOUD-AND-DEPLOYMENT DATA-ISOLAT
 
 class Parity(unittest.TestCase):
     def test_all_fourteen_upstream_files_are_mapped(self):
-        m = open(os.path.join(P, "PARITY_MATRIX.md")).read()
+        m = _io.oread(os.path.join(P, "PARITY_MATRIX.md"))
         self.assertEqual(len(FILES), 14)
         for f in FILES:
             self.assertIn(f + ".md", m)
 
     def test_no_parity_or_verified_claim(self):
-        m = open(os.path.join(P, "PARITY_MATRIX.md")).read()
+        m = _io.oread(os.path.join(P, "PARITY_MATRIX.md"))
         self.assertIn("NOT PARITY", m); self.assertNotRegex(m, r"\| VERIFIED")
         self.assertIn("c1c8a8c1471069fb0e188eeaff69b8e8db6564a8", m)
 
     def test_appendix_matches_the_scorer(self):
-        a = open(os.path.join(P, "CLASS_LEVEL_APPENDIX.md")).read()
+        a = _io.oread(os.path.join(P, "CLASS_LEVEL_APPENDIX.md"))
         rows = parity_score.score()
         self.assertEqual(len(rows), 153)
         self.assertEqual(a.count("| GAP |"), sum(1 for r in rows if r[3] < 0.5))
 
     def test_pinned_commit_matches_pins(self):
-        pins = json.load(open(os.path.join(ROOT, "bench", "pins.json")))
+        pins = _io.jload(os.path.join(ROOT, "bench", "pins.json"))
         self.assertIn("c1c8a8c1471069fb0e188eeaff69b8e8db6564a8", json.dumps(pins))
 
 

@@ -1,19 +1,20 @@
-"""Closure part 4: the native smoke-test procedure is reproducible. A normal `pip install` must carry every sdi_drift subpackage (it did not: sdi_drift.lang was
-missing, so `sdi-drift recon` crashed after install), and the verifier must catch a modified fixture, missing skills and a missing CLI. No agent is started."""
+"""Closure part 4: the native smoke-test procedure is reproducible. A normal `pip install` must carry every alharazin_security subpackage (it did not: alharazin_security.lang was
+missing, so `alharazin-security recon` crashed after install), and the verifier must catch a modified fixture, missing skills and a missing CLI. No agent is started."""
 import os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from alharazin_security import _io
 import native_smoke_prepare as P
 import native_smoke_verify as V
 
 
 class Packaging(unittest.TestCase):
     def test_pyproject_lists_every_subpackage(self):
-        decl = re.search(r"^packages = \[(.*?)\]", open(os.path.join(ROOT, "pyproject.toml")).read(), re.M).group(1)
+        decl = re.search(r"^packages = \[(.*?)\]", _io.oread(os.path.join(ROOT, "pyproject.toml")), re.M).group(1)
         declared = set(re.findall(r'"([^"]+)"', decl))
-        found = {"sdi_drift"}
-        for d, dirs, files in os.walk(os.path.join(ROOT, "sdi_drift")):
+        found = {"alharazin_security"}
+        for d, dirs, files in os.walk(os.path.join(ROOT, "alharazin_security")):
             dirs[:] = [x for x in dirs if x != "__pycache__"]
             if "__init__.py" in files:
                 found.add(os.path.relpath(d, ROOT).replace(os.sep, "."))
@@ -38,13 +39,13 @@ class Verifier(unittest.TestCase):
         self.assertFalse(V.check_clean(self.dest)[0])
 
     def test_missing_or_altered_skill_is_detected(self):
-        with open(os.path.join(self.dest, ".claude", "skills", "sdi-drift", "SKILL.md"), "a") as fh:
+        with open(os.path.join(self.dest, ".claude", "skills", "alharazin-security-engine", "SKILL.md"), "a") as fh:
             fh.write("\nextra\n")
         self.assertFalse(V.check_skills(self.dest)[0])
 
     def test_cli_check_fails_closed_when_the_command_is_absent(self):
         old = os.environ.get("PATH", "")
-        os.environ["PATH"] = self.base       # an empty directory: no sdi-drift anywhere on PATH
+        os.environ["PATH"] = self.base       # an empty directory: no alharazin-security anywhere on PATH
         try:
             ok, msg = V.check_cli(self.dest, "")
         finally:

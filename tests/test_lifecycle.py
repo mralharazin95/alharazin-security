@@ -4,7 +4,8 @@ sandbox runner's output and signed with a test key: they exercise the lifecycle'
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import evidence as E, lifecycle as L, orchestrate as O, coverage as COV, audit as A, repair as R
+from alharazin_security import _io
+from alharazin_security import evidence as E, lifecycle as L, orchestrate as O, coverage as COV, audit as A, repair as R
 from tests.test_evidence import Fx, git, RUN
 from tests.test_orchestrate import GOOD, responder
 
@@ -29,7 +30,7 @@ class Env(Fx):
 
     def setUp(self):
         super().setUp()
-        open(os.path.join(self.repo, "app.py"), "w").write(self.APP)
+        _io.owrite(self.APP, os.path.join(self.repo, "app.py"), "w")
         self.extra_files()
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "app")
         self.fp = O.candidate_id(GOOD)
@@ -40,7 +41,7 @@ class Env(Fx):
         meta = {"invocations": [{"invocation_id": "inv-h", "role": "hunter:x", "ok": True, "simulated": False},
                                 {"invocation_id": "inv-v", "role": "validator:0", "ok": True, "simulated": False, "adapter": "a", "model": "m", "review_verdict": "approve",
                                  "subject": {"fingerprint": self.fp, "test_file_hash": E.sha256_file(os.path.join(self.repo, "repro.py"))}}]}
-        p = os.path.join(self.store, "run-metadata.json"); json.dump(meta, open(p, "w")); E.sign_run_metadata(p, KEY)
+        p = os.path.join(self.store, "run-metadata.json"); _io.jdump(meta, p, "w"); E.sign_run_metadata(p, KEY)
         E.create_approval(self.store, KEY, self.repo, RUN, self.fp, "repro.py", "reviewer-2", "hunter-1", "inv-v", p, "inv-h")
 
     def agent(self, cls=O.ScriptedAdapter, **kw):
@@ -82,7 +83,7 @@ class Honest(L.TrustedExecutor):
         env = self.env
         base = E.git_head(env.repo)
         git(env.repo, "checkout", "-q", "-b", "sdi-drift/fix-test")
-        open(os.path.join(env.repo, "app.py"), "a").write("# patched: owner check\n")
+        _io.owrite("# patched: owner check\n", os.path.join(env.repo, "app.py"), "a")
         git(env.repo, "commit", "-qam", "fix"); git(env.repo, "checkout", "-q", "-")
         led = R.Ledger(os.path.join(env.out, "fix", "ledger.jsonl"), KEY); led.add({"event": "x"})
         return {"branch": "sdi-drift/fix-test", "base": base, "accepted_rounds": 1, "remaining_targets": 0, "evidence_label": "mutation-checked",
@@ -157,7 +158,7 @@ class Repair(Env):
             self.assertEqual(d["overall"], "verified")
 
     def test_incomplete_audit_blocks_verified_even_when_repair_succeeds(self):
-        open(os.path.join(self.repo, "extra.py"), "w").write("def g():\n    return 1\n"); git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "extra")
+        _io.owrite("def g():\n    return 1\n", os.path.join(self.repo, "extra.py"), "w"); git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "extra")
         d = self.run_lc(Honest(self), adapter=self.agent(RealLike), fix_cfg=Cfg())
         self.assertEqual(d["stages"]["validate"]["outcome"], "incomplete"); self.assertNotEqual(d["overall"], "verified")
 

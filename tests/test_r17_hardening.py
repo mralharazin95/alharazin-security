@@ -5,6 +5,7 @@ SIMULATED upstream on loopback; no network; no cost."""
 import http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "r17")); sys.path.insert(0, ROOT)
+from alharazin_security import _io
 import egress_proxy as EP
 from tests.test_r17_proxy import req
 
@@ -30,13 +31,13 @@ class Cut(http.server.BaseHTTPRequestHandler):
 class Hardening(unittest.TestCase):
     def test_failure_after_headers_never_writes_a_second_status_line_and_is_charged_in_full(self):
         tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
-        up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cut); threading.Thread(target=up.serve_forever, daemon=True).start(); self.addCleanup(up.shutdown)
-        sec = os.path.join(tmp, "k"); open(sec, "w").write("dummy")
+        up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cut); threading.Thread(target=up.serve_forever, daemon=True).start(); self.addCleanup(lambda s=up: (s.shutdown(), s.server_close()))
+        sec = os.path.join(tmp, "k"); _io.owrite("dummy", sec, "w")
         lim = {"max_total_tokens": 100_000, "max_total_usd": 5.0, "max_invocations": 50, "max_tokens_per_call": 1000, "rate_per_minute": 100, "max_total_requests": 100,
                "max_concurrent": 2, "read_timeout": 3}
         pol = os.path.join(tmp, "p.json")
-        json.dump({"limits": lim, "upstreams": {"p": {"base": f"http://127.0.0.1:{up.server_address[1]}", "allow_private": True, "secret_file": sec, "methods": ["POST"],
-                                                      "path_allow": ["/v1/.*"], "meter": {"provider": "anthropic", "models": PRICES}}}}, open(pol, "w"))
+        _io.jdump({"limits": lim, "upstreams": {"p": {"base": f"http://127.0.0.1:{up.server_address[1]}", "allow_private": True, "secret_file": sec, "methods": ["POST"],
+                                                      "path_allow": ["/v1/.*"], "meter": {"provider": "anthropic", "models": PRICES}}}}, pol, "w")
         sock = os.path.join(tmp, "e.sock"); proxy = EP.serve(pol, sock, os.path.join(tmp, "e.log"))
         threading.Thread(target=proxy.serve_forever, daemon=True).start(); self.addCleanup(proxy.shutdown)
         body = json.dumps({"model": "dummy-model", "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]}).encode()

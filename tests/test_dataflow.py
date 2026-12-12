@@ -1,13 +1,14 @@
 """Data-flow analysis tests on tiny synthetic repositories written to temp dirs. Positive fixtures, negative controls, adversarial cases, cross-file flows,
 and explicit uncertainty. Static heuristic only: nothing here proves a vulnerability."""
 import os, shutil, tempfile, unittest
-from sdi_drift import dataflow as D
+from alharazin_security import dataflow as D
+from alharazin_security import _io
 
 
 def repo(files):
     d = tempfile.mkdtemp()
     for rel, text in files.items():
-        p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(text)
+        p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(text, p, "w")
     return d
 
 

@@ -3,7 +3,8 @@ only make the ledger more conservative. Deterministic, no agents."""
 import os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import audit as A, coverage as COV
+from alharazin_security import _io
+from alharazin_security import audit as A, coverage as COV
 from tests.test_parallel_hunters import APP
 
 JS = """const express = require('express');
@@ -25,7 +26,7 @@ def mk(files):
     for rel, t in files.items():
         p = os.path.join(d, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, "w").write(t)
+        _io.owrite(t, p, "w")
     return d
 
 

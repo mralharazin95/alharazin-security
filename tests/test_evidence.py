@@ -8,10 +8,11 @@ import importlib.util, json, os, shutil, stat, subprocess, sys, tempfile, unitte
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
-from sdi_drift import evidence as E
-from sdi_drift.sandbox import Sandbox, docker_works
+from alharazin_security import _io
+from alharazin_security import evidence as E
+from alharazin_security.sandbox import Sandbox, docker_works
 
-EMIT = os.path.join(ROOT, "skills", "sdi-drift-audit", "scripts", "emit_findings.py")
+EMIT = os.path.join(ROOT, "skills", "alharazin-security-audit", "scripts", "emit_findings.py")
 spec = importlib.util.spec_from_file_location("emit_findings", EMIT)
 EM = importlib.util.module_from_spec(spec); spec.loader.exec_module(EM)
 
@@ -22,7 +23,7 @@ FP = EM.make_id(CAND["rule_id"], CAND["file"], f"{CAND['line']}:{CAND['title'][:
 
 
 # SYNTHETIC effective-config subset (shaped like `docker inspect` output) for fixture records; real daemon output is checked in RealDocker
-from sdi_drift import execprofile as _X
+from alharazin_security import execprofile as _X
 EFFECTIVE_OK = _X.effective_subset({"Image": "sha256:" + "a" * 64, "Config": {"User": "1000:1000", "Env": ["HOME=/tmp"]},
     "HostConfig": {"NetworkMode": "none", "ReadonlyRootfs": True, "Privileged": False, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges"],
                    "Memory": 536870912, "NanoCpus": 10 ** 9, "PidsLimit": 128, "Binds": ["/s:/work:ro", "/x:/scratch:rw"], "Tmpfs": {"/tmp": "rw,size=64m"}},  # nosec B108
@@ -40,7 +41,7 @@ class Fx(unittest.TestCase):
         self.store = os.path.join(self.base, "store")  # outside the repo, like a real trusted store
         os.makedirs(self.repo)
         os.makedirs(os.path.join(self.store, "artifacts"))
-        open(os.path.join(self.repo, "repro.py"), "w").write("print('x')\n")
+        _io.owrite("print('x')\n", os.path.join(self.repo, "repro.py"), "w")
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "init")
         self.addCleanup(shutil.rmtree, self.base, True)
@@ -79,7 +80,7 @@ class Fx(unittest.TestCase):
                                 {"invocation_id": "inv-v", "role": "validator:0", "ok": True, "simulated": False, "adapter": "a", "model": "m", "review_verdict": "approve",
                                  "subject": {"fingerprint": subject_fp or FP, "test_file_hash": th}}]}
         p = os.path.join(self.store, "run-metadata.json")
-        json.dump(meta, open(p, "w")); E.sign_run_metadata(p, key)
+        _io.jdump(meta, p, "w"); E.sign_run_metadata(p, key)
         return E.create_approval(self.store, key, self.repo, RUN, FP, test, reviewer, disc, "inv-v", p, "inv-h")
 
     def verify(self, rec_or_id, **kw):
@@ -108,16 +109,16 @@ class Gates(Fx):
 
     def test_04_artifact_modified(self):
         r = self.record(); p = os.path.join(self.store, r["artifacts"][0]["path"])
-        os.chmod(p, 0o644); open(p, "ab").write(b"tamper")
+        os.chmod(p, 0o644); _io.owrite(b"tamper", p, "ab")
         self.assertRejected(self.verify(r), "modified after collection")
 
     def test_05_revision_mismatch(self):
-        r = self.record(); open(os.path.join(self.repo, "new.py"), "w").write("1\n")
+        r = self.record(); _io.owrite("1\n", os.path.join(self.repo, "new.py"), "w")
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "later")
         self.assertRejected(self.verify(r), "does not match the current source revision")
 
     def test_06_test_hash_mismatch(self):
-        r = self.record(); open(os.path.join(self.repo, "repro.py"), "w").write("print('changed')\n")
+        r = self.record(); _io.owrite("print('changed')\n", os.path.join(self.repo, "repro.py"), "w")
         self.assertRejected(self.verify(r), "test file hash does not match")
 
     def test_07_fingerprint_mismatch(self):
@@ -162,18 +163,18 @@ class Gates(Fx):
 
     def test_17_malformed_manifest(self):
         eid = "ev-" + "a" * 16
-        p = os.path.join(self.store, eid + ".json"); open(p, "w").write("{not json"); os.chmod(p, 0o444)
+        p = os.path.join(self.store, eid + ".json"); _io.owrite("{not json", p, "w"); os.chmod(p, 0o444)
         self.assertRejected(self.verify(eid), "not valid JSON")
-        open(p.replace("a" * 16, "b" * 16), "w").write(json.dumps({"schema": E.SCHEMA})); os.chmod(p.replace("a" * 16, "b" * 16), 0o444)
+        _io.owrite(json.dumps({"schema": E.SCHEMA}), p.replace("a" * 16, "b" * 16), "w"); os.chmod(p.replace("a" * 16, "b" * 16), 0o444)
         self.assertRejected(self.verify("ev-" + "b" * 16), "malformed")
-        open(p.replace("a" * 16, "c" * 16), "w").write("[1]"); os.chmod(p.replace("a" * 16, "c" * 16), 0o444)
+        _io.owrite("[1]", p.replace("a" * 16, "c" * 16), "w"); os.chmod(p.replace("a" * 16, "c" * 16), 0o444)
         self.assertRejected(self.verify("ev-" + "c" * 16), "malformed")
 
     def test_18_artifact_path_outside_artifact_dir(self):
-        r = self.record(); outside = os.path.join(self.base, "evil"); open(outside, "wb").write(b"x")
+        r = self.record(); outside = os.path.join(self.base, "evil"); _io.owrite(b"x", outside, "wb")
         os.chmod(os.path.join(self.store, r["evidence_id"] + ".json"), 0o644)
         r["artifacts"][0]["path"] = "../../evil"
-        json.dump(r, open(os.path.join(self.store, r["evidence_id"] + ".json"), "w")); os.chmod(os.path.join(self.store, r["evidence_id"] + ".json"), 0o444)
+        _io.jdump(r, os.path.join(self.store, r["evidence_id"] + ".json"), "w"); os.chmod(os.path.join(self.store, r["evidence_id"] + ".json"), 0o444)
         self.assertRejected(self.verify(r), "outside the permitted artifact directory")
         # symlinked artifact is refused too
         r2 = self.record(); ap = os.path.join(self.store, r2["artifacts"][0]["path"]); os.chmod(ap, 0o644); os.remove(ap); os.symlink(outside, ap)
@@ -189,14 +190,14 @@ class Gates(Fx):
     def test_signature_roundtrip_and_strict(self):
         key = b"k" * 32
         r = self.record(); self.assertRejected(self.verify(r, strict=True), "signed")
-        r2 = self.record(); rec = json.load(open(os.path.join(self.store, r2["evidence_id"] + ".json"))); rec["signature"] = E.sign(rec, key)
-        p = os.path.join(self.store, r2["evidence_id"] + ".json"); os.chmod(p, 0o644); json.dump(rec, open(p, "w")); os.chmod(p, 0o444)
+        r2 = self.record(); rec = _io.jload(os.path.join(self.store, r2["evidence_id"] + ".json")); rec["signature"] = E.sign(rec, key)
+        p = os.path.join(self.store, r2["evidence_id"] + ".json"); os.chmod(p, 0o644); _io.jdump(rec, p, "w"); os.chmod(p, 0o444)
         self.assertRejected(self.verify(r2, strict=True, key=key), "no signed review approval")  # strict implies review (R-06)
         self.approve(key)
         self.assertTrue(self.verify(r2, strict=True, key=key).ok)
         self.assertRejected(self.verify(r2, strict=True, key=b"w" * 32), "signature does not verify")
         rec["exit_status"] = 0; rec["observed_outcome"] = "boundary_violated"; rec["note"] = "edited"
-        os.chmod(p, 0o644); json.dump(rec, open(p, "w")); os.chmod(p, 0o444)
+        os.chmod(p, 0o644); _io.jdump(rec, p, "w"); os.chmod(p, 0o444)
         self.assertRejected(self.verify(r2, strict=True, key=key), "signature does not verify")
 
 
@@ -226,9 +227,9 @@ class Controller(Fx):
 class EmitIntegration(Fx):
     def emit(self, cand, *extra):
         raw = os.path.join(self.base, "c.json"); out = os.path.join(self.base, "f.json")
-        json.dump({"audit": {"target": "app", "source_ref": "x", "hunted_cwes": [862]}, "candidates": [cand]}, open(raw, "w"))
+        _io.jdump({"audit": {"target": "app", "source_ref": "x", "hunted_cwes": [862]}, "candidates": [cand]}, raw, "w")
         r = subprocess.run([sys.executable, EMIT, raw, out, *extra], capture_output=True, text=True)
-        return r, (json.load(open(out)) if os.path.exists(out) else None)
+        return r, (_io.jload(out) if os.path.exists(out) else None)
 
     def cand(self, evidence, **kw):
         return dict(CAND, evidence=evidence, verifier={"verdict": "confirmed", "reviewer_id": "rev-B", "notes": "", "reject_reason": ""}, discovered_by="hunter-A", **kw)
@@ -260,9 +261,9 @@ class EmitIntegration(Fx):
 
     def test_same_reviewer_cannot_validate_in_strict(self):
         rec = self.record(); c = self.cand({"evidence_id": rec["evidence_id"]}); c["discovered_by"] = "rev-B"
-        key = os.path.join(self.base, "key"); open(key, "w").write("k" * 32); os.chmod(key, 0o600)
-        p = os.path.join(self.store, rec["evidence_id"] + ".json"); doc = json.load(open(p)); doc["signature"] = E.sign(doc, b"k" * 32)
-        os.chmod(p, 0o644); json.dump(doc, open(p, "w")); os.chmod(p, 0o444)
+        key = os.path.join(self.base, "key"); _io.owrite("k" * 32, key, "w"); os.chmod(key, 0o600)
+        p = os.path.join(self.store, rec["evidence_id"] + ".json"); doc = _io.jload(p); doc["signature"] = E.sign(doc, b"k" * 32)
+        os.chmod(p, 0o644); _io.jdump(doc, p, "w"); os.chmod(p, 0o444)
         r, d = self.emit(c, "--strict", "--key-file", key, "--evidence-dir", self.store, "--run-id", RUN, "--repo", self.repo)
         self.assertEqual(r.returncode, 3); self.assertIn("cannot be its validator", d["findings"][0]["evidence"]["validation_note"])
 
@@ -291,12 +292,12 @@ class Bindings(Fx):
     def test_altered_binding_or_changed_evidence_rejected(self):
         r, b = self.make()
         p = E.binding_path(self.store, b["binding_id"])
-        d = json.load(open(p)); d["requirement_id"] = "V9.9.9"
-        os.chmod(p, 0o644); json.dump(d, open(p, "w"))
+        d = _io.jload(p); d["requirement_id"] = "V9.9.9"
+        os.chmod(p, 0o644); _io.jdump(d, p, "w")
         self.assertTrue(any("signature" in x for x in self.check(r, b, requirement_id="V9.9.9")))
         r2, b2 = self.make()
         ep = os.path.join(self.store, r2["evidence_id"] + ".json"); os.chmod(ep, 0o644)
-        e = json.load(open(ep)); e["note"] = "edited"; json.dump(e, open(ep, "w"))
+        e = _io.jload(ep); e["note"] = "edited"; _io.jdump(e, ep, "w")
         self.assertTrue(any("changed since it was bound" in x for x in self.check(r2, b2)))
 
     def test_binding_is_for_one_finding(self):
@@ -327,16 +328,16 @@ class RealDocker(Fx):
     @classmethod
     def setUpClass(cls):
         # the operator step the runner deliberately does not do for them: make the image available locally
-        from sdi_drift.sandbox import docker_works
+        from alharazin_security.sandbox import docker_works
         if docker_works() is None:
             subprocess.run(["docker", "pull", "-q", "python:3.12-slim"], capture_output=True, timeout=600)
 
     def test_isolation_assumptions_hold_in_a_real_container(self):
         """Independent check behind the B108 rationale: /tmp in the container is a tmpfs, the root is read-only, no network, no caps."""
-        from sdi_drift.sandbox import resolve, docker_works
+        from alharazin_security.sandbox import resolve, docker_works
         if docker_works() is not None:
             self.skipTest("Docker not available")
-        from sdi_drift import execprofile as X
+        from alharazin_security import execprofile as X
         sb = resolve("docker")
         d = tempfile.mkdtemp()
         cmd = E._docker_argv(sb, d, ["python", "-c", "pass"], "sdi-iso-" + os.urandom(3).hex())
@@ -346,10 +347,10 @@ class RealDocker(Fx):
         self.assertEqual(X.lint_docker_argv(cmd), [])
 
     def test_genuine_sandboxed_reproduction(self):
-        open(os.path.join(self.repo, "repro.py"), "w").write(
-            "import json\nprint('%s' + json.dumps({'fingerprint': '%s', 'outcome': 'boundary_violated'}))\n" % (E.OUTCOME_PREFIX, FP))
+        _io.owrite(
+            "import json\nprint('%s' + json.dumps({'fingerprint': '%s', 'outcome': 'boundary_violated'}))\n" % (E.OUTCOME_PREFIX, FP), os.path.join(self.repo, "repro.py"), "w")
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "repro")
-        from sdi_drift.sandbox import resolve
+        from alharazin_security.sandbox import resolve
         # REAL daemon: execute by the image's immutable id (an operator-approved digest), never by tag
         iid = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "python:3.12-slim"], capture_output=True, text=True, timeout=60).stdout.strip()
         self.assertTrue(iid.startswith("sha256:"), iid)
@@ -360,7 +361,7 @@ class RealDocker(Fx):
         self.assertTrue(self.verify(rec, strict=False).ok, self.verify(rec, strict=False).reasons)
 
     def test_real_daemon_refuses_tag_in_strict_and_does_not_pull(self):
-        from sdi_drift.sandbox import resolve
+        from alharazin_security.sandbox import resolve
         rec = E.run_reproduction(E.Request("python", "repro.py", FP), self.repo, self.store, RUN, sandbox=resolve("docker", image="python:3.12-slim"), approved_digests=[])
         self.assertEqual(rec["execution_status"], "runner_unavailable")
         self.assertIn("digest", rec["note"])
@@ -374,16 +375,16 @@ class SnapshotSafety(unittest.TestCase):
     """Reproduced defect: the old snapshot code chmod-ed through symlinks, changing files outside the repository."""
 
     def test_symlink_not_followed_and_outside_mode_unchanged(self):
-        from sdi_drift.evidence import snapshot_tree
+        from alharazin_security.evidence import snapshot_tree
         import stat as st
         root = tempfile.mkdtemp()
         outside = os.path.join(root, "outside.txt")
-        open(outside, "w").write("secret")
+        _io.owrite("secret", outside, "w")
         os.chmod(outside, 0o600)
         repo = os.path.join(root, "repo"); os.mkdir(repo)
-        open(os.path.join(repo, "a.py"), "w").write("x=1\n")
+        _io.owrite("x=1\n", os.path.join(repo, "a.py"), "w")
         os.symlink("../outside.txt", os.path.join(repo, "link"))
-        os.mkdir(os.path.join(repo, ".git")); open(os.path.join(repo, ".git", "config"), "w").write("c")
+        os.mkdir(os.path.join(repo, ".git")); _io.owrite("c", os.path.join(repo, ".git", "config"), "w")
         dst = os.path.join(root, "snap")
         excluded = snapshot_tree(repo, dst)
         self.assertEqual(st.S_IMODE(os.stat(outside).st_mode), 0o600)
@@ -394,9 +395,9 @@ class SnapshotSafety(unittest.TestCase):
         self.assertEqual(st.S_IMODE(os.stat(os.path.join(dst, "a.py")).st_mode), 0o600)
 
     def test_hardlink_and_fifo_excluded(self):
-        from sdi_drift.evidence import snapshot_tree
+        from alharazin_security.evidence import snapshot_tree
         root = tempfile.mkdtemp(); repo = os.path.join(root, "r"); os.mkdir(repo)
-        open(os.path.join(root, "o"), "w").write("x")
+        _io.owrite("x", os.path.join(root, "o"), "w")
         os.link(os.path.join(root, "o"), os.path.join(repo, "h"))
         os.mkfifo(os.path.join(repo, "f"))
         ex = snapshot_tree(repo, os.path.join(root, "s"))
@@ -408,7 +409,7 @@ class ConsumptionBoundary(Fx):
     validate and merge. enforce_evidence is the boundary that re-verifies every confirmed finding."""
 
     def doc(self, eid, fid=None):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         return {"schema": F.SCHEMA, "run": {}, "tools": [{"tool": "manual", "category": "manual", "status": "ok", "version": "1", "finding_count": 1, "note": ""}],
                 "coverage_gaps": [], "metrics": {},
                 "findings": [{"id": fid or FP, "tool": "manual", "category": "manual", "rule_id": "r", "cwe": "CWE-862", "severity": "HIGH",
@@ -416,7 +417,7 @@ class ConsumptionBoundary(Fx):
                               "evidence": {"evidence_status": "verified", "evidence_id": eid}}]}
 
     def test_forged_confirmed_is_downgraded(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         d = self.doc("ev-forged")
         self.assertEqual(F.validate(d), [])  # schema alone cannot tell: that is why the boundary exists
         out, rep = F.enforce_evidence(d, self.store, self.repo, RUN)
@@ -426,8 +427,8 @@ class ConsumptionBoundary(Fx):
 
     def test_forged_confirmed_cannot_survive_any_reemission(self):
         """Call-graph audit regression: every public path that re-emits a findings document shows a forged `confirmed` as unverified."""
-        from sdi_drift import findings as F
-        from sdi_drift.scan import write_outputs
+        from alharazin_security import findings as F
+        from alharazin_security.scan import write_outputs
         d = self.doc("ev-forged")
         self.assertNotIsInstance(json.loads(json.dumps(d if isinstance(d, dict) else d.to_dict())), F.VerifiedDoc)
         self.assertEqual(F.trusted_view(d)["findings"][0]["verdict"], "needs_validation")
@@ -436,19 +437,19 @@ class ConsumptionBoundary(Fx):
         forged = m.to_dict(); forged["findings"][0]["verdict"] = "confirmed"  # a plain dict from disk, forged after the fact
         self.assertNotIsInstance(forged, F.VerifiedDoc)
         paths = write_outputs(forged, os.path.join(self.base, "o"))
-        self.assertNotIn('"verdict": "confirmed"', open(paths["findings"]).read())
+        self.assertNotIn('"verdict": "confirmed"', _io.oread(paths["findings"]))
         # only a document verified in this process keeps `confirmed`
         rec = self.record(); good = self.doc(rec["evidence_id"])
         v, _ = F.enforce_evidence(good, self.store, self.repo, RUN)
         self.assertIsInstance(v, F.VerifiedDoc); self.assertEqual(F.trusted_view(v)["findings"][0]["verdict"], "confirmed")
 
     def test_no_store_fails_closed(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         out, rep = F.enforce_evidence(self.doc("ev-x"))
         self.assertEqual(out["findings"][0]["verdict"], "needs_validation")
 
     def test_genuine_synthetic_record_survives_and_replay_is_blocked(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         rec = self.record()
         d = self.doc(rec["evidence_id"])
         d["findings"].append(dict(d["findings"][0], id="other"))  # second finding reusing the same record
@@ -456,14 +457,14 @@ class ConsumptionBoundary(Fx):
         self.assertEqual([f["verdict"] for f in out["findings"]], ["confirmed", "needs_validation"])
 
     def test_malformed_record_is_controlled(self):
-        from sdi_drift import findings as F
-        open(os.path.join(self.store, "ev-bad.json"), "w").write("{not json")
+        from alharazin_security import findings as F
+        _io.owrite("{not json", os.path.join(self.store, "ev-bad.json"), "w")
         os.chmod(os.path.join(self.store, "ev-bad.json"), 0o644)
         out, _ = F.enforce_evidence(self.doc("ev-bad"), self.store, self.repo, RUN)
         self.assertEqual(out["findings"][0]["verdict"], "needs_validation")
 
     def test_merge_downgrades_forged(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         a, b = self.doc("ev-forged"), self.doc("ev-forged2", fid="z")
         m = F.merge_docs([a, b])
         self.assertTrue(all(f["verdict"] != "confirmed" for f in m["findings"]))
@@ -477,12 +478,12 @@ class SemanticEvidence(Fx):
     def signed(self):
         r = self.record(stdout=(E.OUTCOME_PREFIX + json.dumps({"fingerprint": FP, "outcome": "boundary_violated"}) + "\n").encode())
         p = os.path.join(self.store, r["evidence_id"] + ".json")
-        rec = json.load(open(p)); rec["signature"] = E.sign(rec, self.KEY)
-        os.chmod(p, 0o644); json.dump(rec, open(p, "w")); os.chmod(p, 0o444)
+        rec = _io.jload(p); rec["signature"] = E.sign(rec, self.KEY)
+        os.chmod(p, 0o644); _io.jdump(rec, p, "w"); os.chmod(p, 0o444)
         return r
 
     def test_marker_only_test_passes_base_but_not_review(self):
-        open(os.path.join(self.repo, "repro.py"), "w").write("print('%s' + '{\"fingerprint\": \"%s\", \"outcome\": \"boundary_violated\"}')\n" % (E.OUTCOME_PREFIX, FP))
+        _io.owrite("print('%s' + '{\"fingerprint\": \"%s\", \"outcome\": \"boundary_violated\"}')\n" % (E.OUTCOME_PREFIX, FP), os.path.join(self.repo, "repro.py"), "w")
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "forged marker")
         r = self.signed()
         self.assertTrue(self.verify(r, key=self.KEY).ok)  # documented limit of the base (non-strict) verifier
@@ -503,15 +504,15 @@ class SemanticEvidence(Fx):
         with self.assertRaises(PermissionError):
             self.approve(self.KEY, subject_fp="other-fp")  # the creator refuses a log bound to another finding
         p = os.path.join(self.store, "run-metadata.json")
-        meta = json.load(open(p)); meta["invocations"][1]["subject"]["fingerprint"] = FP; json.dump(meta, open(p, "w"))  # tampered after signing
+        meta = _io.jload(p); meta["invocations"][1]["subject"]["fingerprint"] = FP; _io.jdump(meta, p, "w")  # tampered after signing
         with self.assertRaises(PermissionError):
             E.create_approval(self.store, self.KEY, self.repo, RUN, FP, "repro.py", "r", "h", "inv-v", p, "inv-h")
-        meta.pop("signature"); json.dump(meta, open(p, "w"))  # unsigned log
+        meta.pop("signature"); _io.jdump(meta, p, "w")  # unsigned log
         with self.assertRaises(PermissionError):
             E.create_approval(self.store, self.KEY, self.repo, RUN, FP, "repro.py", "r", "h", "inv-v", p, "inv-h")
 
     def test_key_file_must_be_private(self):
-        k = os.path.join(self.base, "key"); open(k, "w").write("k" * 32)
+        k = os.path.join(self.base, "key"); _io.owrite("k" * 32, k, "w")
         os.chmod(k, 0o644)
         with self.assertRaises(PermissionError):
             E.load_key(k)
@@ -527,7 +528,7 @@ class SemanticEvidence(Fx):
         th = E.sha256_file(os.path.join(self.repo, "repro.py"))
         for i in invs:
             i.setdefault("subject", {"fingerprint": FP, "test_file_hash": th})
-        json.dump({"invocations": invs}, open(p, "w")); E.sign_run_metadata(p, self.KEY)
+        _io.jdump({"invocations": invs}, p, "w"); E.sign_run_metadata(p, self.KEY)
         return p
 
     def test_reviewer_bound_to_real_invocation(self):
@@ -551,7 +552,7 @@ class SemanticEvidence(Fx):
     def test_approval_for_other_test_or_unsigned_rejected(self):
         r = self.signed()
         E.create_approval(self.store, self.KEY, self.repo, RUN, FP, "repro.py", "reviewer-2", "hunter-1")
-        open(os.path.join(self.repo, "repro.py"), "w").write("print('changed')\n")  # test edited after approval
+        _io.owrite("print('changed')\n", os.path.join(self.repo, "repro.py"), "w")  # test edited after approval
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "edit")
         self.assertFalse(self.verify(r, strict=True, key=self.KEY, require_review=True).ok)
         self.assertTrue(any("key" in x for x in E.check_approval(self.store, {"test_file_hash": "x"}, FP, RUN, None)))
@@ -565,7 +566,7 @@ class PersistentReplay(Fx):
         v = E.verify_evidence(r["evidence_id"], self.store, self.repo, RUN, "another-fingerprint", register=True)
         self.assertFalse(v.ok)
         # a fresh interpreter sees the same registry
-        code = ("import sys; sys.path.insert(0, %r); from sdi_drift import evidence as E; "
+        code = ("import sys; sys.path.insert(0, %r); from alharazin_security import evidence as E; "
                 "v = E.verify_evidence(%r, %r, %r, %r, %r, register=True); print(v.ok)") % (ROOT, r["evidence_id"], self.store, self.repo, RUN, FP)
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), "True")
@@ -583,13 +584,13 @@ class VerifiedDocTrust(Fx):
     """R-05 follow-up: VerifiedDoc is immutable and integrity-protected. In-process trust model: protects against files, lookalike
     objects, mutation and staleness; not against arbitrary code running inside the controller process."""
     def verified(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         d = {"schema": F.SCHEMA, "run": {"target": "t"}, "tools": [], "coverage_gaps": [], "metrics": {},
              "findings": [{"id": "a", "verdict": "needs_validation", "evidence": {}}]}
         return F, F.merge_docs([d]) if False else F.VerifiedDoc._mint(d, F._MINT)
 
     def test_direct_construction_refused(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         for args in (({"findings": []},), ()):
             with self.assertRaises(TypeError):
                 F.VerifiedDoc(*args)
@@ -641,7 +642,7 @@ class VerifiedDocTrust(Fx):
         self.assertEqual(nv["findings"][0]["verdict"], "needs_validation")
 
     def test_public_apis_return_verified_and_consumers_take_plain_view(self):
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         d = {"schema": F.SCHEMA, "run": {}, "tools": [{"tool": "manual", "category": "manual", "status": "ok", "version": "1", "finding_count": 1, "note": ""}],
              "coverage_gaps": [], "metrics": {}, "findings": [{"id": FP, "tool": "manual", "category": "manual", "rule_id": "r", "cwe": "CWE-862", "severity": "HIGH",
              "file": "a.py", "line": 1, "message": "m", "verdict": "confirmed", "evidence": {"evidence_status": "verified", "evidence_id": "ev-forged"}}]}
@@ -657,10 +658,10 @@ class VerifiedDocFreshness(unittest.TestCase):
     """NEW-07: integrity is not currency. Freshness and source-revision binding are policies, not properties of the HMAC."""
     def setUp(self):
         import tempfile, shutil
-        from sdi_drift import findings as F
+        from alharazin_security import findings as F
         self.F = F
         self.repo = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.repo, True)
-        open(os.path.join(self.repo, "a.py"), "w").write("x = 1\n")
+        _io.owrite("x = 1\n", os.path.join(self.repo, "a.py"), "w")
         doc = {"schema": F.SCHEMA, "run": {"target": "t"}, "tools": [], "coverage_gaps": [], "metrics": {},
                "findings": [{"id": "a", "tool": "t", "rule_id": "r", "cwe": "CWE-79", "file": "a.py", "message": "m", "severity": "HIGH",
                              "verdict": "confirmed", "evidence": {"evidence_id": "ev-none", "evidence_status": "verified"}}]}
@@ -678,7 +679,7 @@ class VerifiedDocFreshness(unittest.TestCase):
         self.assertEqual(self.F.fresh_view(self.c, self.repo)["findings"][0]["verdict"], "confirmed")
 
     def test_source_change_after_verification_downgrades(self):
-        open(os.path.join(self.repo, "a.py"), "a").write("y = 2\n")
+        _io.owrite("y = 2\n", os.path.join(self.repo, "a.py"), "a")
         out = self.F.fresh_view(self.c, self.repo)["findings"][0]
         self.assertEqual(out["verdict"], "needs_validation"); self.assertIn("source tree changed", out["evidence"]["validation_note"])
 

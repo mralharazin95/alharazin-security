@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (rebrand: Alharazin Security, formerly SDI-Drift)
+- Product renamed to **Alharazin Security** (الحرازين للأمن السيبراني). Distribution and CLI `alharazin-security`, module `alharazin_security`, plugin `alharazin-security`, skills `alharazin-security` (entry), `alharazin-security-audit`, `alharazin-security-workflows`, `alharazin-security-engine`. The Security Drift Index (SDI) remains the methodology name.
+- Backward compatibility: `sdi-drift` stays as a deprecated CLI alias (one stderr note), `sdi_drift` as a deprecated import shim (same module objects). `doctor` reports skills installed under the former names as `legacy`; audit scope still excludes them.
+- Unchanged on purpose: schema ids, `run.sdi_drift`, the `sdi-drift-audit` tool id, evidence/attestation identifiers, `sdi-drift-out/`, fix-branch names. See `PROJECT_IDENTITY.md`. Entries below keep the former name.
+
 ## Unreleased (Stage 4, standards, SARIF, adapters)
 - Versioned standards registry with official URLs and retrieval date (`sdi-drift standards`); OWASP Top 10:2025 CWE mapping added as `owasp_top10_2025` next to the unchanged 2021 key. ASVS 5.0.0 is NOT mapped yet (code still maps 4.0.3).
 - `sdi_drift/assessment.py`, `assess-check`: requirement statuses (not_assessed ... not_applicable_with_justification); scanner rules and CWE tags never count as passed; no compliance percentages.

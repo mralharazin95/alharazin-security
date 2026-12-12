@@ -1,7 +1,8 @@
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.realfix import eval_entry, summarize, render_markdown, select
+from alharazin_security import _io
+from alharazin_security.realfix import eval_entry, summarize, render_markdown, select
 
 PRE = "import subprocess\n\ndef run(cmd):\n    return subprocess.call(cmd, shell=True)\n"
 FIX = "import subprocess\n\ndef run(cmd):\n    return subprocess.call(cmd.split())\n"
@@ -15,10 +16,10 @@ class RealFixTests(unittest.TestCase):
         os.makedirs(self.fixture)
         for a in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
             subprocess.run(["git", *a], cwd=self.fixture, check=True, capture_output=True)
-        open(os.path.join(self.fixture, "app.py"), "w").write(PRE)
+        _io.owrite(PRE, os.path.join(self.fixture, "app.py"), "w")
         subprocess.run(["git", "add", "."], cwd=self.fixture, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-qm", "vulnerable"], cwd=self.fixture, check=True, capture_output=True)
-        open(os.path.join(self.fixture, "app.py"), "w").write(FIX)
+        _io.owrite(FIX, os.path.join(self.fixture, "app.py"), "w")
         subprocess.run(["git", "commit", "-qam", "fix"], cwd=self.fixture, check=True, capture_output=True)
         self.sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.fixture,
                                   capture_output=True, text=True, check=True).stdout.strip()
@@ -49,7 +50,7 @@ class RealFixTests(unittest.TestCase):
 
     def test_select_is_deterministic(self):
         p = os.path.join(self.t, "c.json")
-        json.dump([{"id": f"ID-{i}", "repo": "x", "fix": "y"} for i in range(50)], open(p, "w"))
+        _io.jdump([{"id": f"ID-{i}", "repo": "x", "fix": "y"} for i in range(50)], p, "w")
         a = select(p, 10, seed=7)
         b = select(p, 10, seed=7)
         self.assertEqual([x["id"] for x in a], [x["id"] for x in b])

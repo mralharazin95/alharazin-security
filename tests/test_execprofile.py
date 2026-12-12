@@ -5,9 +5,10 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import execprofile as X
-from sdi_drift import evidence as E
-from sdi_drift.sandbox import Sandbox
+from alharazin_security import _io
+from alharazin_security import execprofile as X
+from alharazin_security import evidence as E
+from alharazin_security.sandbox import Sandbox
 from tests.test_evidence import Fx, FP, RUN
 from tests.test_evidence import EFFECTIVE_OK
 
@@ -79,9 +80,9 @@ class Export(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base, True)
 
     def test_regular_files_only(self):
-        open(os.path.join(self.s, "ok.txt"), "w").write("hi")
-        os.makedirs(os.path.join(self.s, "sub")); open(os.path.join(self.s, "sub", "n.txt"), "w").write("n")
-        secret = os.path.join(self.base, "secret"); open(secret, "w").write("S")
+        _io.owrite("hi", os.path.join(self.s, "ok.txt"), "w")
+        os.makedirs(os.path.join(self.s, "sub")); _io.owrite("n", os.path.join(self.s, "sub", "n.txt"), "w")
+        secret = os.path.join(self.base, "secret"); _io.owrite("S", secret, "w")
         os.symlink(secret, os.path.join(self.s, "link"))
         os.symlink(self.base, os.path.join(self.s, "dirlink"))
         os.link(secret, os.path.join(self.s, "hard"))
@@ -90,11 +91,11 @@ class Export(unittest.TestCase):
         self.assertEqual(sorted(ex), ["ok.txt", os.path.join("sub", "n.txt")])
         self.assertEqual(len(ref), 4, ref)
         self.assertFalse(os.path.exists(os.path.join(self.d, "link")) or os.path.exists(os.path.join(self.d, "hard")))
-        self.assertNotIn("S", "".join(open(os.path.join(self.d, f)).read() for f in ex))
+        self.assertNotIn("S", "".join(_io.oread(os.path.join(self.d, f)) for f in ex))
 
     def test_limits(self):
         for i in range(5):
-            open(os.path.join(self.s, f"f{i}"), "w").write("x" * 10)
+            _io.owrite("x" * 10, os.path.join(self.s, f"f{i}"), "w")
         ex, ref = X.safe_export(self.s, self.d, max_files=2, allow=("*",))
         self.assertEqual(len(ex), 2); self.assertTrue(ref)
         ex, ref = X.safe_export(self.s, self.d + "2", max_bytes=25, allow=("*",))
@@ -102,15 +103,15 @@ class Export(unittest.TestCase):
 
 
     def test_nothing_exported_by_default_and_allowlist_is_respected(self):
-        open(os.path.join(self.s, "result.json"), "w").write("{}")
-        open(os.path.join(self.s, "payload.bin"), "w").write("x")
-        os.makedirs(os.path.join(self.s, "deep")); open(os.path.join(self.s, "deep", "result.json"), "w").write("{}")
+        _io.owrite("{}", os.path.join(self.s, "result.json"), "w")
+        _io.owrite("x", os.path.join(self.s, "payload.bin"), "w")
+        os.makedirs(os.path.join(self.s, "deep")); _io.owrite("{}", os.path.join(self.s, "deep", "result.json"), "w")
         self.assertEqual(X.safe_export(self.s, self.d), ([], []))
         ex, _ = X.safe_export(self.s, self.d + "a", allow=X.EXPORT_ALLOW)
         self.assertEqual(ex, ["result.json"])  # not recursive, payload.bin not allowlisted
 
     def test_destination_is_created_exclusively_and_scratch_root_symlink_refused(self):
-        open(os.path.join(self.s, "a.txt"), "w").write("one")
+        _io.owrite("one", os.path.join(self.s, "a.txt"), "w")
         self.assertEqual(X.safe_export(self.s, self.d, allow=("*",))[0], ["a.txt"])
         ex, ref = X.safe_export(self.s, self.d, allow=("*",))  # second export into the same destination must not overwrite
         self.assertEqual(ex, []); self.assertTrue(any("exclusively" in r for r in ref))
@@ -119,12 +120,12 @@ class Export(unittest.TestCase):
         self.assertEqual(ex, []); self.assertTrue(ref)
 
     def test_symlinked_subdirectory_and_swap_between_list_and_open(self):
-        outside = os.path.join(self.base, "outside"); os.makedirs(outside); open(os.path.join(outside, "s.txt"), "w").write("SECRET")
+        outside = os.path.join(self.base, "outside"); os.makedirs(outside); _io.owrite("SECRET", os.path.join(outside, "s.txt"), "w")
         os.symlink(outside, os.path.join(self.s, "sub"))
         ex, ref = X.safe_export(self.s, self.d, allow=("*",), recursive=True)
         self.assertEqual(ex, []); self.assertTrue(any("symlink" in r for r in ref))
         # race: a regular file is replaced by a symlink after it was listed. O_NOFOLLOW on the parent-relative open refuses it.
-        victim = os.path.join(self.s, "v.txt"); open(victim, "w").write("ok")
+        victim = os.path.join(self.s, "v.txt"); _io.owrite("ok", victim, "w")
         real_open = os.open
         def swap(path, flags, *a, **k):
             if path == "v.txt" and os.path.lexists(victim) and not os.path.islink(victim):
@@ -326,9 +327,9 @@ class BoundedRun(unittest.TestCase):
         import sys, tempfile, time, os
         marker = os.path.join(tempfile.mkdtemp(), "alive")
         child = os.path.join(os.path.dirname(marker), "child.py")
-        open(child, "w").write("import time\ntime.sleep(3)\nopen(%r, 'w').write('x')\n" % marker)
+        _io.owrite("import time\ntime.sleep(3)\nopen(%r, 'w').write('x')\n" % marker, child, "w")
         parent = os.path.join(os.path.dirname(marker), "parent.py")
-        open(parent, "w").write("import subprocess, sys, time\nsubprocess.Popen([sys.executable, %r])\ntime.sleep(60)\n" % child)
+        _io.owrite("import subprocess, sys, time\nsubprocess.Popen([sys.executable, %r])\ntime.sleep(60)\n" % child, parent, "w")
         code = None
         rc, out, err, timed, trunc = X.run_bounded([sys.executable, parent], timeout=1, max_bytes=1024)
         self.assertTrue(timed)

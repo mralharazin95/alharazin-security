@@ -1,6 +1,7 @@
-"""Builds sdi_drift/data/attack_class_catalog.json: original (own-words) tracing guidance for attack classes that the parity appendix flagged as gaps.
+"""Builds alharazin_security/data/attack_class_catalog.json: original (own-words) tracing guidance for attack classes that the parity appendix flagged as gaps.
 Titles are generic security terms; the guidance text was written for this project, not copied from any other tool. Run: python3 bench/build_catalog.py"""
 import json, os
+from alharazin_security import _io
 C = {
 "llm-app": [
  ("Persistent memory poisoning", "Find every write path into long-lived memory or summaries. Ask who controls the written text, whether it is scoped to one user, and whether a later session reads it as instruction rather than data."),
@@ -372,10 +373,10 @@ DOMAINS.update(D2)
 
 
 def build():
-    out = {"schema": "sdi-attack-class-catalog/1", "note": "Original guidance written for SDI-Drift. Parity status is in docs/remediation/parity/. Not a copy of any other tool.",
+    out = {"schema": "sdi-attack-class-catalog/1", "note": "Original guidance written for Alharazin Security. Parity status is in docs/remediation/parity/. Not a copy of any other tool.",
            "validation_rules": GUIDE, "classes": {k: [{"title": t, "trace": g} for t, g in v] for k, v in C.items()}, "domains": DOMAINS}
-    p = os.path.join(os.path.dirname(__file__), "..", "sdi_drift", "data", "attack_class_catalog.json")
-    json.dump(out, open(p, "w"), indent=1); return out
+    p = os.path.join(os.path.dirname(__file__), "..", "alharazin_security", "data", "attack_class_catalog.json")
+    _io.jdump(out, p, "w", indent=1); return out
 
 
 if __name__ == "__main__":

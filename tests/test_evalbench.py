@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from sdi_drift import evalbench as E
+from alharazin_security import evalbench as E
 
 
 def write_csv(d):

@@ -2,14 +2,15 @@
 import json, os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import audit as A, orchestrate as O, routing as RT
+from alharazin_security import _io
+from alharazin_security import audit as A, orchestrate as O, routing as RT
 from tests.test_parallel_hunters import APP, Probe, doc_for
 
 
 def mk(files):
     d = tempfile.mkdtemp()
     for rel, t in files.items():
-        p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+        p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(t, p, "w")
     return d
 
 
@@ -71,11 +72,11 @@ class Integration(unittest.TestCase):
         web = prompts["hunter:web-app"]
         self.assertIn("Static data-flow candidates", web); self.assertIn("DF-", web); self.assertIn("TAINTED", web)
         self.assertIn("Business-logic candidates", prompts["hunter:authz"]); self.assertIn("BL-OWNERSHIP", prompts["hunter:authz"])
-        arch = json.load(open(os.path.join(out, "architecture.json")))
+        arch = _io.jload(os.path.join(out, "architecture.json"))
         self.assertTrue(arch["taint_analysis"]["flows"]); self.assertTrue(arch["business_logic"]["candidates"]); self.assertTrue(arch["routing_plan"]["hunters"])
-        meta = json.load(open(os.path.join(out, "run-metadata.json")))
+        meta = _io.jload(os.path.join(out, "run-metadata.json"))
         self.assertEqual(meta["concurrency"], 2); self.assertGreater(meta["static_analysis"]["data_flows"]["TAINTED"], 0)
-        rep = open(os.path.join(out, "REPORT.md")).read()
+        rep = _io.oread(os.path.join(out, "REPORT.md"))
         self.assertIn("Static analysis and routing", rep); self.assertIn("not findings", rep)
         self.assertTrue(res.simulated); self.assertTrue(all(c["confirmed_by_agent"] is False for c in res.candidates))
 
@@ -96,7 +97,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(p.count("ignore_previous_instructions"), inside)     # every occurrence sits inside a fence
 
     def test_cli_exposes_concurrency(self):
-        from sdi_drift.cli import main
+        from alharazin_security.cli import main
         import io, contextlib
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):

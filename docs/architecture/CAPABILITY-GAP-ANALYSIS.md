@@ -8,23 +8,23 @@ Reference: `cloudflare/security-audit-skill` (MIT), cloned at its default branch
 | Item | Observed |
 |---|---|
 | Git state | branch `main`, clean tree, HEAD `4ba371c` |
-| Core package | `sdi_drift/`, about 3,000 lines of stdlib-only Python, no runtime dependencies |
+| Core package | `alharazin_security/`, about 3,000 lines of stdlib-only Python, no runtime dependencies |
 | Tests | `python3 -m unittest discover -s tests`: 111 run, 0 failures, 5 skipped (Python 3.10.12) |
 | Skipped tests | live-scanner and Docker tests. Docker is not installed in the baseline environment, so every Docker sandbox path was **not executed** here |
 | CI | unit tests on Python 3.9-3.12, Bandit on the package, live Semgrep and live-tools jobs |
 | Version | `pyproject.toml` says 0.4.0; README section header says "v0.2"; `THREAT_MODEL.md` says "v0.2". Inconsistent, fixed in Stage 7 |
 
-## What SDI-Drift is today
+## What Alharazin Security is today
 
 1. SDI measurement (`core.py`, `weights.py`): scores per iteration, drift, cumulative, peak, reintroductions, comparability checks.
 2. Scanner orchestration (`scan.py`, `adapters.py`): Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit, npm audit into `sdi-findings/1`.
 3. Evidence-gated repair (`repair.py`, `sandbox.py`, `playbooks.py`): experimental, external coding agent, worktree, diff gates, optional Docker sandbox for test commands, hash-chained ledger.
-4. A manual audit skill (`skills/sdi-drift-audit`): a Markdown workflow plus `emit_findings.py`. It produces prompts and instructions for a human or agent; it does not launch agents.
+4. A manual audit skill (`skills/alharazin-security-audit`): a Markdown workflow plus `emit_findings.py`. It produces prompts and instructions for a human or agent; it does not launch agents.
 5. Benchmarks and standards data (`evalbench.py`, `realfix.py`, `standards.py`, `asvs.py`, JSON data).
 
 ## Critical finding (confirmed by reading code)
 
-`skills/sdi-drift-audit/scripts/emit_findings.py` marks a candidate `confirmed` when the input JSON has a non-empty `evidence.reproducing_test` and `evidence.reproduced_in == "container"`. Both are strings supplied by the candidate author. Nothing runs the test, checks a container, or ties the claim to a commit or finding. A fabricated candidate becomes `confirmed`, and `merge`, `run` and the repair loop consume that verdict.
+`skills/alharazin-security-audit/scripts/emit_findings.py` marks a candidate `confirmed` when the input JSON has a non-empty `evidence.reproducing_test` and `evidence.reproduced_in == "container"`. Both are strings supplied by the candidate author. Nothing runs the test, checks a container, or ties the claim to a commit or finding. A fabricated candidate becomes `confirmed`, and `merge`, `run` and the repair loop consume that verdict.
 Status: addressed in Stage 1 (see `docs/adr/0001-trusted-evidence.md`), pending review.
 
 ## Other gaps found

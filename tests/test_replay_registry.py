@@ -1,7 +1,8 @@
 """NEW-14: the attestation replay registry is atomic, concurrency-safe and fails closed on corruption. Local temp dirs only."""
 import json, multiprocessing, os, shutil, tempfile, threading, unittest
 
-from sdi_drift import attest as A
+from alharazin_security import attest as A
+from alharazin_security import _io
 
 
 def _claim_proc(args):
@@ -41,28 +42,28 @@ class Registry(unittest.TestCase):
 
     def test_corrupted_entries_are_rejected_not_reset(self):
         A._claim(self.d, "a", True)
-        open(os.path.join(self.reg, "garbage.txt"), "w").write("x")
+        _io.owrite("x", os.path.join(self.reg, "garbage.txt"), "w")
         self.assertEqual(A._claim(self.d, "b", True), A.Code.REGISTRY_CORRUPT)
         self.assertEqual(len(os.listdir(self.reg)), 2)                  # nothing consumed, nothing deleted
         os.unlink(os.path.join(self.reg, "garbage.txt"))
         name = os.listdir(self.reg)[0]
-        open(os.path.join(self.reg, name), "w").write("tampered\n")
+        _io.owrite("tampered\n", os.path.join(self.reg, name), "w")
         self.assertEqual(A._claim(self.d, "c", True), A.Code.REGISTRY_CORRUPT)
 
     def test_registry_replaced_by_file_or_symlink_is_rejected(self):
-        open(self.reg, "w").write("not a dir")
+        _io.owrite("not a dir", self.reg, "w")
         self.assertEqual(A._claim(self.d, "x", True), A.Code.REGISTRY_CORRUPT)
         os.unlink(self.reg); os.symlink(self.d, self.reg)
         self.assertEqual(A._claim(self.d, "x", True), A.Code.REGISTRY_CORRUPT)
 
     def test_legacy_registry_is_honoured_and_corrupt_legacy_is_rejected(self):
         leg = os.path.join(self.d, "repair-attestations-consumed.json")
-        json.dump(["old-nonce"], open(leg, "w"))
+        _io.jdump(["old-nonce"], leg, "w")
         self.assertEqual(A._claim(self.d, "old-nonce", True), A.Code.REPLAY)
         self.assertIsNone(A._claim(self.d, "fresh", True))
-        open(leg, "w").write("{truncated")
+        _io.owrite("{truncated", leg, "w")
         self.assertEqual(A._claim(self.d, "fresh2", True), A.Code.REGISTRY_CORRUPT)
-        open(leg, "w").write('{"not": "a list"}')
+        _io.owrite('{"not": "a list"}', leg, "w")
         self.assertEqual(A._claim(self.d, "fresh3", True), A.Code.REGISTRY_CORRUPT)
 
     def test_unwritable_registry_fails_closed(self):
@@ -73,7 +74,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(A._claim(self.d, "x", True), A.Code.REGISTRY_CORRUPT)
 
     def test_no_read_modify_write_of_a_shared_file_remains(self):
-        src = open(A.__file__).read()
+        src = _io.oread(A.__file__)
         self.assertNotIn("json.dumps(sorted(used))", src)
 
 

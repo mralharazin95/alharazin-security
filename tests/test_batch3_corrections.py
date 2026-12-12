@@ -3,7 +3,8 @@
 import os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import dataflow as D, sourcecov as SC, audit as A, orchestrate as O
+from alharazin_security import _io
+from alharazin_security import dataflow as D, sourcecov as SC, audit as A, orchestrate as O
 from tests.test_dataflow import run, states
 
 
@@ -80,9 +81,9 @@ class Truncation(unittest.TestCase):
     def mk(self, files, binary=None):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         for rel, t in files.items():
-            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+            p = os.path.join(d, rel); os.makedirs(os.path.dirname(p), exist_ok=True); _io.owrite(t, p, "w")
         for rel, b in (binary or {}).items():
-            open(os.path.join(d, rel), "wb").write(b)
+            _io.owrite(b, os.path.join(d, rel), "wb")
         return d
 
     def test_every_incomplete_file_is_listed_with_its_reason(self):
@@ -113,7 +114,7 @@ class Truncation(unittest.TestCase):
         self.assertEqual(res.run_status, "incomplete"); self.assertTrue(any("not fully analysed" in r and "big.py" in r for r in res.incomplete_reasons))
 
     def test_business_logic_analyzer_does_not_silently_skip(self):
-        from sdi_drift import invariants as I
+        from alharazin_security import invariants as I
         d = self.mk({"big.py": "# " + "a" * (SC.MAX_SOURCE_BYTES + 10) + "\n"})
         r = I.analyze(d, ["big.py"])
         self.assertTrue(any("big.py" in u and "oversized" in u for u in r["uncertainty"]))

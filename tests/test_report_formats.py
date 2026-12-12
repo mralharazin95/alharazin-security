@@ -6,7 +6,8 @@ import json, os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
-from sdi_drift import orchestrate as O
+from alharazin_security import _io
+from alharazin_security import orchestrate as O
 from test_orchestrate import GOOD, make_repo, responder
 
 
@@ -85,9 +86,9 @@ class ReportFormats(unittest.TestCase):
         res = O.run_audit(repo, out, O.ScriptedAdapter(responder(critic=critic), "h", "m"), profile="quick")  # quick: exactly 1 critic call
         self.assertIn("critic", res.ledger)
         self.assertEqual(res.ledger["critic"]["gaps"], [{"path": "app.py", "reason": "thin coverage"}])
-        on_disk = json.load(open(os.path.join(out, "coverage-ledger.json")))
+        on_disk = _io.jload(os.path.join(out, "coverage-ledger.json"))
         self.assertEqual(on_disk["critic"]["rounds"], 1)  # quick profile: one critic round
-        rep = open(os.path.join(out, "REPORT.md")).read()
+        rep = _io.oread(os.path.join(out, "REPORT.md"))
         self.assertIn("Coverage critic:", rep)
 
     def test_ledger_without_critic_key_renders_fine(self):

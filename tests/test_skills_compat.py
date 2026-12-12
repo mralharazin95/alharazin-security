@@ -6,13 +6,14 @@ import os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "skills"))
+from alharazin_security import _io
 import install as I
 
 KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "CLAUDE_API_KEY")
 
 
 def frontmatter(path):
-    t = open(path, encoding="utf-8").read()
+    t = _io.oread(path, encoding="utf-8")
     m = re.match(r"---\n(.*?)\n---\n", t, re.S)
     assert m, "no YAML frontmatter in " + path
     d = {}
@@ -37,18 +38,20 @@ class Skills(unittest.TestCase):
             for s in I.SKILLS:
                 p = os.path.join(d, rel, s, "SKILL.md")
                 self.assertTrue(os.path.isfile(p), p)
-                self.assertEqual(open(p).read(), open(os.path.join(ROOT, "skills", s, "SKILL.md")).read())
+                self.assertEqual(_io.oread(p), _io.oread(os.path.join(ROOT, "skills", s, "SKILL.md")))
             other = ".agents/skills" if rel == ".claude/skills" else ".claude/skills"
             self.assertFalse(os.path.exists(os.path.join(d, other)))            # only the requested agent's folder is written
 
     def test_install_all_idempotence_and_no_overwrite_without_force(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         I.install("all", "user", d, d)
-        with self.assertRaises(SystemExit):
+        self.assertEqual(I.install("all", "user", d, d), [])  # round 6: identical re-install is an idempotent no-op
+        _io.owrite("local edit", os.path.join(d, ".claude/skills/alharazin-security-engine/SKILL.md"), "a")
+        with self.assertRaises(SystemExit):  # a modified skill is never replaced without --force
             I.install("all", "user", d, d)
-        open(os.path.join(d, ".claude/skills/sdi-drift/SKILL.md"), "a").write("local edit")
+        self.assertIn("local edit", _io.oread(os.path.join(d, ".claude/skills/alharazin-security-engine/SKILL.md")))
         I.install("all", "user", d, d, force=True)
-        self.assertNotIn("local edit", open(os.path.join(d, ".claude/skills/sdi-drift/SKILL.md")).read())
+        self.assertNotIn("local edit", _io.oread(os.path.join(d, ".claude/skills/alharazin-security-engine/SKILL.md")))
         self.assertEqual(sorted(os.listdir(d)), [".agents", ".claude"])        # nothing else created
 
     def test_dry_run_writes_nothing_and_copies_no_symlinks_or_caches(self):
@@ -60,7 +63,7 @@ class Skills(unittest.TestCase):
 
     def test_skills_do_not_require_a_paid_api_key(self):
         for s in I.SKILLS:
-            t = open(os.path.join(ROOT, "skills", s, "SKILL.md"), encoding="utf-8").read()
+            t = _io.oread(os.path.join(ROOT, "skills", s, "SKILL.md"), encoding="utf-8")
             for k in KEYS:
                 self.assertNotIn(k, t, (s, k))
             self.assertNotRegex(t.lower(), r"(requires?|need|must (have|set)) (an? )?(paid )?api key")
@@ -69,21 +72,21 @@ class Skills(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in KEYS and "API_KEY" not in k}
         env["PYTHONPATH"] = ROOT
         fx = os.path.join(ROOT, "tests", "fixtures")
-        ok = subprocess.run([sys.executable, "-m", "sdi_drift", "run", os.path.join(fx, "01_clean.sarif"), os.path.join(fx, "04_sqli_fixed.sarif")],
+        ok = subprocess.run([sys.executable, "-m", "alharazin_security", "run", os.path.join(fx, "01_clean.sarif"), os.path.join(fx, "04_sqli_fixed.sarif")],
                             cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-        bad = subprocess.run([sys.executable, "-m", "sdi_drift", "run", os.path.join(fx, "01_clean.sarif"), os.path.join(fx, "03_sqli_added.sarif"),
+        bad = subprocess.run([sys.executable, "-m", "alharazin_security", "run", os.path.join(fx, "01_clean.sarif"), os.path.join(fx, "03_sqli_added.sarif"),
                               "--fail-on-step", "5"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)           # documented behaviour of the skill: exit 1 means stop and fix
-        one = subprocess.run([sys.executable, "-m", "sdi_drift", "run", os.path.join(fx, "01_clean.sarif")], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+        one = subprocess.run([sys.executable, "-m", "alharazin_security", "run", os.path.join(fx, "01_clean.sarif")], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(one.returncode, 2)                                    # exit 2: wrong input (fewer than two scans)
 
     def test_audit_skill_helper_script_runs_without_keys_on_the_shipped_example(self):
         env = {k: v for k, v in os.environ.items() if "API_KEY" not in k}
         env["PYTHONPATH"] = ROOT
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True); out = os.path.join(d, "f.json")
-        r = subprocess.run([sys.executable, os.path.join(ROOT, "skills", "sdi-drift-audit", "scripts", "emit_findings.py"),
-                            os.path.join(ROOT, "skills", "sdi-drift-audit", "examples", "candidates.example.json"), out], env=env, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "skills", "alharazin-security-audit", "scripts", "emit_findings.py"),
+                            os.path.join(ROOT, "skills", "alharazin-security-audit", "examples", "candidates.example.json"), out], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertTrue(os.path.isfile(out))
 
 

@@ -4,7 +4,8 @@ evidence gates. Node is required to run the pinned validators; the mapping unit 
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift import compat as C
+from alharazin_security import _io
+from alharazin_security import compat as C
 from tests.test_orchestrate import GOOD, responder
 from tests.test_parallel_hunters import Base, Probe, doc_for
 
@@ -15,7 +16,7 @@ NODE = shutil.which("node")
 def run_validator(script, doc):
     d = tempfile.mkdtemp()
     p = os.path.join(d, "doc.json")
-    json.dump(doc, open(p, "w"))
+    _io.jdump(doc, p, "w")
     r = subprocess.run([NODE, os.path.join(VENDOR, script), p], capture_output=True, text=True, timeout=60)
     shutil.rmtree(d, True)
     return r

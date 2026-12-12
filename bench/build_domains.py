@@ -1,6 +1,7 @@
-"""Builds sdi_drift/data/security_domains.json: for each security domain, discovery guidance, evidence requirements, validation procedure, false-positive controls and
+"""Builds alharazin_security/data/security_domains.json: for each security domain, discovery guidance, evidence requirements, validation procedure, false-positive controls and
 remediation direction. Written for this project in its own words. Standards references are CWE and OWASP category names only (no text copied). Run: python3 bench/build_domains.py"""
 import json, os
+from alharazin_security import _io
 
 D = [
  ("injection", "Injection", [77, 78, 79, 89, 90, 94, 643, 917, 1336], ["playbook:web-app", "playbook:api"], "OWASP Top 10 2021 A03",
@@ -109,5 +110,5 @@ def build():
 
 
 if __name__ == "__main__":
-    o = build(); json.dump(o, open(os.path.join(os.path.dirname(__file__), "..", "sdi_drift", "data", "security_domains.json"), "w"), indent=1)
+    o = build(); _io.jdump(o, os.path.join(os.path.dirname(__file__), "..", "alharazin_security", "data", "security_domains.json"), "w", indent=1)
     print(len(o["domains"]), "domains")

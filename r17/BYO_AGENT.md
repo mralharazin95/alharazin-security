@@ -5,14 +5,14 @@ Principle: a dedicated paid API key is ONE integration path, never the only one.
 path: DOCUMENTED, UNEXECUTED with a real agent. Only the sandbox, proxy and fixtures are exercised by tests (see R17_ACCEPTANCE.md).
 
 ## Path 1. Native agent skills (the agent runs the audit itself)
-For users who already work in Claude Code, Codex or a similar agent. The repository ships `skills/sdi-drift` and `skills/sdi-drift-audit` and an installer: `python3 skills/install.py --agent claude|codex|all --scope user|project`
+For users who already work in Claude Code, Codex or a similar agent. The repository ships `skills/alharazin-security-engine` and `skills/alharazin-security-audit` and an installer: `python3 skills/install.py --agent claude|codex|all --scope user|project`
 (Claude Code: `.claude/skills/<name>/SKILL.md`; Codex: `.agents/skills/<name>/SKILL.md`; locations from the vendors' docs, 2026-12-03). The user then asks the agent to run an audit.
-Structural tests: `tests/test_skills_compat.py` (neither agent was run, so real loading is UNVERIFIED). SDI-Drift then acts as the deterministic back end (evidence store, validation,
-gates). Limits: the agent runs on the user's machine under the user's account, so R-17 isolation is NOT enforced by SDI-Drift here. Evidence produced this
+Structural tests: `tests/test_skills_compat.py` (neither agent was run, so real loading is UNVERIFIED). Alharazin Security then acts as the deterministic back end (evidence store, validation,
+gates). Limits: the agent runs on the user's machine under the user's account, so R-17 isolation is NOT enforced by Alharazin Security here. Evidence produced this
 way is labeled "agent-hosted, isolation not enforced" and cannot raise a finding to the trusted-evidence level that requires the isolated profile.
 
 ## Path 2. Existing CLI authentication (the user's own subscription or login)
-The agent CLI is launched by `sdi_drift.orchestrate.CommandAdapter` inside `r17/sandbox.py`. The user's existing CLI login is reused without SDI-Drift
+The agent CLI is launched by `alharazin_security.orchestrate.CommandAdapter` inside `r17/sandbox.py`. The user's existing CLI login is reused without Alharazin Security
 ever reading it: the user performs the login themselves, and a per-run copy of only that CLI's auth/config directory is bind-mounted read-only into the sandbox
 (an explicit allow-list entry per CLI, off by default). Open risks that a reviewer must settle before use: (a) a subscription token inside the sandbox
 is readable by the agent process, so it must be a revocable, scoped credential where the vendor offers one; (b) vendor terms may restrict automated or

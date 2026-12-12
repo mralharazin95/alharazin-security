@@ -1,0 +1,314 @@
+Fail-before record for tests/test_nat_r2_corrections.py: run on 4e71c90 (pre-fix code; sdi_drift, scripts, skills stashed). Result: FAILED (failures=10, errors=23) - every fix has at least one test that fails before it. After the fixes: Ran 40 tests, OK.
+
+EE..FE.FFEEF.EEEEEEEEFEFFFF..EEFEEEEE.EE
+======================================================================
+ERROR: test_audit_report_non_git_says_unknown (tests.test_nat_r2_corrections.R201Provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 197, in test_audit_report_non_git_says_unknown
+    self.submit()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_audit_report_records_real_identity_and_flags_mismatch (tests.test_nat_r2_corrections.R201Provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 188, in test_audit_report_records_real_identity_and_flags_mismatch
+    self.submit(bad)
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_merge_carries_input_provenance_and_report_shows_it (tests.test_nat_r2_corrections.R201Provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 167, in test_merge_carries_input_provenance_and_report_shows_it
+    runs = merged["run"]["input_runs"]
+KeyError: 'input_runs'
+
+======================================================================
+ERROR: test_missing_canonical_path_is_flagged_and_kept (tests.test_nat_r2_corrections.R202CanonicalPaths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 248, in test_missing_canonical_path_is_flagged_and_kept
+    self.submit(c)
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_nested_scan_roots (tests.test_nat_r2_corrections.R202CanonicalPaths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 232, in test_nested_scan_roots
+    self.assertEqual(doc["run"]["scan_root"], "a/b")
+KeyError: 'scan_root'
+
+======================================================================
+ERROR: test_report_applies_review_and_preserves_scanner_raw (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 306, in test_report_applies_review_and_preserves_scanner_raw
+    raw_doc = self._repo_with_scan()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 267, in _repo_with_scan
+    self.submit()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_review_cannot_confirm_even_with_claimed_evidence (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 341, in test_review_cannot_confirm_even_with_claimed_evidence
+    self._repo_with_scan()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 267, in _repo_with_scan
+    self.submit()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_review_reject_sets_triage_reason (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 328, in test_review_reject_sets_triage_reason
+    self._repo_with_scan()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 267, in _repo_with_scan
+    self.submit()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_review_unknown_id_fails_closed (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 322, in test_review_unknown_id_fails_closed
+    self._repo_with_scan()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 267, in _repo_with_scan
+    self.submit()
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 126, in submit
+    return A.submit(repo or self.repo, kind, data, fmt=fmt)
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_submit_review_writes_the_fixed_file (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 299, in test_submit_review_writes_the_fixed_file
+    res = A.submit(self.repo, "review", json.dumps(REVIEW).encode())
+  File "/home/sandbox/w/sdi-drift/sdi_drift/auditio.py", line 265, in submit
+    raise AuditIOError("--kind must be candidates or notes")
+sdi_drift.auditio.AuditIOError: --kind must be candidates or notes
+
+======================================================================
+ERROR: test_validate_reviews_rejects_confirmed (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 277, in test_validate_reviews_rejects_confirmed
+    A.validate_reviews(r)
+AttributeError: module 'sdi_drift.auditio' has no attribute 'validate_reviews'
+
+======================================================================
+ERROR: test_validate_reviews_rejects_unknown_key_and_empty_fields (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 282, in test_validate_reviews_rejects_unknown_key_and_empty_fields
+    A.validate_reviews(r)
+AttributeError: module 'sdi_drift.auditio' has no attribute 'validate_reviews'
+
+======================================================================
+ERROR: test_validate_reviews_severity_needs_reason (tests.test_nat_r2_corrections.R203Reviews)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 296, in test_validate_reviews_severity_needs_reason
+    A.validate_reviews(r)
+AttributeError: module 'sdi_drift.auditio' has no attribute 'validate_reviews'
+
+======================================================================
+ERROR: test_user_excludes_are_recorded (tests.test_nat_r2_corrections.R204Scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 380, in test_user_excludes_are_recorded
+    arch = AU.recon(self.repo, exclude=["docs-internal"])
+TypeError: recon() got an unexpected keyword argument 'exclude'
+
+======================================================================
+ERROR: test_manual_findings_carry_owasp_2025_tags (tests.test_nat_r2_corrections.R206StandardsSeverity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 440, in test_manual_findings_carry_owasp_2025_tags
+    self.assertEqual(doc["findings"][0]["owasp_top10_2025"], tag("CWE-89")["owasp_top10_2025"])
+KeyError: 'owasp_top10_2025'
+
+======================================================================
+ERROR: test_severity_change_needs_a_reason (tests.test_nat_r2_corrections.R206StandardsSeverity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 455, in test_severity_change_needs_a_reason
+    A.validate_candidates(c)  # ok now
+  File "/home/sandbox/w/sdi-drift/sdi_drift/auditio.py", line 105, in validate_candidates
+    raise AuditIOError(f"{w}: unknown key(s): " + ", ".join(sorted(map(str, extra))))
+sdi_drift.auditio.AuditIOError: candidates[0]: unknown key(s): severity_reason, severity_reviewed
+
+======================================================================
+ERROR: test_continuation_lines_join (tests.test_nat_r2_corrections.R207TextFormat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 502, in test_continuation_lines_join
+    doc = A.validate_candidates(A.parse_text_submission(text, "candidates"))
+AttributeError: module 'sdi_drift.auditio' has no attribute 'parse_text_submission'
+
+======================================================================
+ERROR: test_malformed_blocks_are_rejected (tests.test_nat_r2_corrections.R207TextFormat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 507, in test_malformed_blocks_are_rejected
+    A.parse_text_submission(CAND_TEXT + "== candidate\nfile: b.py\nfile: c.py\n", "candidates")
+AttributeError: module 'sdi_drift.auditio' has no attribute 'parse_text_submission'
+
+======================================================================
+ERROR: test_notes_reject_the_format_flag (tests.test_nat_r2_corrections.R207TextFormat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 537, in test_notes_reject_the_format_flag
+    A.submit(self.repo, "notes", b"# notes\n", fmt="text")
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_text_and_json_produce_identical_candidates_file (tests.test_nat_r2_corrections.R207TextFormat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 495, in test_text_and_json_produce_identical_candidates_file
+    r2 = A.submit(other, "candidates", CAND_TEXT.encode(), fmt="text")
+TypeError: submit() got an unexpected keyword argument 'fmt'
+
+======================================================================
+ERROR: test_text_format_for_reviews_round_trips (tests.test_nat_r2_corrections.R207TextFormat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 529, in test_text_format_for_reviews_round_trips
+    r1 = A.submit(self.repo, "review", json.dumps(REVIEW).encode())
+  File "/home/sandbox/w/sdi-drift/sdi_drift/auditio.py", line 265, in submit
+    raise AuditIOError("--kind must be candidates or notes")
+sdi_drift.auditio.AuditIOError: --kind must be candidates or notes
+
+======================================================================
+ERROR: test_post_run_detects_fixture_and_skill_tampering (tests.test_nat_r2_corrections.R208Hygiene)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 588, in test_post_run_detects_fixture_and_skill_tampering
+    ok, msg = m.check_fixture_post(dest)
+AttributeError: module 'native_smoke_verify_r2' has no attribute 'check_fixture_post'
+
+======================================================================
+ERROR: test_post_run_listing_and_hashes (tests.test_nat_r2_corrections.R208Hygiene)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 576, in test_post_run_listing_and_hashes
+    ok, msg = m.check_noise(dest)
+AttributeError: module 'native_smoke_verify_r2' has no attribute 'check_noise'
+
+======================================================================
+FAIL: test_input_without_provenance_is_listed_missing (tests.test_nat_r2_corrections.R201Provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 181, in test_input_without_provenance_is_listed_missing
+    self.assertIn("provenance missing", text)
+AssertionError: 'provenance missing' not found in '# sdi-drift scan report\n\nTarget: `merged`  source ref: `not a git repo`  input hash: `n/a`\n\n## What ran\n\n| Tool | Category | Status | Version | Findings | Note |\n|---|---|---|---|---|---|\n| sdi-drift-audit | manual | ok | 0.4.0 | 1 | validation environment: none. Manual review of authorization, business logic and |\n| semgrep | sast | ok | 1.0 | 1 |  |\n\n## Findings by category (kept separate on purpose)\n\n| Category | Total | Critical | High | Medium | Low |\n|---|---|---|---|---|---|\n| dependencies | 0 | 0 | 0 | 0 | 0 |\n| iac | 0 | 0 | 0 | 0 | 0 |\n| manual | 1 | 0 | 1 | 0 | 0 |\n| sast | 1 | 0 | 1 | 0 | 0 |\n| secrets | 0 | 0 | 0 | 0 | 0 |\n\nDistinct issues after merging duplicates across tools: 2 (of 2 raw findings). Corroborated by a second tool: 0. Rejected by triage: 0. In the 2025 CWE Top 25: 1.\n\n## OWASP Top 10:2021 tags (a reading aid, not an assessment)\n\n- A01 Broken Access Control: 1\n\n## Findings\n\n- [HIGH] CWE-862 `a.py:1` sdi-drift-audit/missing-authz: No check. m\n- [HIGH] CWE-89 `ledgerlite/tools.py:11` semgrep/sqli: sql injection\n\n## Coverage gaps\n\n- secrets category_not_covered: no secrets scanner ran successfully\n- dependencies category_not_covered: no dependencies scanner ran successfully\n\nEvery finding is `needs_validation` unless a reproducing test is recorded. This report makes no security or compliance claim.\n'
+
+======================================================================
+FAIL: test_source_hash_follows_recon_scope (tests.test_nat_r2_corrections.R201Provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 160, in test_source_hash_follows_recon_scope
+    self.assertEqual(PV.source_hash(self.repo), h1)  # own output is not source
+AssertionError: '0b31ac4f9afb79ad' != '91998c93796ba3ff'
+- 0b31ac4f9afb79ad
++ 91998c93796ba3ff
+
+
+======================================================================
+FAIL: test_manual_and_scanner_corroborate_after_canonicalization (tests.test_nat_r2_corrections.R202CanonicalPaths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 241, in test_manual_and_scanner_corroborate_after_canonicalization
+    self.assertEqual(by_tool["sdi-drift-audit"]["file"], "ledgerlite/tools.py")
+AssertionError: 'ledgerlite\\tools.py' != 'ledgerlite/tools.py'
+- ledgerlite\tools.py
+?           ^
++ ledgerlite/tools.py
+?           ^
+
+
+======================================================================
+FAIL: test_scan_of_subdirectory_yields_repo_relative_paths (tests.test_nat_r2_corrections.R202CanonicalPaths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 220, in test_scan_of_subdirectory_yields_repo_relative_paths
+    self.assertEqual(doc["findings"][0]["file"], "ledgerlite/tools.py")
+AssertionError: 'tools.py' != 'ledgerlite/tools.py'
+- tools.py
++ ledgerlite/tools.py
+
+
+======================================================================
+FAIL: test_recon_excludes_own_output_and_skills_and_is_stable (tests.test_nat_r2_corrections.R204Scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 369, in test_recon_excludes_own_output_and_skills_and_is_stable
+    self.assertEqual(a1["file_count"], 3)  # a.py, demo skill file, user command; not own output or installed skills
+AssertionError: 5 != 3
+
+======================================================================
+FAIL: test_default_configs_are_marked_as_registry (tests.test_nat_r2_corrections.R205Offline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 429, in test_default_configs_are_marked_as_registry
+    self.assertIn("network: possible", run.note)
+AssertionError: 'network: possible' not found in ''
+
+======================================================================
+FAIL: test_local_config_is_pinned_and_hashed (tests.test_nat_r2_corrections.R205Offline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 418, in test_local_config_is_pinned_and_hashed
+    self.assertIn("network: not required by configuration", run.note)
+AssertionError: 'network: not required by configuration' not found in ''
+
+======================================================================
+FAIL: test_missing_local_config_fails_closed (tests.test_nat_r2_corrections.R205Offline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 422, in test_missing_local_config_fails_closed
+    with self.assertRaises(ValueError):
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_registry_config_is_marked_network_and_argv_is_quiet (tests.test_nat_r2_corrections.R205Offline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 406, in test_registry_config_is_marked_network_and_argv_is_quiet
+    self.assertIn("network: possible", run.note)
+AssertionError: 'network: possible' not found in ''
+
+======================================================================
+FAIL: test_severity_fields_are_stored_separately (tests.test_nat_r2_corrections.R206StandardsSeverity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/sandbox/w/sdi-drift/tests/test_nat_r2_corrections.py", line 466, in test_severity_fields_are_stored_separately
+    self.assertEqual(f["severity"], "CRITICAL")  # effective
+AssertionError: 'LOW' != 'CRITICAL'
+- LOW
++ CRITICAL
+
+
+----------------------------------------------------------------------
+Ran 40 tests in 0.302s
+
+FAILED (failures=10, errors=23)
+wrote /tmp/tmpnfikdu5z/o.json: 1 finding(s) (0 confirmed, 1 needs_validation, 0 rejected); 0 downgraded to needs_validation (no verified execution evidence)

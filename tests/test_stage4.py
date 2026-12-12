@@ -1,7 +1,8 @@
 import json, os, subprocess, sys, tempfile, unittest
-from sdi_drift import standards, assessment as AS, findings as F
-from sdi_drift.adapters import Hadolint, Trivy
-from sdi_drift.sarif_export import to_sarif
+from alharazin_security import standards, assessment as AS, findings as F
+from alharazin_security.adapters import Hadolint, Trivy
+from alharazin_security.sarif_export import to_sarif
+from alharazin_security import _io
 
 FX = os.path.join(os.path.dirname(__file__), "fixtures", "tools")
 
@@ -78,7 +79,7 @@ class Adapters(unittest.TestCase):
 class Sarif(unittest.TestCase):
     def mk(self):
         res, _ = Trivy().parse(os.path.join(FX, "trivy.json"), ".")
-        from sdi_drift.adapters import _finish
+        from alharazin_security.adapters import _finish
         res = [_finish(r) for r in res]
         res[1].verdict = "rejected"; res[1].triage_reason = "test only"
         tools = [F.ToolRun("trivy", "dependencies", "ok", "0.0").__dict__, F.ToolRun("semgrep", "sast", "failed", "x", note="boom").__dict__]
@@ -101,7 +102,7 @@ class Sarif(unittest.TestCase):
     def test_cli(self):
         d = tempfile.mkdtemp()
         p = os.path.join(d, "f.json")
-        out = subprocess.run([sys.executable, "-m", "sdi_drift", "standards"], capture_output=True, text=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
+        out = subprocess.run([sys.executable, "-m", "alharazin_security", "standards"], capture_output=True, text=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
         self.assertEqual(out.returncode, 0)
         self.assertIn("OWASP Top 10 2025", out.stdout)
 
@@ -142,7 +143,7 @@ class SarifIntegrity(unittest.TestCase):
                 "run": {"started_at": "2026-01-01T00:00:00+00:00", "input_hash": "h"}}
 
     def test_valid_export_passes_structural_and_official_when_available(self):
-        from sdi_drift.sarif_validate import structural_errors, official_errors
+        from alharazin_security.sarif_validate import structural_errors, official_errors
         out = to_sarif(self.doc())
         self.assertEqual(structural_errors(out), [])
         off = official_errors(out, os.environ.get("SDI_SARIF_SCHEMA"))
@@ -160,7 +161,7 @@ class SarifIntegrity(unittest.TestCase):
         self.assertEqual(to_sarif(self.doc())["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"], 7)
 
     def test_validator_rejects_malformed(self):
-        from sdi_drift.sarif_validate import structural_errors
+        from alharazin_security.sarif_validate import structural_errors
         self.assertTrue(structural_errors({"version": "2.0.0", "runs": []}))
         bad = to_sarif(self.doc()); bad["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"] = {"startLine": 0}
         self.assertTrue(structural_errors(bad))
@@ -180,10 +181,10 @@ class SarifIntegrity(unittest.TestCase):
 
 class IacAccounting(unittest.TestCase):
     def test_iac_present_but_unscanned_is_a_gap(self):
-        from sdi_drift import scan as S
+        from alharazin_security import scan as S
         with tempfile.TemporaryDirectory() as d:
-            open(os.path.join(d, "Dockerfile"), "w").write("FROM scratch\n")
-            open(os.path.join(d, "main.tf"), "w").write("")
+            _io.owrite("FROM scratch\n", os.path.join(d, "Dockerfile"), "w")
+            _io.owrite("", os.path.join(d, "main.tf"), "w")
             inv = S.iac_inventory(d)
             self.assertEqual(inv["dockerfile"], ["Dockerfile"]); self.assertEqual(inv["terraform"], ["main.tf"])
             doc = S.scan(d, tools=["bandit"]) if "bandit" in S.REGISTRY else None
@@ -197,8 +198,8 @@ class LiveIac(unittest.TestCase):
     """Real scanners, real output: proves the adapters parse current hadolint/trivy output (CI job live-iac)."""
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        open(os.path.join(self.d, "Dockerfile"), "w").write("FROM ubuntu:latest\nRUN apt-get install curl\nUSER root\nADD . /app\n")
-        open(os.path.join(self.d, "main.tf"), "w").write('resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl = "public-read"\n}\n')
+        _io.owrite("FROM ubuntu:latest\nRUN apt-get install curl\nUSER root\nADD . /app\n", os.path.join(self.d, "Dockerfile"), "w")
+        _io.owrite('resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  acl = "public-read"\n}\n', os.path.join(self.d, "main.tf"), "w")
 
     def test_hadolint_real(self):
         with tempfile.TemporaryDirectory() as wd:
@@ -226,7 +227,7 @@ class Asvs5(unittest.TestCase):
         self.assertTrue(all(set(r["levels"]) <= {1, 2, 3} and r["levels"] for r in d["requirements"]))
 
     def test_asvs5_never_claims_tool_coverage_and_403_is_kept(self):
-        from sdi_drift import asvs
+        from alharazin_security import asvs
         doc = {"tools": [{"tool": "semgrep", "status": "ok", "category": "sast", "cwe_coverage": [79, 89]},
                          {"tool": "pip-audit", "status": "ok", "category": "dependencies", "cwe_coverage": []}], "findings": []}
         c5 = asvs.coverage(doc, "5.0.0")

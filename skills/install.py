@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the SDI-Drift agent skills into Claude Code and/or Codex skill folders. Stdlib only; no network; no API key; touches nothing outside the target.
+"""Install the Alharazin Security agent skills into Claude Code and/or Codex skill folders. Stdlib only; no network; no API key; touches nothing outside the target.
 
 Locations (from the vendors' documentation, fetched 2026-12-03):
   Claude Code: ~/.claude/skills/<name>/SKILL.md (personal) or <repo>/.claude/skills/<name>/SKILL.md (project)
@@ -9,7 +9,7 @@ Existing skills are never overwritten without --force."""
 import argparse, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILLS = ("sdi-drift", "sdi-drift-audit", "sdi-drift-workflows")
+SKILLS = ("alharazin-security", "alharazin-security-engine", "alharazin-security-audit", "alharazin-security-workflows")
 TARGETS = {"claude": ".claude/skills", "codex": ".agents/skills"}
 
 
@@ -22,12 +22,30 @@ def plan(agent, scope, home, repo):
     return out
 
 
+def _same(a, b):
+    def snap(root):
+        out = {}
+        for r, ds, fs in os.walk(root):
+            ds[:] = [d for d in ds if d != "__pycache__"]
+            for f in fs:
+                if not f.endswith(".pyc"):
+                    fp = os.path.join(r, f)
+                    with open(fp, "rb") as fh:
+                        out[os.path.relpath(fp, root)] = fh.read()
+        return out
+    return os.path.isdir(a) and os.path.isdir(b) and not os.path.islink(b) and snap(a) == snap(b)
+
+
 def install(agent, scope, home, repo, force=False, dry=False):
+    """Idempotent: a skill that is already installed and identical is left untouched; one that differs is never replaced without
+    --force (it may be the user's own edit). Files outside the three skill folders are never read or written."""
     done = []
     for src, dst in plan(agent, scope, home, repo):
         if os.path.lexists(dst):
+            if _same(src, dst):
+                continue
             if not force:
-                raise SystemExit("exists (use --force to replace): " + dst)
+                raise SystemExit("exists and differs from the packaged copy (use --force to replace): " + dst)
         if dry:
             done.append(dst); continue
         if os.path.lexists(dst):

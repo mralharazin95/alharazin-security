@@ -2,20 +2,21 @@
 """Controlled-comparison scoring harness (PREPARATION ONLY: no benchmark has been run, no result exists, no number here is a finding).
 
 It scores result files against an independent ground truth, keeps scanner-only and AI-agent results apart, separates shared audit capabilities from
-SDI-Drift's extra capabilities (remediation, continuous regression), refuses to compare runs whose configuration differs, and refuses to summarise
+Alharazin Security's extra capabilities (remediation, continuous regression), refuses to compare runs whose configuration differs, and refuses to summarise
 fewer than `min_runs` independent runs. Stdlib only. See bench/METHODOLOGY.md.
 
 Ground truth (independent of every tool under test):
   {"cases": {"<case>": {"repo": "...", "commit": "<40 hex>", "vulns": [{"id": "V1", "file": "a.py", "cwe": "CWE-639", "line": 5}]}}}
   A case with an empty `vulns` list is a non-vulnerable control.
 Result file (one per tool, mode, run):
-  {"tool": "sdi-drift", "tool_version": "<pinned commit>", "mode": "agent"|"scanner-only", "run": 1,
+  {"tool": "alharazin-security", "tool_version": "<pinned commit>", "mode": "agent"|"scanner-only", "run": 1,
    "config": {"model": "...", "scope": "...", "token_budget": N, "time_budget_s": N, "capabilities": [...]},
    "cases": {"<case>": {"findings": [{"file": "a.py", "cwe": "CWE-639", "line": 5}], "coverage": 0.0-1.0, "seconds": 0.0,
                         "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "repairs_attempted": 0, "repairs_verified": 0, "repair_regressions": 0}}}
 """
 import json, sys
 from collections import defaultdict
+from alharazin_security import _io
 
 LINE_TOL = 3
 COMPARABLE_KEYS = ("model", "scope", "token_budget", "time_budget_s", "capabilities")
@@ -101,5 +102,5 @@ def summarize(truth, results, min_runs=3, shared_only=False):
 
 
 if __name__ == "__main__":
-    truth = json.load(open(sys.argv[1])); results = [json.load(open(p)) for p in sys.argv[2:]]
+    truth = _io.jload(sys.argv[1]); results = [_io.jload(p) for p in sys.argv[2:]]
     json.dump(summarize(truth, results), sys.stdout, indent=2, default=list)

@@ -1,0 +1,19 @@
+R6 fail-before: tests/test_round6_container_paths.py and tests/test_round6_skill_first.py (+ tests/fake_docker.py) run against Round 5 code e1ca9fc.
+Executed: 2026-12-04T19:49:29Z
+
+ERROR: test_e2e_in_container_mode_uses_only_container_paths (tests.test_round6_container_paths.ContainerNativeE2E)
+ERROR: test_round5_style_host_paths_fail_with_actionable_diagnostic (tests.test_round6_container_paths.ContainerNativeE2E)
+ERROR: test_rules_are_mounted_readonly_at_rules (tests.test_round6_container_paths.ContainerNativeE2E)
+ERROR: test_semgrep_missing_in_image_is_reported_not_hidden (tests.test_round6_container_paths.ContainerNativeE2E)
+ERROR: test_rejects_unsafe_mounts (tests.test_round6_container_paths.MountValidation)
+ERROR: test_unknown_role_rejected (tests.test_round6_container_paths.MountValidation)
+FAIL: test_baseline_error_carries_the_diagnostic (tests.test_round6_container_paths.ContainerNativeE2E)
+Ran 7 tests in 0.225s
+FAILED (failures=1, errors=6)
+ERROR: test_round6_skill_first (unittest.loader._FailedTest)
+ImportError: Failed to import test module: test_round6_skill_first
+ImportError: cannot import name 'doctor' from 'sdi_drift' (/tmp/old6/tests/../sdi_drift/__init__.py)
+Ran 1 test in 0.000s
+FAILED (errors=1)
+
+Reading: container-path tests: 7 run, 7 fail on Round 5 code (1 failure + 6 errors). Skill-first tests: module cannot even import (no doctor module). Separately, the owner's live failure was reproduced on Round 5 code with the emulator: E.run(sandbox=docker, scope=all) raised RuntimeError 'baseline scan failed; cannot establish evidence' with no diagnostic. After Round 6: 7/7 and 18/18 pass.

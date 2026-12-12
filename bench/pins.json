@@ -22,12 +22,12 @@
       "install": "npx skills add https://github.com/cloudflare/security-audit-skill --skill security-audit"
     },
     "comparability_caveats": [
-      "Its budget unit is agent invocations; SDI-Drift's is tokens. A shared cap must be expressed in tokens measured at the provider for both.",
+      "Its budget unit is agent invocations; Alharazin Security's is tokens. A shared cap must be expressed in tokens measured at the provider for both.",
       "It runs inside whatever host agent and model the operator chooses; the host agent, model and version must be identical for both tools.",
-      "SDI-Drift extras (verified repair, drift) have no counterpart there and are excluded from audit comparisons."
+      "Alharazin Security extras (verified repair, drift) have no counterpart there and are excluded from audit comparisons."
     ]
   },
-  "sdi_drift": {
+  "alharazin_security": {
     "commit": "PIN AT RUN TIME (stage4 tip)",
     "profile": "standard"
   },

@@ -1,0 +1,8 @@
+{
+  "name": "alharazin-security-local",
+  "owner": { "name": "Mahmoud J. M. Alharazin" },
+  "description": "Local development marketplace for Alharazin Security (formerly SDI-Drift): skill-first security audit, evidence and verified repair for AI-assisted development. Not published.",
+  "plugins": [
+    { "name": "alharazin-security", "source": "./", "description": "Alharazin Security skills: Audit. Fix. Verify. Protect. (local development marketplace, not published)" }
+  ]
+}

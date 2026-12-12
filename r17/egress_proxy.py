@@ -17,12 +17,18 @@ DEFAULT_LIMITS = {"max_request_bytes": 1 << 20, "max_response_bytes": 8 << 20, "
                   "max_total_seconds": 3600}
 # Optional, REQUIRED as a group when any upstream has a "meter": provider-aware token and money enforcement (NEW-16).
 METER_LIMITS = ("max_total_tokens", "max_total_usd", "max_invocations", "max_tokens_per_call")
+def _jl(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
 DROP = {"authorization", "host", "cookie", "proxy-authorization", "connection", "keep-alive", "transfer-encoding", "content-length", "x-api-key", "te", "upgrade", "anthropic-beta", "openai-beta"}   # beta headers can switch on billable features: never forwarded
 
 
 def load_policy(path):
     """Returns (upstreams, limits). Fail closed: unknown limit keys, non-positive limits and bad upstreams raise."""
-    pol = json.load(open(path))
+    with open(path) as fh:
+        pol = json.load(fh)
     limits = dict(DEFAULT_LIMITS)
     for k, v in (pol.get("limits") or {}).items():
         if (k not in DEFAULT_LIMITS and k not in METER_LIMITS and k != "state_file") or (k == "state_file") or not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
@@ -37,7 +43,10 @@ def load_policy(path):
         sp = urlsplit(u["base"])
         if sp.scheme not in ("http", "https") or not sp.hostname or sp.username or sp.password:
             raise ValueError("bad upstream base for " + name)
-        secret = open(u["secret_file"]).read().strip() if u.get("secret_file") else ""
+        secret = ""
+        if u.get("secret_file"):
+            with open(u["secret_file"]) as fh:
+                secret = fh.read().strip()
         if any(c in secret for c in "\r\n\0"):
             raise ValueError("bad secret for " + name)
         methods = {m.upper() for m in u.get("methods", ["GET", "POST"])}
@@ -139,7 +148,7 @@ class Budget:
         self.sem = threading.BoundedSemaphore(int(lim["max_concurrent"]))
         self.state_file = lim.get("state_file")
         if self.state_file and os.path.lexists(self.state_file):
-            st = json.load(open(self.state_file))                       # ValueError/OSError propagate: refuse to start on a corrupt budget state
+            st = _jl(self.state_file)                       # ValueError/OSError propagate: refuse to start on a corrupt budget state
             ok = isinstance(st, dict) and all(isinstance(st.get(k), (int, float)) and not isinstance(st.get(k), bool) and st[k] >= 0
                                               for k in ("reqs", "rq", "rs", "tokens", "inv", "usd", "elapsed"))
             if not ok:
@@ -549,6 +558,17 @@ class UServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     def get_request(self):
         c, _ = super().get_request()
         return c, ("uds", 0)
+
+    def shutdown(self):
+        """Stop serving AND release the listening socket and the log file (no leaked descriptors)."""
+        super().shutdown()
+        self.server_close()
+        lf = getattr(self, "logfile", None)
+        if lf is not None:
+            try:
+                lf.close()
+            except OSError:
+                pass
 
 
 def serve(policy_path, sock_path, log_path):
