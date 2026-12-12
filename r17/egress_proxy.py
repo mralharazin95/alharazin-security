@@ -125,6 +125,15 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
         self.sock.settimeout(self._rt)
 
 
+
+def _upstream_reason(e) -> str:
+    """Short, bounded reason for the operator log (TLS-1): why an upstream connection failed. Never contains request or response data."""
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return ("tls_verify: " + str(getattr(e, "verify_message", "") or e.reason or "certificate verify failed"))[:160]
+    if isinstance(e, ssl.SSLError):
+        return ("tls: " + str(e.reason or type(e).__name__))[:160]
+    return type(e).__name__[:80]
+
 def tls_context(ca_file=None):
     ctx = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = True, ssl.CERT_REQUIRED     # never relaxed
@@ -361,17 +370,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):  # replaced by structured logging below
         pass
 
-    def _log(self, up, status, n=0):
-        line = json.dumps({"ts": round(time.time(), 3), "upstream": up, "method": self.command, "status": status, "bytes": n})
+    def _log(self, up, status, n=0, reason=None):
+        rec = {"ts": round(time.time(), 3), "upstream": up, "method": self.command, "status": status, "bytes": n}
+        if reason:  # operator-only diagnostics (TLS-1): never sent to the client, which always gets a bare 502
+            rec["reason"] = reason
+        line = json.dumps(rec)
         with self.server.loglock:
             self.server.logfile.write(line + "\n"); self.server.logfile.flush()
 
-    def _deny(self, code, up="-"):
+    def _deny(self, code, up="-", reason=None):
         try:
             self.send_response(code); self.send_header("Content-Length", "0"); self.end_headers()
         except OSError:
             pass
-        self._log(up, code)
+        self._log(up, code, reason=reason)
 
     def _handle(self):
         code = self.server.budget.admit()
@@ -536,15 +548,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._um.feed(chunk)
             self._sent = sent
             self._log(name, r.status, sent)
-        except (ssl.SSLError, OSError, http.client.HTTPException):
+        except (ssl.SSLError, OSError, http.client.HTTPException) as e:
+            why = _upstream_reason(e)
             if started:
                 # A status line is already on the wire: a second one would be written INTO the response body. Cut the connection instead, charge the
                 # full reservation (usage unknown) and log the truncated transfer.
                 self._ok = False
                 self.close_connection = True
-                self._log(name, 502, self._sent)
+                self._log(name, 502, self._sent, reason=why)
                 return
-            return self._deny(502, name)
+            return self._deny(502, name, reason=why)
         finally:
             if conn is not None:
                 conn.close()

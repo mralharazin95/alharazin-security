@@ -300,6 +300,27 @@ class TLS(Base):
         self.proxy_for(port)                          # no ca_file: system trust store only, which does not contain the test CA
         self.assertEqual(via_proxy(self.sock, req("POST", "/p/v1/messages", b"{}"))[0], 502); self.assertEqual(Up.seen, [])
 
+    def _last_log(self):
+        with open(os.path.join(self.tmp, "e.log"), encoding="utf-8") as fh:
+            return json.loads(fh.read().strip().splitlines()[-1])
+
+    def test_tls_failure_reason_is_logged_for_the_operator_but_never_sent_to_the_client(self):
+        # TLS-1: every TLS failure is a bare 502 for the client; the operator log says WHY (wrong name vs untrusted CA).
+        port = self.tls_upstream("wrongname")
+        self.proxy_for(port, ca_file=os.path.join(self.tmp, "ca.pem"))
+        code, body = via_proxy(self.sock, req("POST", "/p/v1/messages", b"{}"))
+        self.assertEqual((code, body), (502, b""))
+        rec = self._last_log()
+        self.assertEqual(rec["status"], 502); self.assertTrue(rec["reason"].startswith("tls_verify: "), rec)
+        self.assertIn("hostname", rec["reason"].lower())
+        port = self.tls_upstream("good")
+        self.proxy_for(port)  # system trust store only: the test CA is unknown
+        code, body = via_proxy(self.sock, req("POST", "/p/v1/messages", b"{}"))
+        self.assertEqual((code, body), (502, b""))
+        rec = self._last_log()
+        self.assertTrue(rec["reason"].startswith("tls_verify: "), rec); self.assertNotIn("hostname", rec["reason"].lower())
+        self.assertNotIn(DUMMY, json.dumps(rec))
+
     def test_the_credential_is_never_sent_when_verification_fails(self):
         port = self.tls_upstream("wrongname")
         self.proxy_for(port, ca_file=os.path.join(self.tmp, "ca.pem"))

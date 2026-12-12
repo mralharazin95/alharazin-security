@@ -2,15 +2,17 @@
 
 Rule: a cell says **VERIFIED** only when this repository's acceptance evidence shows a real run. Everything else is **UNVERIFIED** (designed or
 structurally tested only), **BLOCKED** (cannot be run here without an owner decision) or **NOT SUPPORTED**. Evidence paths are relative to the
-owner's checkout `~/sdi-drift-src-r6/acceptance/` (local, not in the repository). Last updated 2026-12-12 on branch `roadmap/native-remediation`.
+owner's checkout `~/sdi-drift-src-r6/acceptance/` (local, not in the repository). Last updated 2026-12-12 (gates round) on branch `codex/integration`.
 
 ## Host agents
 
 | Host | Skills install path | Conversational use | Repair (`fix` / `fix-check`) | Evidence |
 |---|---|---|---|---|
 | Claude Code 2.1.336, model claude-opus-5-5, macOS | `.claude/skills` (project) and plugin `--plugin-dir` | **VERIFIED**, with limits: 6 standard prompts EN+AR. `af1f3f4`: 6/6 on one pass. `ae8182d` (renamed): 2/6 on the first pass, 4/4 on a re-run of the failed prompts. Routing is a model choice; n is small | `fix`: scripted/synthetic agents only. `fix-check`: fixture-tested only. No real host-agent repair run | `integration/final/conversational/`, `rebrand/verify/conversational/` |
-| Codex CLI | `.agents/skills` (documented by OpenAI; matches `skills/install.py`) | **BLOCKED**: CLI not installed on the test Mac | BLOCKED | `rebrand/roadmap/codex-spec-notes.md` |
-| Gemini CLI, Cursor, others | none shipped | UNVERIFIED (not attempted) | UNVERIFIED | none |
+| Codex CLI 0.177.1 (bundled in ChatGPT.app), plugin via `codex plugin add` | `.codex-plugin/plugin.json` + local marketplace; also `.agents/skills` | **VERIFIED routing**: 16/16 security prompts, 0/8 unrelated (n=1, `codex-ci/`) | **BLOCKED in `exec`** (sandbox denies Docker, approvals auto-rejected); interactive narrow-approval trial GX pending (`gates/codex/`) | `codex-ci/`, `gates/codex/` |
+| OpenCode 1.14.20 | reads project `.claude/skills` and `.agents/skills` | **VERIFIED discovery only**: `opencode debug skill` lists all 4 skills from a fixture (no model run: no provider credential, none created) | UNVERIFIED | `gates/platforms/opencode-debug-skill.json` |
+| Antigravity IDE 2.8.0 | `.claude/skills` (static: bundled workbench has `findClaudeSkillsInFolder`) | UNVERIFIED at runtime (GUI + owner sign-in) | UNVERIFIED | `gates/platforms/` |
+| Gemini CLI, Cursor, VS Code + Copilot | none shipped | NOT INSTALLED on the test Mac; UNVERIFIED | UNVERIFIED | — |
 | Any agent via `orchestrate.CommandAdapter` | n/a | n/a | UNVERIFIED with a real agent (scripted adapters only) | `r17/BYO_AGENT.md` |
 
 ## Platforms and runtimes
