@@ -83,3 +83,19 @@ class ExternalOut(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubmitFromFile(unittest.TestCase):
+    """bench3: two sessions lost their report because the host refused a very long heredoc; --input reads a regular file instead."""
+
+    def test_input_file_equals_stdin_and_refuses_symlinks(self):
+        import subprocess, sys, tempfile, shutil
+        repo = tempfile.mkdtemp(); out = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, repo, True); self.addCleanup(shutil.rmtree, out, True)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        txt = os.path.join(out, "notes.txt"); open(txt, "w").write("# notes\nnothing more\n")
+        root = os.path.join(os.path.dirname(__file__), "..")
+        run = lambda *a: subprocess.run([sys.executable, "-m", "alharazin_security", "audit-submit", "--repo", repo, "--kind", "notes", "--dry-run", *a],
+                                        capture_output=True, text=True, cwd=root)
+        r = run("--input", txt); self.assertEqual(r.returncode, 0, r.stderr)
+        link = os.path.join(out, "link.txt"); os.symlink(txt, link)
+        r = run("--input", link); self.assertNotEqual(r.returncode, 0)

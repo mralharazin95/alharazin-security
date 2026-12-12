@@ -79,8 +79,11 @@ needs their explicit go-ahead).
 3. Deterministic scanners (optional): `alharazin-security scan` when the tools exist. If one is missing, say so; its absence is not a clean result.
 4. Candidate discovery: phases 0 to 2 below, reading only.
 5. Candidate review: phase 3 below (fresh verifier pass). Without a trusted runner, nothing is `confirmed`.
-6. Authorized artifact submission: one `alharazin-security audit-submit --repo . --kind candidates --format text` command with the candidates
-   in the text format (contract below) in a heredoc, then the notes with `--kind notes` the same way. No braces in either.
+6. Authorized artifact submission: write the candidates in the text format (contract below) with your file-writing tool to
+   `OUT/candidates.txt` (in-repo case: `sdi-drift-out/candidates.txt`), then run one
+   `alharazin-security audit-submit --repo . --kind candidates --format text --input <that file>` command; the notes the same way
+   (`OUT/audit-notes.txt`, `--kind notes`). Prefer `--input` over a heredoc: hosts can refuse a very long heredoc command, which would leave
+   the audit without a report. No braces in either.
    An existing file is never replaced unless the user asks for `--force`.
 7. Report generation (required, never skip it): `alharazin-security audit-report --repo .` (add `--out-dir OUT/audit` in the external case). The audit is not finished until this command has written `findings.json`; a summary in the conversation alone is not the deliverable.
 8. Coverage and limitations: read `sdi-drift-out/audit/REPORT.md` and `NEEDS-VALIDATION.md` and tell the user what was and was not covered,

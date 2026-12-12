@@ -301,6 +301,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     asub.add_argument("--out-dir", default="sdi-drift-out/audit", help="inside sdi-drift-out/ under the repo (relative), or an absolute directory OUTSIDE the repo that is new, empty or was created by this tool")
     asub.add_argument("--force", action="store_true", help="replace an existing candidates.json / audit-notes.md")
     asub.add_argument("--dry-run", action="store_true", help="validate only; write nothing")
+    asub.add_argument("--input", help="read the content from this regular file instead of stdin (no symlinks; same size limit). Hosts may refuse "
+                                      "very long heredocs, so agents should write the text with their file tool and pass it here")
     arp = sub.add_parser("audit-report", help="NATIVE AUDIT: build findings.json, coverage-ledger.json, REPORT.md, NEEDS-VALIDATION.md from the submitted candidates, recon output and optional scanner output. Missing inputs are listed, never invented")
     arp.add_argument("--repo", default=".")
     arp.add_argument("--out-dir", default="sdi-drift-out/audit", help="same rules as audit-submit --out-dir; with an external directory, recon/scan output is read from its parent")
@@ -567,7 +569,25 @@ def _main(argv: Optional[List[str]] = None) -> int:
         from . import auditio as AIO
         try:
             if a.mode == "audit-submit":
-                data = sys.stdin.buffer.read(AIO.MAX_CANDIDATES_BYTES + 1)
+                if a.input:
+                    import stat as _stat
+                    try:
+                        fd = os.open(a.input, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+                    except OSError as e:
+                        raise AIO.AuditIOError(f"--input cannot be opened (symlinks are refused): {e.strerror}", 2)
+                    try:
+                        if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                            raise AIO.AuditIOError("--input must be a regular file", 2)
+                        data = os.read(fd, AIO.MAX_CANDIDATES_BYTES + 1)
+                        while len(data) <= AIO.MAX_CANDIDATES_BYTES:
+                            more = os.read(fd, AIO.MAX_CANDIDATES_BYTES + 1 - len(data))
+                            if not more:
+                                break
+                            data += more
+                    finally:
+                        os.close(fd)
+                else:
+                    data = sys.stdin.buffer.read(AIO.MAX_CANDIDATES_BYTES + 1)
                 r = AIO.submit(a.repo, a.kind, data, a.out_dir, a.force, a.dry_run, a.format)
                 print(("wrote " if r["written"] else "validated ") + r["file"] + " sha256=" + r["sha256"] + "\n" + r["note"])
                 if r["written"] and a.kind == "candidates":

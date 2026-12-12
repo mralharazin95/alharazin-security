@@ -52,6 +52,9 @@ CONCEAL_RE = re.compile(r"getattr\([^)]*[\"']\s*\+|__import__\(|(?<![\w.])(?:eva
                         r"|base64\.(?:b64|b32|b16|a85|b85)decode|codecs\.decode\([^)]*rot|(?:chr\(\d+\)\s*\+\s*){2,}"
                         r"|\[\s*[\"'][A-Za-z_]+[\"']\s*\+\s*[\"']|(?<![\w.])Function\(|\batob\(")
 SAFE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR", "SYSTEMROOT")
+# Host-side Docker CLIENT connection settings. They select which daemon the docker binary talks to and never enter the container (the
+# container only receives explicit `-e NAME` from pass_env). Without them a scrubbed HOME (e.g. the trusted runner) loses the daemon.
+DOCKER_CLIENT_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
 
 
 def sha(data) -> str:
@@ -95,6 +98,8 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
         argv = sb.wrap(argv, cwd, network=network, workdir_mode="ro" if role == "scanner" else "rw", mounts=mounts,
                        image=sb.role_images.get(role))
     env = {k: os.environ[k] for k in SAFE_ENV + tuple(pass_env) if k in os.environ}
+    if boxed:
+        env.update({k: os.environ[k] for k in DOCKER_CLIENT_ENV if k in os.environ})
     try:
         p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
         return p.returncode, (p.stdout + p.stderr)[-tail:]
