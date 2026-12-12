@@ -69,7 +69,8 @@ class SessionStartRouting(unittest.TestCase):
         import json
         h = json.loads(_io.oread(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8"))
         [[entry]] = [[x for g in h["hooks"]["SessionStart"] for x in g["hooks"]]]
-        self.assertEqual(entry, {"type": "command", "command": 'cat "${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/hooks/routing.md"'})
+        self.assertEqual(entry, {"type": "command", "timeout": 5,
+                                 "command": 'r="${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}"; [ -n "$r" ] && [ -f "$r/hooks/routing.md" ] && cat "$r/hooks/routing.md"; exit 0'})
         note = _io.oread(os.path.join(ROOT, "hooks", "routing.md"), encoding="utf-8")
         self.assertIn("`alharazin-security:alharazin-security`", note)
         self.assertTrue(os.path.exists(os.path.join(ROOT, "skills", "alharazin-security", "SKILL.md")))

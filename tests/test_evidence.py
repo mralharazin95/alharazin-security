@@ -339,7 +339,7 @@ class RealDocker(Fx):
         if docker_works() is not None:
             self.skipTest("Docker not available")
         from alharazin_security import execprofile as X
-        sb = resolve("docker")
+        sb = resolve("docker", image=PY_IMAGE)        # the digest-pinned image setUpClass pulled (the bare tag is not pulled any more)
         d = tempfile.mkdtemp()
         cmd = E._docker_argv(sb, d, ["python", "-c", "pass"], "sdi-iso-" + os.urandom(3).hex())
         prefix = cmd[:len(cmd) - 3]
