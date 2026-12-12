@@ -293,12 +293,12 @@ def _main(argv: Optional[List[str]] = None) -> int:
     asub.add_argument("--kind", required=True, choices=["candidates", "notes", "review"])
     asub.add_argument("--format", default="json", choices=["json", "text"],
                       help="input format on stdin: JSON, or the plain-text key:value format (candidates/review only); both produce the identical stored file")
-    asub.add_argument("--out-dir", default="sdi-drift-out/audit", help="must stay inside sdi-drift-out/ under the repo")
+    asub.add_argument("--out-dir", default="sdi-drift-out/audit", help="inside sdi-drift-out/ under the repo (relative), or an absolute directory OUTSIDE the repo that is new, empty or was created by this tool")
     asub.add_argument("--force", action="store_true", help="replace an existing candidates.json / audit-notes.md")
     asub.add_argument("--dry-run", action="store_true", help="validate only; write nothing")
     arp = sub.add_parser("audit-report", help="NATIVE AUDIT: build findings.json, coverage-ledger.json, REPORT.md, NEEDS-VALIDATION.md from the submitted candidates, recon output and optional scanner output. Missing inputs are listed, never invented")
     arp.add_argument("--repo", default=".")
-    arp.add_argument("--out-dir", default="sdi-drift-out/audit")
+    arp.add_argument("--out-dir", default="sdi-drift-out/audit", help="same rules as audit-submit --out-dir; with an external directory, recon/scan output is read from its parent")
     arp.add_argument("--stdout", action="store_true", dest="to_stdout", help="print the report and write nothing (use when file writes are not authorized)")
     arp.add_argument("--evidence-dir"); arp.add_argument("--run-id"); arp.add_argument("--key-file"); arp.add_argument("--strict", action="store_true")
     lv = sub.add_parser("coverage", help="validate a coverage ledger (sdi-coverage-ledger/1); exit 0 only when the file is valid. Prints the run status (complete/incomplete)")
@@ -548,6 +548,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 data = sys.stdin.buffer.read(AIO.MAX_CANDIDATES_BYTES + 1)
                 r = AIO.submit(a.repo, a.kind, data, a.out_dir, a.force, a.dry_run, a.format)
                 print(("wrote " if r["written"] else "validated ") + r["file"] + " sha256=" + r["sha256"] + "\n" + r["note"])
+                if r["written"] and a.kind == "candidates":
+                    od = "" if a.out_dir == "sdi-drift-out/audit" else f" --out-dir {shlex.quote(a.out_dir)}"
+                    print(f"next: submit notes (--kind notes), then build the deliverable report: alharazin-security audit-report --repo {shlex.quote(a.repo)}{od}")
                 return 0
             from . import provenance as PV
             r = AIO.report(a.repo, a.out_dir, {"store": a.evidence_dir, "run_id": a.run_id, "key_file": a.key_file, "strict": a.strict}, a.to_stdout,

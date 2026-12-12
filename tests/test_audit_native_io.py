@@ -122,7 +122,9 @@ class Submit(Base):
         self.assertNotEqual(r.returncode, 0)
 
     def test_unsafe_out_dir_is_refused(self):
-        for od in ("..", "../x", "/tmp/x", "~/x", "src", "sdi-drift-out/../src", "sdi-drift-out/a b", "sdi-drift-out/.."):
+        # An absolute directory OUTSIDE the repo is allowed on purpose (tests/test_audit_external_out.py covers its rules);
+        # an absolute path INSIDE the repo is still refused.
+        for od in ("..", "../x", os.path.join(self.repo, "src"), "~/x", "src", "sdi-drift-out/../src", "sdi-drift-out/a b", "sdi-drift-out/.."):
             with self.subTest(od):
                 r = cli(["audit-submit", "--repo", self.repo, "--kind", "candidates", "--out-dir", od], j(CAND))
                 self.assertNotEqual(r.returncode, 0)

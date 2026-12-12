@@ -52,6 +52,10 @@ Tell the user at the start, in one short message, what this audit will do:
    and `audit-notes.md`).
 4. Run `alharazin-security audit-report` (writes findings, coverage ledger, REPORT.md and NEEDS-VALIDATION.md under `sdi-drift-out/audit/`).
 
+If the user asks for the artifacts OUTSIDE the project (or says not to modify the repository), pick one new directory they named, call it OUT,
+and use it in every step: `recon --repo . --out OUT`, `scan --out OUT`, `audit-submit ... --out-dir OUT/audit` and `audit-report --repo . --out-dir OUT/audit`.
+Then nothing is written inside the project. Never write a report by hand instead of `audit-report`.
+
 These commands go through the host's normal permission prompt. The user decides. You never change permission settings, never ask
 for broad shell access, and never try to get around a prompt or a refusal.
 
@@ -78,7 +82,7 @@ needs their explicit go-ahead).
 6. Authorized artifact submission: one `alharazin-security audit-submit --repo . --kind candidates --format text` command with the candidates
    in the text format (contract below) in a heredoc, then the notes with `--kind notes` the same way. No braces in either.
    An existing file is never replaced unless the user asks for `--force`.
-7. Report generation: `alharazin-security audit-report --repo .`
+7. Report generation (required, never skip it): `alharazin-security audit-report --repo .` (add `--out-dir OUT/audit` in the external case). The audit is not finished until this command has written `findings.json`; a summary in the conversation alone is not the deliverable.
 8. Coverage and limitations: read `sdi-drift-out/audit/REPORT.md` and `NEEDS-VALIDATION.md` and tell the user what was and was not covered,
    which inputs were missing, and that every candidate still needs validation.
 

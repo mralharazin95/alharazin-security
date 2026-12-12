@@ -333,8 +333,66 @@ def _split_dest(out_dir: str) -> List[str]:
     return parts
 
 
+EXTERNAL_MARKER = ".alharazin-audit-out"
+
+
+def is_external(repo: str, out_dir: str) -> bool:
+    """An absolute --out-dir outside the repository (artifacts written outside the audited tree)."""
+    if not os.path.isabs(out_dir):
+        return False
+    r, d = os.path.realpath(repo), os.path.realpath(out_dir)
+    return not (d == r or d.startswith(r + os.sep))
+
+
+def _open_external(repo: str, out_dir: str, create: bool) -> int:
+    """External audit directory. Rules: outside the repository (else refused); the final component is opened with O_NOFOLLOW and must be a
+    plain directory; its parent must already exist; it must be new, empty, or one this tool created (marker file), so the command can never
+    write its fixed file names into an arbitrary existing folder."""
+    _require_posix()
+    d = os.path.abspath(out_dir)
+    if not is_external(repo, d):
+        raise AuditIOError("an absolute --out-dir inside the repository is refused: use sdi-drift-out/... (relative) or a directory outside the repo", 3)
+    parent, name = os.path.split(d.rstrip(os.sep))
+    if not name or not _NAME.match(name):
+        raise AuditIOError("external output directory name may only contain letters, digits, '.', '_' and '-'", 3)
+    try:
+        pfd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as e:
+        raise AuditIOError(f"parent of the output directory is not usable ({e.strerror}); nothing was written", 3)
+    try:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        created = False
+        try:
+            fd = os.open(name, flags, dir_fd=pfd)
+        except FileNotFoundError:
+            if not create:
+                raise AuditIOError(f"{d}: directory does not exist (nothing was written)", 2)
+            os.mkdir(name, 0o755, dir_fd=pfd); created = True
+            fd = os.open(name, flags, dir_fd=pfd)
+        except OSError:
+            raise AuditIOError(f"{d}: refused (symlink or not a directory)", 3)
+        if created:
+            mfd = os.open(EXTERNAL_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+            os.write(mfd, b"Alharazin Security audit output directory\n"); os.close(mfd)
+        else:
+            entries = os.listdir(fd)
+            if entries and EXTERNAL_MARKER not in entries:
+                os.close(fd)
+                raise AuditIOError(f"{d}: refused: the directory is not empty and was not created by alharazin-security "
+                                   f"(no {EXTERNAL_MARKER}); choose a new or empty directory", 3)
+            if not entries:
+                mfd = os.open(EXTERNAL_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+                os.write(mfd, b"Alharazin Security audit output directory\n"); os.close(mfd)
+        return fd
+    finally:
+        os.close(pfd)
+
+
 def open_dest_dir(repo: str, out_dir: str, create: bool) -> int:
-    """Return an O_DIRECTORY|O_NOFOLLOW fd for <repo>/<out_dir>. Every component is opened relative to the previous one."""
+    """Return an O_DIRECTORY|O_NOFOLLOW fd for <repo>/<out_dir>, or for an external absolute directory (see _open_external).
+    Every in-repo component is opened relative to the previous one."""
+    if os.path.isabs(out_dir):
+        return _open_external(repo, out_dir, create)
     _require_posix()
     parts = _split_dest(out_dir)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -446,7 +504,11 @@ def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDI
         text = stdin_bytes.decode("utf-8")
     except UnicodeDecodeError:
         raise AuditIOError("input must be UTF-8; nothing was written")
-    _split_dest(out_dir)  # refuse a bad destination even in a dry run
+    if os.path.isabs(out_dir):  # refuse a bad destination even in a dry run
+        if not is_external(repo, out_dir):
+            raise AuditIOError("an absolute --out-dir inside the repository is refused: use sdi-drift-out/... (relative) or a directory outside the repo", 3)
+    else:
+        _split_dest(out_dir)
     if kind in ("candidates", "review"):
         if fmt == "text":
             raw = parse_text_submission(text, kind)
@@ -641,8 +703,16 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
     dfd = open_dest_dir(repo, out_dir, create=False)
     try:
         rfd = open_dest_dir(repo, OUT_ROOT, create=False)
+        run_inputs = OUT_ROOT + "/"
     except AuditIOError:
-        rfd = None
+        rfd, run_inputs = None, ""
+    if rfd is None and is_external(repo, out_dir):
+        # external mode: `recon --out <dir>` and `scan --out <dir>` write next to <dir>/audit
+        try:
+            rfd = os.open(os.path.dirname(os.path.abspath(out_dir).rstrip(os.sep)), os.O_RDONLY | os.O_DIRECTORY)
+            run_inputs = os.path.dirname(os.path.abspath(out_dir).rstrip(os.sep)) + "/"
+        except OSError:
+            rfd = None
     try:
         subm = _load_json(dfd, "candidates.json")
         if subm is None:
@@ -672,6 +742,7 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
             rev_state = "not present (optional; submit with --kind review)"
         inputs.append(("reviews.json", rev_state))
         arch = _load_json(rfd, "architecture.json")
+        inputs.append(("run inputs read from", run_inputs or "nowhere (no sdi-drift-out/ and no external run directory)"))
         inputs.append(("architecture.json (from `alharazin-security recon`)", "present" if arch is not None else "MISSING: run `alharazin-security recon`; no coverage ledger can be derived"))
         scan_doc = _load_json(rfd, "findings.json")
         inputs.append(("scanner findings.json (from `alharazin-security scan`)",
