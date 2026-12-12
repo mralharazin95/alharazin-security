@@ -28,6 +28,8 @@ class SupplyChain(unittest.TestCase):
             self.assertTrue(uses, p)
             for u in uses:
                 self.assertRegex(u, SHA_PIN, f"{os.path.basename(p)}: mutable action reference: {u.strip()}")
+            # any other spelling (flow style `{uses: x@v1}`, quoted keys) is refused outright (independent review C2)
+            self.assertEqual(len(re.findall(r"uses\W*:", code(p))), len(uses), "action references must use the plain `- uses:` form")
 
     def test_only_first_party_actions(self):
         for p in FLOWS:
@@ -38,11 +40,13 @@ class SupplyChain(unittest.TestCase):
         for p in FLOWS:
             t = code(p)
             self.assertRegex(t, r"(?m)^permissions:\n  contents: read\n", p)
-            self.assertNotRegex(t, r":\s*write\b", p)
+            self.assertNotRegex(t, r"""(?i):\s*['"]?write\b""", p)
             self.assertNotIn("write-all", t)
+            self.assertEqual(len(re.findall(r"(?m)^\s*permissions\s*:", t)), 1, "only the top-level permissions block is allowed")
             self.assertNotIn("pull_request_target", t)
             self.assertNotIn("workflow_run", t)
-            self.assertNotIn("secrets.", t, "no job may read repository secrets")
+            self.assertNotRegex(t, r"secrets\s*[\.\[]", "no job may read repository secrets")
+            self.assertNotIn("github.token", t); self.assertNotIn("GITHUB_TOKEN", t)
 
     def test_checkout_never_persists_credentials(self):
         for p in FLOWS:
@@ -64,11 +68,15 @@ class SupplyChain(unittest.TestCase):
 
     def test_tool_installs_are_version_pinned(self):
         for p in FLOWS:
-            for ln in re.findall(r"pip install ([^\n]+)", text(p)):
+            t = code(p)
+            for ln in re.findall(r"pip3? install ([^\n]+)", t):
                 for pkg in ln.split():
-                    if not pkg.startswith("-"):
-                        self.assertRegex(pkg, r"^[A-Za-z0-9_.-]+==[0-9][\w.]*$", f"unpinned package: {pkg}")
-            self.assertNotRegex(text(p), r"apt-get install(?!.*\bbubblewrap openssl\b)", "new apt packages need a recorded decision")
+                    self.assertFalse(pkg.startswith("-"), f"pip options (index URLs, -r files, ...) are not allowed: {pkg}")
+                    self.assertRegex(pkg, r"^[A-Za-z0-9_.-]+==[0-9][\w.]*$", f"unpinned package: {pkg}")
+            self.assertNotRegex(t, r"\bpip3\b|\buv\b|\bpipx\b|\bnpm\b|\byarn\b|\bpnpm\b|\bgem install\b|\bcargo install\b|\bgo install\b|gh release download|\bwget\b",
+                                "only `python -m pip install` with pinned versions and checksum-verified curl downloads are allowed")
+            for ln in re.findall(r"apt-get install[^\n]*", t):
+                self.assertEqual(ln, "apt-get install -y bubblewrap openssl", "new apt packages need a recorded decision")
 
     def test_runner_images_are_fixed_and_no_caches_or_artifacts(self):
         for p in FLOWS:
@@ -86,6 +94,16 @@ class SupplyChain(unittest.TestCase):
             self.assertNotRegex(t, r'"docker", "pull", "-q", "python:', f)
 
 
+class PolicyBites(unittest.TestCase):
+    """Each bypass the independent review demonstrated against the first version of these checks must now be caught."""
+
+    def test_bypasses_are_caught(self):
+        self.assertTrue(len(re.findall(r"uses\W*:", "- {uses: actions/checkout@v4}")) == 1 and not SHA_PIN.search("- {uses: actions/checkout@v4}"))
+        self.assertRegex("  id-token: 'write'", r"""(?i):\s*['"]?write\b""")
+        self.assertRegex("${{ secrets['X'] }}", r"secrets\s*[\.\[]")
+        self.assertNotEqual("apt-get install -y bubblewrap openssl curl", "apt-get install -y bubblewrap openssl")
+
+
 class CompositeAction(unittest.TestCase):
     """action.yml is what users of this repository run in THEIR pipelines."""
 
@@ -97,12 +115,18 @@ class CompositeAction(unittest.TestCase):
             self.assertRegex(u, SHA_PIN, u)
 
     def test_packages_pinned_and_no_unofficial_pypi_names(self):
+        self.assertIn("python -I -m pip install", self.t)                     # -I: the scanned checkout cannot shadow pip (review)
         for ln in re.findall(r"pip install ([^\n]+)", self.t):
             for pkg in ln.split():
                 if not pkg.startswith(("-", '"${GITHUB_ACTION_PATH}"')):
                     self.assertRegex(pkg, r"^[A-Za-z0-9_.-]+==[0-9][\w.]*$", pkg)
                     self.assertNotIn(pkg.split("==")[0], ("gitleaks", "osv-scanner"), "not published on PyPI by the tools' maintainers")
         self.assertNotIn("--upgrade pip", self.t)
+
+    def test_missing_scanners_fail_and_inputs_are_validated(self):
+        self.assertIn("--require", self.t)                                     # fail closed when a requested scanner is missing (review)
+        self.assertIn('-- "$IN_SRC"', self.t)                                  # src can never be read as an option
+        self.assertIn("IN_OUT", self.t); self.assertRegex(self.t, r"case \"\$IN_OUT\" in")
 
     def test_inputs_never_interpolated_into_run_scripts(self):
         for block in re.findall(r"run: \|\n((?:\s{8,}[^\n]*\n)+)|run: ([^\n]+)", self.t):

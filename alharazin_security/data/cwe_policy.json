@@ -1,0 +1,34 @@
+{
+ "policy": "alharazin-cwe-policy",
+ "version": "1",
+ "date": "2026-12-12",
+ "basis": "Related-weakness groups are a DECLARED SCORING POLICY for lenient CWE matching, chosen by the maintainer from the CWE names; they are NOT a verified copy of MITRE's ChildOf hierarchy. Exact CWE accuracy is always reported separately and is the primary number.",
+ "groups": {
+  "injection-sql": ["CWE-89", "CWE-943", "CWE-564"],
+  "injection-os": ["CWE-78", "CWE-77", "CWE-88"],
+  "injection-code": ["CWE-94", "CWE-95", "CWE-96", "CWE-1336", "CWE-917"],
+  "xss": ["CWE-79", "CWE-80", "CWE-83", "CWE-87"],
+  "path": ["CWE-22", "CWE-23", "CWE-36", "CWE-73"],
+  "ssrf": ["CWE-918"],
+  "deserialization": ["CWE-502"],
+  "xxe": ["CWE-611", "CWE-776", "CWE-827"],
+  "authz": ["CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-284", "CWE-566"],
+  "authn": ["CWE-287", "CWE-306", "CWE-307", "CWE-384", "CWE-613", "CWE-640"],
+  "token": ["CWE-347", "CWE-345", "CWE-327", "CWE-1270"],
+  "crypto": ["CWE-327", "CWE-328", "CWE-916", "CWE-326", "CWE-330", "CWE-338", "CWE-759", "CWE-760"],
+  "secrets": ["CWE-798", "CWE-259", "CWE-321", "CWE-312", "CWE-522"],
+  "redirect": ["CWE-601"],
+  "csrf": ["CWE-352"],
+  "mass-assignment": ["CWE-915", "CWE-1321"],
+  "cookie": ["CWE-614", "CWE-1004", "CWE-1275"],
+  "business-logic": ["CWE-840", "CWE-841", "CWE-20", "CWE-1284", "CWE-362", "CWE-367", "CWE-682"],
+  "resource": ["CWE-400", "CWE-770", "CWE-1088"],
+  "search-path": ["CWE-426", "CWE-427"]
+ },
+ "scanner_rules": {
+  "_note": "basis 'tool' = the CWE the tool itself publishes for the rule (taken from the tool's output); 'policy' = this policy's reading, recorded next to the tool's CWE, never replacing it",
+  "bandit:B607": {"tool_cwe": "CWE-78", "policy_cwe": "CWE-426", "why": "starting a process with a partial executable path is an untrusted-search-path weakness; injection needs PATH control"},
+  "bandit:B113": {"tool_cwe": "CWE-400", "policy_cwe": "CWE-400", "why": "request without timeout: resource exhaustion"},
+  "bandit:B603": {"tool_cwe": "CWE-78", "policy_cwe": "CWE-78|CWE-88", "why": "list argv without a shell cannot inject shell commands; triage T4 re-classifies to CWE-88 when untrusted values can be options"}
+ }
+}

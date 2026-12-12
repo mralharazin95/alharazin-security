@@ -363,7 +363,13 @@ class Report(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("present, merged", _io.oread(os.path.join(self.audit_dir(), "REPORT.md")))
         merged = _io.jload(os.path.join(self.audit_dir(), "findings.json"))
-        self.assertEqual(sorted(f["tool"] for f in merged["findings"]), ["bandit", "sdi-drift-audit"])
+        # hardening P1 (triage T6): the stand-in scanner record sits at the audit finding's location with the same CWE, so it is merged into
+        # the audit claim as corroboration and kept in raw_signals (nothing dropped)
+        tools = sorted(f["tool"] for f in merged["findings"] + merged.get("raw_signals", []))
+        self.assertEqual(tools, ["bandit", "sdi-drift-audit"])
+        if any(f["tool"] == "bandit" for f in merged.get("raw_signals", [])):
+            [audit] = [f for f in merged["findings"] if f["tool"] == "sdi-drift-audit"]
+            self.assertTrue(any(c.startswith("bandit:B999@") for c in audit["corroborated_by"]), audit["corroborated_by"])
 
 
 class Parity(unittest.TestCase):

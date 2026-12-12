@@ -120,6 +120,11 @@ def _common(p: argparse.ArgumentParser) -> None:
                    help="exit 1 if any step compares scans that are not like for like")
 
 
+def _explicit(argv, flag):
+    av = list(sys.argv[1:] if argv is None else argv)
+    return any(x == flag or x.startswith(flag + "=") for x in av)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     try:
         return _main(argv)
@@ -370,6 +375,15 @@ def _main(argv: Optional[List[str]] = None) -> int:
     d.add_argument("--json", action="store_true"); d.add_argument("--home"); d.add_argument("--repo")
     pr = sub.add_parser("profile", help="read-only project profile and a proposed fix configuration with stated assumptions (runs nothing)")
     pr.add_argument("--json", action="store_true"); pr.add_argument("--repo", default=".")
+    rn = sub.add_parser("runner", help="TRUSTED EXTERNAL VERIFICATION RUNNER, started by the owner in the owner's terminal (docs/security/TRUSTED_RUNNER_THREAT_MODEL.md): "
+                        "serves allow-listed verification requests from a spool; `verify` checks the audit log and results")
+    rn.add_argument("action", choices=["serve", "verify"])
+    rn.add_argument("--repo"); rn.add_argument("--spool"); rn.add_argument("--evidence-dir", required=True); rn.add_argument("--key-file", required=True)
+    rn.add_argument("--plan-file"); rn.add_argument("--approved-plan", action="append", default=[], help="plan fingerprint the owner approved (repeatable)")
+    rn.add_argument("--base", help="baseline commit (40 hex)"); rn.add_argument("--allow", action="append", default=[], help="operation to allow (fix-check)")
+    rn.add_argument("--timeout", type=int, default=1800); rn.add_argument("--max-requests", type=int, default=20); rn.add_argument("--once", action="store_true")
+    rn.add_argument("--expect-head", help="for verify: the audit head `serve` printed at stop (detects a truncated log)")
+    rn.add_argument("--cli", help="absolute path of the alharazin-security executable the runner calls (default: this installation); owner-set, never from a request")
     n = sub.add_parser("noise", help="compare two scans of the same unchanged code to measure scanner noise")
     n.add_argument("sarif", nargs=2)
     n.add_argument("--root")
@@ -473,6 +487,14 @@ def _main(argv: Optional[List[str]] = None) -> int:
             if a.branch and a.branch != plan["branch"]:
                 raise RuntimeError("--branch differs from the authorized plan branch")
             cfg = config_from_plan(plan, out_dir=a.out if a.out != "sdi-drift-out" else None)
+            if _explicit(argv, "--repo") and os.path.realpath(a.repo) != os.path.realpath(plan["repo"]):
+                # hardening (runner review): an explicit --repo evaluates the same plan against another checkout of the same history (the
+                # trusted runner's private clone). The plan's base and branch must exist there (fix_check's integrity check fails closed),
+                # and the default output goes under that checkout, never under the plan's original repository.
+                cfg.repo = os.path.abspath(a.repo)
+                if a.out == "sdi-drift-out":
+                    cfg.out_dir = os.path.join(cfg.repo, "sdi-drift-out")
+                print(f"evaluating checkout {cfg.repo} (plan was made in {plan['repo']})", file=sys.stderr)
             res = fix_check(cfg, plan["base"], plan["branch"], plan=plan, plan_sha256=psha)
         except (RuntimeError, ValueError, OSError, KeyError, subprocess.CalledProcessError) as e:
             print(f"alharazin-security: error: {e}", file=sys.stderr)
@@ -798,6 +820,25 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 return 1
         return 0
 
+    if a.mode == "runner":
+        from . import runner as RN, evidence as E
+        try:
+            if a.action == "verify":
+                ok, probs = RN.verify_audit(a.evidence_dir, E.load_key(a.key_file), a.expect_head)
+                print("runner evidence intact (audit chain and result MACs verified)" if ok else "runner evidence FAILED verification: " + "; ".join(probs[:10]))
+                return 0 if ok else 3
+            if not (a.repo and a.spool and a.plan_file and a.base and a.approved_plan):
+                print("alharazin-security: error: runner serve needs --repo, --spool, --plan-file, --base and --approved-plan", file=sys.stderr)
+                return 2
+            cfg = RN.Config(a.repo, a.spool, a.evidence_dir, a.key_file, a.plan_file, a.approved_plan, a.base, allow=a.allow or RN.OPS,
+                            timeout=a.timeout, max_requests=a.max_requests, cli=[os.path.abspath(a.cli)] if a.cli else None)
+            n = RN.serve(cfg, once=a.once)
+            print(f"runner processed {n} request(s); results in {cfg.spool}/results, evidence in {cfg.evidence_dir}")
+            print(f"audit head (keep it; `runner verify --expect-head` detects a truncated log): {cfg.last_head}")
+            return 0
+        except (RN.RunnerError, PermissionError, OSError) as e:
+            print(f"alharazin-security: runner refused: {e}", file=sys.stderr)
+            return 2
     if a.mode == "noise":
         try:
             s1, s2 = (load_sarif(p, snapshot_id=os.path.basename(p), root=a.root) for p in a.sarif)

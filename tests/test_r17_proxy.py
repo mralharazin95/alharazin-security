@@ -307,6 +307,25 @@ class AcceptQueue(Base):
         with open(os.path.join(self.tmp, "e.log")) as f:
             self.assertIn("connection cap", f.read())
 
+    def test_dripping_clients_cannot_hold_the_slots_past_the_request_deadline(self):
+        # independent review (P1): 8 clients send one header byte at a time below the per-recv timeout; the whole-request deadline
+        # (read_timeout = 2 s here) must free their slots so that a normal agent is served again
+        self.proxy.conn_slots = threading.BoundedSemaphore(8); self.addCleanup(setattr, self.proxy, "conn_slots", threading.BoundedSemaphore(EP.MAX_CONNECTIONS))
+        stop = threading.Event(); socks = []
+        def drip():
+            s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(self.sock); socks.append(s)
+            try:
+                while not stop.is_set():
+                    s.sendall(b"G"); time.sleep(0.5)
+            except OSError:
+                pass                                                                     # disconnected by the deadline: expected
+        ts = [threading.Thread(target=drip, daemon=True) for _ in range(8)]
+        [t.start() for t in ts]; self.addCleanup(stop.set)
+        time.sleep(3.5)                                                                  # past the 2 s deadline, still dripping
+        Up.seen.clear()
+        self.assertEqual(via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=5)[0], 200)
+        stop.set(); [t.join(5) for t in ts]; [s.close() for s in socks]
+
     def test_handler_threads_are_released_after_the_burst(self):
         base = threading.active_count()
         burst(40, lambda: via_proxy(self.sock, req("GET", "/p/v1/x"), timeout=20)[0])

@@ -366,6 +366,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(self.server.limits["read_timeout"])   # slow-client / slowloris protection
+        # Independent review of R17-CI-1: the per-recv timeout alone let a client that drips one byte per interval hold a connection slot
+        # forever. The whole request (request line, headers, body) must arrive within read_timeout; otherwise the socket is shut down and the
+        # slot is released. The timer is cancelled once the body is read (upstream streaming is bounded by the budgets, not by this deadline).
+        self._watch = threading.Timer(float(self.server.limits["read_timeout"]), self._expire)
+        self._watch.daemon = True
+        self._watch.start()
+
+    def _expire(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def finish(self):
+        self._watch.cancel()
+        super().finish()
 
     def log_message(self, *a):  # replaced by structured logging below
         pass
@@ -422,6 +438,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if n > lim["max_request_bytes"]:
             return self._deny(413, name)
         body = self.rfile.read(n) if n else None
+        self._watch.cancel()                                   # the request is fully read: the read deadline no longer applies
         if n and (body is None or len(body) != n):
             return self._deny(400, name)
         info = None

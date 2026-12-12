@@ -27,7 +27,7 @@ jobs:
           cat /tmp/full.log
           echo "---- skipped tests in this job (each must be accounted for in docs/remediation/SKIP_ACCOUNTING.md) ----"
           grep -E "\.\.\. skipped" /tmp/full.log || echo "none skipped"
-          if grep -Eq "Exception in thread [^ ]+" /tmp/full.log; then echo "::error::uncaught exception in a worker thread (R17-CI-1 rule)"; exit 94; fi
+          if grep -Eq "Exception in thread ." /tmp/full.log; then echo "::error::uncaught exception in a worker thread (R17-CI-1 rule)"; exit 94; fi
           exit $rc
   compat-validators:
     # MANDATORY (closure part 3): the PINNED, unmodified Cloudflare validators (bench/compat/cloudflare-c1c8a8c, MIT) must really run against our exports.
@@ -75,7 +75,7 @@ jobs:
       - name: Namespaces must really work on this runner
         run: bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev /usr/bin/true
       - name: Mandatory isolation, proxy, TLS, budget, registry and E2E tests (gate rejects failures, skips, crashes and too few tests)
-        run: bash r17/ci_gate.sh 79 /tmp/iso.log -- python3 -m unittest tests.test_r17_isolation tests.test_r17_proxy tests.test_r17_budget tests.test_replay_registry tests.test_e2e_lifecycle -v
+        run: bash r17/ci_gate.sh 106 /tmp/iso.log -- python3 -m unittest tests.test_r17_isolation tests.test_r17_proxy tests.test_r17_budget tests.test_replay_registry tests.test_e2e_lifecycle tests.test_runner -v
   gate-selftest:
     # Proves in CI that the gate itself works: each step below PASSES only if the gate REJECTED the deliberately bad run (failure, error, skip, too few tests) with the expected exit code
     runs-on: ubuntu-22.04
@@ -108,6 +108,10 @@ jobs:
         run: |
           set +e; bash r17/ci_gate.sh 1 /tmp/g6.log -- python3 -m unittest tests.gate_fixtures.gate_thread -v; rc=$?
           echo "gate exit=$rc"; [ "$rc" -eq 94 ]
+      - name: a crashing egress-proxy request handler is rejected although unittest itself exits 0 (R17-CI-1 review)
+        run: |
+          set +e; bash r17/ci_gate.sh 1 /tmp/g7.log -- python3 -m unittest tests.gate_fixtures.gate_proxy_crash -v; rc=$?
+          echo "gate exit=$rc"; [ "$rc" -eq 95 ]
   dogfood:
     # the tool's own code is scanned with Bandit; medium and high findings fail the build
     runs-on: ubuntu-24.04

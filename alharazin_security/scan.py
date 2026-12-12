@@ -196,6 +196,14 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
     for f in sorted([f for f in doc["findings"] if f["verdict"] != "rejected"], key=lambda x: (order[x["severity"]], x["file"], x["line"]))[:100]:
         also = f" (also {', '.join(f['corroborated_by'])})" if f["corroborated_by"] else ""
         out.append(f"- [{_line(f['severity'])}] {_line(f['cwe'])} `{_line(f['file'])}:{f['line']}` {_line(f['tool'])}/{_line(f['rule_id'].split('.')[-1])}{_line(also)}: {_line(f['message'][:110])}")
+    raw = doc.get("raw_signals") or []
+    if raw:
+        out += ["", f"## Raw scanner signals not promoted to findings ({len(raw)})", "",
+                "Kept for review, with the context rule that decided each one (alharazin_security/triage.py). None is deleted; none is a finding.", ""]
+        for r in sorted(raw, key=lambda x: (x.get("file", ""), x.get("line", 0)))[:200]:
+            t = r.get("triage") or {}
+            out.append(f"- `{_line(r.get('file', ''))}:{r.get('line', 0)}` {_line(r.get('tool', ''))}/{_line(str(r.get('rule_id', '')).split('.')[-1])} {_line(r.get('cwe', ''))}: "
+                       f"{_line(t.get('rule', ''))}: {_line(t.get('reason', '')[:140])}")
     out += ["", "## Coverage gaps", ""]
     out += [f"- {_line(g.get('tool', g.get('category', '')))} {_line(g['kind'])}: {_line(g['reason'])}".replace("-  ", "- ") for g in doc["coverage_gaps"]]
     if asvs:

@@ -768,6 +768,8 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         # metrics are recomputed and the document is re-verified and re-minted, so the VerifiedDoc guarantees hold.
         mdoc = merged.to_dict()
         prov_notes = _post_process(mdoc, repo, subm.get("audit"), scan_doc, provenance, rev_doc["reviews"] if rev_doc else None)
+        from . import triage as TR
+        prov_notes += TR.triage(mdoc, repo, scan_doc)          # hardening P1: context triage; settled scanner signals move to raw_signals (kept, never deleted)
         if provenance and provenance.get("source_hash"):
             # TR-2: the tree was hashed when the run started; hash it again now. A difference means the report
             # may mix two states of the tree - flagged UNSTABLE, never silently attributed.
