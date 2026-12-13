@@ -149,6 +149,42 @@ def trust_repo(repo: str) -> str:
     """Register the repository the user named: its common git dir becomes host-known. Returns the top level. The user's own checkout may
     be a main worktree (`.git` directory) or a linked worktree (`.git` file): the user named it, so its pointer is read once, here."""
     p = os.path.realpath(repo)
+    if p in _TRUSTED_ONCE:                             # MR11-1: register once per process; a pointer changed later is never re-read
+        top, ident = _TRUSTED_ONCE[p]
+        if _ident(top) != ident:                       # the checkout at that path was replaced: fail closed, never reuse old trust
+            raise RuntimeError(f"{top} was replaced since it was trusted in this process; refusing")
+        return top
+    top = _trust_repo(p, repo)
+    _TRUSTED_ONCE[p] = (top, _ident(top))
+    return top
+
+
+def _ident(top: str):
+    st = os.stat(top)
+    g = os.lstat(os.path.join(top, ".git"))
+    return (st.st_dev, st.st_ino, g.st_dev, g.st_ino)
+
+
+_TRUSTED_ONCE: Dict[str, tuple] = {}
+_STRICT = 0
+
+
+def strict_git(fn):
+    """Decorator for security operations: while one runs, git only runs in checkouts named with trust_repo or listed in their records."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        global _STRICT
+        _STRICT += 1
+        try:
+            return fn(*a, **k)
+        finally:
+            _STRICT -= 1
+    return wrapper
+
+
+def _trust_repo(p: str, repo: str) -> str:
     while True:
         dg = os.path.join(p, ".git")
         if os.path.isdir(dg) and not os.path.islink(dg) and _owned(dg):
@@ -213,6 +249,8 @@ def _git_dirs(cwd: str):
                 rec = os.path.join(wdir, wid)
                 gd = (_read_nofollow(os.path.join(rec, "gitdir")) or "").strip()
                 if gd and os.path.realpath(os.path.dirname(os.path.join(rec, gd))) == p:   # records may be relative (worktree.useRelativePaths)
+                    if not (_owned(rec) and _owned(os.path.join(rec, "gitdir"))):   # MR9-3: per-record ownership
+                        raise RuntimeError(f"worktree record {rec} for {p} is not owned by this user; refusing it")
                     hits.append((rec, common))
             if os.path.dirname(common) == p:
                 hits.append((common, common))
@@ -220,11 +258,15 @@ def _git_dirs(cwd: str):
             raise RuntimeError(f"{p} matches more than one worktree record; refusing to guess which repository it belongs to")
         if hits:
             return hits[0][0], hits[0][1], p
-    for p in chain:
-        dg = os.path.join(p, ".git")
-        if os.path.isdir(dg) and not os.path.islink(dg) and _owned(dg):   # the main worktree of a repository the caller named
-            _KNOWN_COMMON.add(dg)
-            return dg, dg, p
+    # MR9-3: inside a security operation (fix, fix-check, fix-plan/start/commit, verify-repair: see `strict_git`) a `.git` directory that
+    # no caller named (trust_repo) and no host-known record lists is never adopted: an agent-made repository outside the known checkouts
+    # cannot become trusted by being where git was asked to run. Outside those operations (library helpers) the owned main worktree is used.
+    if not _STRICT:
+        for p in chain:
+            dg = os.path.join(p, ".git")
+            if os.path.isdir(dg) and not os.path.islink(dg) and _owned(dg):
+                _KNOWN_COMMON.add(dg)
+                return dg, dg, p
     raise RuntimeError(f"{cwd} is not a checkout of a repository this run was given or created")
 
 
@@ -262,6 +304,8 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
     scanner: source mounted read-only, the {out} directory writable. agent: worktree writable, the {brief} directory read-only.
     tail: how many trailing characters of combined output to return."""
     argv = shlex.split(cmd)
+    if not argv:
+        return 127, "empty command: nothing would run, so nothing can pass"
     boxed = sb is not None and sb.effective == "docker"
     mounts: List[tuple] = []
     if boxed:
@@ -281,11 +325,13 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
     for k, v in repl.items():
         argv = [a.replace("{" + k + "}", v) for a in argv]
     if boxed:
-        argv = sb.wrap(argv, cwd, network=network, workdir_mode="ro" if role == "scanner" else "rw", mounts=mounts,
+        argv = sb.wrap(argv, cwd, network=network, workdir_mode={"scanner": "ro", "test": "copy"}.get(role, "rw"), mounts=mounts,
                        image=sb.role_images.get(role))
     env = {k: os.environ[k] for k in SAFE_ENV + tuple(pass_env) if k in os.environ}
     if boxed:
         env.update({k: os.environ[k] for k in DOCKER_CLIENT_ENV if k in os.environ})
+    if role == "agent" and not boxed and os.name == "posix":
+        return _run_agent_group(argv, cwd, timeout, env, tail)
     try:
         p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
         return p.returncode, (p.stdout + p.stderr)[-tail:]
@@ -293,6 +339,49 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
         return 124, "timeout"
     except FileNotFoundError as e:
         return 127, str(e)
+
+
+AGENT_LEFTOVER_RC = 125
+
+
+def _run_agent_group(argv: List[str], cwd: str, timeout: int, env: Dict[str, str], tail: int):
+    """Single writer, enforced (MR10-1): an unboxed host agent runs in its own session and process group. When it exits, anything still
+    alive in that group is killed and the round fails closed (exit 125): a leftover process could keep writing while the patch is graded.
+    The group is killed in `finally` (also on KeyboardInterrupt), and a group that cannot be inspected counts as a leftover. Output goes to
+    a file, not a pipe, so a leftover holding stdout cannot stall the wait. A process that leaves the group with setsid() escapes this
+    check; only the Docker agent sandbox (--sandbox-scope all) contains that."""
+    import signal
+    with tempfile.TemporaryFile() as log:
+        try:
+            p = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+        except FileNotFoundError as e:
+            return 127, str(e)
+        rc, leftover = None, False
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            rc = None
+        finally:
+            try:
+                os.killpg(p.pid, 0)              # anything left in the agent's group (or the agent itself, on timeout or interrupt)?
+                leftover = True
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                leftover = True                  # cannot inspect the group: never assume it is empty
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                leftover = True
+        if rc is None:
+            return 124, "timeout"
+        log.seek(0)
+        text = log.read().decode("utf-8", "replace")
+    if leftover:
+        return AGENT_LEFTOVER_RC, (text + "\nagent left processes running after it exited, or its process group could not be inspected "
+                                   "or killed; a kill was attempted and the round is rejected")[-tail:]
+    return rc, text[-tail:]
 
 
 # --- security-assertion proof (R5-02/03) ------------------------------------------------------------------------------------------------
@@ -536,6 +625,95 @@ def ignored_additions(wt: str, base: str, tip: str) -> List[str]:
     return sorted(added - set(gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)))
 
 
+def index_flag_paths(wt: str) -> List[str]:
+    """Paths whose index entry is marked assume-unchanged (lowercase tag) or skip-worktree ("S"/"s") in `git ls-files -v`: git diff and
+    `add -A` ignore their worktree content, so the graded bytes could differ from the committed ones (MR10-2, MR9-8 sparse checkouts)."""
+    out = []
+    for e in gitz(["ls-files", "-v", "-z"], wt):
+        tag, _, path = e.partition(" ")
+        if tag and (tag.islower() or tag.upper() == "S"):
+            out.append(path)
+    return sorted(out)
+
+
+def _rollback_round(wt: str, branch: str, head_before: str) -> str:
+    """Move only OUR repair branch back to the round's start and report what actually happened (never another branch)."""
+    cur = run_git(["symbolic-ref", "-q", "HEAD"], wt)
+    if cur.returncode == 0 and cur.stdout.strip() == "refs/heads/" + branch:
+        r1 = run_git(["reset", "-q", "--hard", head_before], wt)
+        r2 = run_git(["clean", "-fdq"], wt)
+        ok = r1.returncode == 0 and r2.returncode == 0
+        return f"{'reset' if ok else 'RESET FAILED'} {branch} to {head_before[:12]} (reset rc {r1.returncode}, clean rc {r2.returncode})"
+    if run_git(["symbolic-ref", "-q", "refs/heads/" + branch], wt).returncode == 0:
+        return f"worktree was not on {branch} and {branch} became a symbolic ref; NOTHING moved (manual review)"
+    r = run_git(["update-ref", "--no-deref", "refs/heads/" + branch, head_before], wt)   # our branch ref only, never a ref it points to
+    return (f"worktree was not on {branch} ({cur.stdout.strip() or 'detached'}); worktree untouched; "
+            f"{'moved' if r.returncode == 0 else 'COULD NOT MOVE'} {branch} to {head_before[:12]} (rc {r.returncode})")
+
+
+def _undo_ignored(wt: str, before: Dict[str, tuple], touched: List[str]) -> None:
+    """Remove ignored files the rejected agent created. A changed PRE-EXISTING ignored file cannot be restored, so the run stops (fail
+    closed) instead of grading later rounds on top of it. Runs after the reset: a path is removed only if git STILL lists it as an
+    ignored untracked file and every component below the worktree is a real directory (never through a symlink), via lstat checks."""
+    changed = [p for p in touched if p in before]
+    if changed:
+        raise RuntimeError(f"the agent changed {len(changed)} pre-existing ignored file(s) ({', '.join(changed[:3])}); they cannot be "
+                           "restored, so later rounds would be graded on altered files. Stopping.")
+    still = set(gitz(["ls-files", "-z", "--others", "--ignored", "--exclude-standard"], wt))
+    for p in touched:
+        if p not in still:
+            continue
+        cur, ok = wt, True
+        for comp in p.split("/")[:-1]:
+            cur = os.path.join(cur, comp)
+            st_ = os.lstat(cur) if os.path.lexists(cur) else None
+            if st_ is None or not stat.S_ISDIR(st_.st_mode):
+                ok = False
+                break
+        full = os.path.join(wt, p)
+        if ok and os.path.lexists(full) and not stat.S_ISDIR(os.lstat(full).st_mode):
+            os.unlink(full)
+        elif os.path.lexists(full):
+            raise RuntimeError(f"cannot safely remove the rejected agent's ignored file {p}; stopping")
+
+
+def ignored_state(wt: str) -> Dict[str, tuple]:
+    """Identity of every ignored untracked file: (inode, size, ctime_ns, mode). ctime cannot be set from user space, so a write to an
+    ignored file between two snapshots is visible even if mtime is restored. Ignored files are outside the digest and the commit."""
+    st_ = {}
+    for path in gitz(["ls-files", "-z", "--others", "--ignored", "--exclude-standard"], wt):
+        try:
+            s = os.lstat(os.path.join(wt, path))
+            st_[path] = (s.st_ino, s.st_size, s.st_ctime_ns, s.st_mode)
+        except OSError:
+            st_[path] = ("vanished",)
+    return st_
+
+
+def tree_digest(wt: str, tree: str) -> str:
+    """Digest v5 computed from git objects instead of the worktree: HEAD -> `tree`, each changed path bound to its new mode and the sha256 of
+    the blob bytes. Equal to content_digest(wt) exactly when the worktree holds `tree` (MR10-1: no realpath/open race on immutable objects)."""
+    recs = gitz(["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "HEAD", tree], wt)
+    ents: Dict[str, tuple] = {}
+    for meta, path in zip(recs[0::2], recs[1::2]):
+        old_mode, new_mode, old_id, new_id = meta.lstrip(":").split()[:4]
+        ents[path] = (b"new" if set(old_mode) == {"0"} else f"{old_mode} {old_id}".encode(), new_mode, new_id)
+    h = hashlib.sha256(b"alharazin-digest-v5\0")
+    for path in sorted(ents):
+        base, mode, oid = ents[path]
+        if set(mode) == {"0"}:
+            cur = b"deleted"
+        elif mode in ("100644", "100755", "120000"):
+            r = run_git(["cat-file", "blob", oid], wt, text=False)
+            if r.returncode != 0:
+                raise RuntimeError(f"cannot read blob {oid} for {path}")
+            cur = mode.encode() + b" " + hashlib.sha256(r.stdout).hexdigest().encode()
+        else:
+            cur = b"special"
+        h.update(os.fsencode(path) + b"\0" + base + b"\0" + cur + b"\n")
+    return h.hexdigest()
+
+
 def _text_counts(wt: str, path: str) -> tuple:
     added = removed = 0
     body = False
@@ -707,9 +885,9 @@ class Ledger:
         entry["hash"] = sha(json.dumps(entry, sort_keys=True))
         if self.key:   # authenticated chain: a hash chain alone can be recomputed by anyone who edits the file
             entry["mac"] = _hmac.new(self.key, entry["hash"].encode(), hashlib.sha256).hexdigest()
-        self.prev = entry["hash"]
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
+        self.prev = entry["hash"]                        # only once the entry is on disk (a failed write never advances the chain)
         return entry
 
 
@@ -768,6 +946,7 @@ def _extra_targets(base: Snapshot, targets: Dict[str, Finding]) -> Set[str]:
     return {i for i, f in base.findings.items() if f.uri in files and (f.cwe in cwes or f.cwe == "_UNKNOWN_")}
 
 
+@strict_git
 def fix(cfg: FixConfig) -> dict:
     no_repo_hooks()                                    # the target repository's git configuration is never trusted
     repo = os.path.abspath(cfg.repo)
@@ -897,106 +1076,132 @@ def fix(cfg: FixConfig) -> dict:
             for rnd in range(1, cfg.max_rounds + 1):
                 if not targets:
                     break
-                brief = build_brief(list(targets.values()), rejections, rnd)
-                bpath = os.path.join(out_dir, f"brief-round{rnd}.json")
-                _io.jdump(brief, bpath, "w", indent=2)
-                mdpath = os.path.join(out_dir, f"brief-round{rnd}.md")
-                _io.owrite(brief_markdown(brief), mdpath, "w")
                 head_before = git(["rev-parse", "HEAD"], wt).strip()
-                rc_a, log_a = run_argv(cfg.agent_cmd, {"brief": mdpath, "brief_json": bpath, "src": wt}, wt, cfg.timeout, cfg.pass_env,
-                                       sb=asb, role="agent", network=cfg.agent_network)
-                fails: List[str] = []
-                if rc_a != 0:
-                    fails.append(f"agent exited with code {rc_a}: " + " ".join(log_a.strip().splitlines()[-2:])[:200])
-                allowed = {f.uri for f in targets.values()}
-                forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
-                fails += diff_gates(wt, head_before, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
-                diff = git(["diff", "--text", "HEAD"], wt)
-                diff_digest = patch_digest(wt)                 # v5: bytes and modes, independent of staging and of diff rendering
-                diff_lines = sum(a + d for a, d in _numstat(wt).values())
-                new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, f"r{rnd}.sarif"), cfg.timeout, cfg.pass_env, f"round{rnd}", cfg.config_files, sb=ssb)
-                fails += scan_gates(cur_base, new_scan, set(targets))
-                # Differential gate: every --also-scan scanner must agree the targeted findings are gone and nothing new appeared.
-                for n, c in enumerate(cfg.also_scan_cmds):
-                    xs = scan(c, wt, os.path.join(tmp, f"r{rnd}x{n}.sarif"), cfg.timeout, cfg.pass_env, f"r{rnd}x{n}", cfg.config_files, sb=ssb)
-                    if not xs.provenance.executed_ok:
-                        fails.append(f"second-opinion re-scan failed: {c}")
-                        continue
-                    new_x = set(xs.findings) - set(extra_base[c].findings)
-                    if new_x:
-                        fails.append(f"{len(new_x)} new finding(s) under the second scanner ({xs.provenance.tool})")
-                    still_x = extra_targets[c] & set(xs.findings)
-                    if still_x:
-                        fails.append(f"{len(still_x)} targeted finding(s) still present under the second scanner ({xs.provenance.tool})")
-                mutation_ok = None
-                staged_tree = None
-                if not any(("changed git history" in x or "nested git repository" in x or "submodule pointer" in x) for x in fails):
-                    git(["add", "-A"], wt)  # stage the patch so the post-test clean only removes test byproducts
-                    staged_tree = git(["write-tree"], wt).strip()   # this snapshot, and nothing restaged later, is what gets committed
-                    if patch_digest(wt) != diff_digest:
-                        fails.append("the patch changed after it was graded (before staging); not committed")
-                if staged_tree is not None and not fails:      # a known mismatch or a rejected gate never reaches the tests (round 11)
-                    rct, _ = run_argv(cfg.test_cmd, {"src": wt}, wt, cfg.timeout, cfg.pass_env, sb=sb)
-                    if rct != 0:
-                        fails.append("tests fail after the patch")
-                    for tcmd in cfg.security_tests:
-                        rcs, fps = run_security_test(tcmd, wt, cfg.timeout, cfg.pass_env, sb)
-                        if rcs != 0:
-                            fails.append("security test still fails after the patch: " + tcmd)
-                        elif fps:
-                            fails.append("security test exits 0 but still reports a violated boundary (inconsistent): " + tcmd)
-                    if not fails and cfg.revert_check and cfg.security_tests:
-                        # Mutation check: with the patch reverted, every frozen security test must fail again,
-                        # or the test does not actually detect the vulnerability.
-                        mut = _mutation_check(wt, cfg, sb, expected)
-                        fails += mut
-                        mutation_ok = not mut
-                git(["clean", "-fdq"], wt)
-                if not fails and patch_digest(wt) != diff_digest:  # graded bytes are the committed bytes: tests or another writer must not
-                    fails.append("the patch changed after it was graded (tests or another process modified files); not committed")   # alter it
-                if not fails:
-                    git(["add", "-A"], wt)                     # the mutation check may have reset the index; restage, then require the
-                    if git(["write-tree"], wt).strip() != staged_tree:   # exact tree that was snapshotted when the digest still matched
-                        fails.append("the staged tree is not the graded snapshot; not committed")
-                committed, clean_ok = False, None
-                if not fails:                                  # the only commit of the round, bound to the graded tree BEFORE the ledger entry
-                    git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-qm",   # (closure review, rounds 11-12)
-                         f"alharazin-security: round {rnd}: {len(targets)} finding(s) absent under {result['scanner']}"], wt)
-                    committed = True
-                    if git(["rev-parse", "HEAD^{tree}"], wt).strip() != staged_tree:
-                        fails.append("the committed tree is not the graded snapshot; not accepted")
-                    elif cfg.clean_verify:
-                        vf = _verify_fresh(repo, wt, cfg, tmp, rnd, cur_base, set(targets), sb=sb, ssb=ssb)
-                        clean_ok = not vf
-                        fails += ["fresh-checkout verification: " + x for x in vf]
-                    if fails:
-                        git(["reset", "-q", "--hard", head_before], wt)
-                        committed = False
-                introduced = set(new_scan.findings) - set(cur_base.findings)
-                induced += sum(w.weight_for(new_scan.findings[i].cwe, new_scan.findings[i].severity) for i in introduced)
-                verdict = "accepted" if not fails else "rejected"
-                entry = ledger.add({
-                    "event": "round", "round": rnd, "verdict": verdict, "gate_failures": fails,
-                    "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": diff_digest, "diff_digest_version": DIGEST_VERSION,
-                    "scan_sha256": sha(json.dumps(sorted(new_scan.findings))), "agent_cmd": cfg.agent_cmd,
-                    "targets_before": len(targets), "targets_after": len(set(targets) & set(new_scan.findings)),
-                    "score_after": round(score(new_scan, w), 4), "security_tests": len(cfg.security_tests),
-                    "sandbox": sb.label(), "boxed": scope, "mutation_check": mutation_ok, "differential_scanners": len(extra_base),
-                })
-                result["rounds"].append({"round": rnd, "verdict": verdict, "gate_failures": fails,
-                                         "diff_lines": diff_lines, "score_after": round(score(new_scan, w), 4),
-                                         "diff": diff[:20000].encode("utf-8", "replace").decode("utf-8"), "hash": entry["hash"], "clean_checkout": clean_ok,
-                                         "mutation_check": mutation_ok})
-                if not fails:
-                    if mutation_ok:
-                        mutation_checked_any = True
-                    result["accepted_rounds"] += 1
-                    cur_base = new_scan
-                    targets = {i: f for i, f in targets.items() if i in new_scan.findings}
-                else:
-                    rejections.append(f"round {rnd}: " + "; ".join(fails))
-                    git(["reset", "-q", "--hard", head_before], wt)
+                ledgered = None                                # the round's verdict once it is in the ledger
+                try:
+                    brief = build_brief(list(targets.values()), rejections, rnd)
+                    bpath = os.path.join(out_dir, f"brief-round{rnd}.json")
+                    _io.jdump(brief, bpath, "w", indent=2)
+                    mdpath = os.path.join(out_dir, f"brief-round{rnd}.md")
+                    _io.owrite(brief_markdown(brief), mdpath, "w")
+                    ign_before = ignored_state(wt)
+                    rc_a, log_a = run_argv(cfg.agent_cmd, {"brief": mdpath, "brief_json": bpath, "src": wt}, wt, cfg.timeout, cfg.pass_env,
+                                           sb=asb, role="agent", network=cfg.agent_network)
+                    fails: List[str] = []
+                    if rc_a != 0:
+                        fails.append(f"agent exited with code {rc_a}: " + " ".join(log_a.strip().splitlines()[-2:])[:200])
+                    allowed = {f.uri for f in targets.values()}
+                    forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
+                    fails += diff_gates(wt, head_before, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
+                    flagged = index_flag_paths(wt)
+                    if flagged:                                     # MR10-2: assume-unchanged / skip-worktree hide worktree bytes from diff and add
+                        fails.append(f"index flags hide {len(flagged)} path(s) from the digest and the commit: {', '.join(flagged[:5])}")
+                    ign_after = ignored_state(wt)
+                    touched = sorted(k for k in set(ign_before) | set(ign_after) if ign_before.get(k) != ign_after.get(k))
+                    if touched:                                     # an ignored file is graded by the tests but never committed or digested
+                        fails.append(f"the agent created or changed {len(touched)} ignored file(s) outside the patch: {', '.join(touched[:5])}")
+                    diff = git(["diff", "--text", "HEAD"], wt)
+                    diff_digest = patch_digest(wt)                 # v5: bytes and modes, independent of staging and of diff rendering
+                    diff_lines = sum(a + d for a, d in _numstat(wt).values())
+                    new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, f"r{rnd}.sarif"), cfg.timeout, cfg.pass_env, f"round{rnd}", cfg.config_files, sb=ssb)
+                    fails += scan_gates(cur_base, new_scan, set(targets))
+                    # Differential gate: every --also-scan scanner must agree the targeted findings are gone and nothing new appeared.
+                    for n, c in enumerate(cfg.also_scan_cmds):
+                        xs = scan(c, wt, os.path.join(tmp, f"r{rnd}x{n}.sarif"), cfg.timeout, cfg.pass_env, f"r{rnd}x{n}", cfg.config_files, sb=ssb)
+                        if not xs.provenance.executed_ok:
+                            fails.append(f"second-opinion re-scan failed: {c}")
+                            continue
+                        new_x = set(xs.findings) - set(extra_base[c].findings)
+                        if new_x:
+                            fails.append(f"{len(new_x)} new finding(s) under the second scanner ({xs.provenance.tool})")
+                        still_x = extra_targets[c] & set(xs.findings)
+                        if still_x:
+                            fails.append(f"{len(still_x)} targeted finding(s) still present under the second scanner ({xs.provenance.tool})")
+                    mutation_ok = None
+                    staged_tree = None
+                    if not any(("changed git history" in x or "nested git repository" in x or "submodule pointer" in x) for x in fails):
+                        git(["add", "-A"], wt)  # stage the patch so the post-test clean only removes test byproducts
+                        staged_tree = git(["write-tree"], wt).strip()   # this snapshot, and nothing restaged later, is what gets committed
+                        if patch_digest(wt) != diff_digest:
+                            fails.append("the patch changed after it was graded (before staging); not committed")
+                        elif not fails and tree_digest(wt, staged_tree) != diff_digest:   # MR10-1: the immutable snapshot must hold exactly the graded bytes
+                            fails.append("the staged snapshot does not hold the graded bytes (worktree read raced or hid a path); not committed")
+                    if staged_tree is not None and not fails:      # a known mismatch or a rejected gate never reaches the tests (round 11)
+                        rct, _ = run_argv(cfg.test_cmd, {"src": wt}, wt, cfg.timeout, cfg.pass_env, sb=sb)
+                        if rct != 0:
+                            fails.append("tests fail after the patch")
+                        for tcmd in cfg.security_tests:
+                            rcs, fps = run_security_test(tcmd, wt, cfg.timeout, cfg.pass_env, sb)
+                            if rcs != 0:
+                                fails.append("security test still fails after the patch: " + tcmd)
+                            elif fps:
+                                fails.append("security test exits 0 but still reports a violated boundary (inconsistent): " + tcmd)
+                        if not fails and cfg.revert_check and cfg.security_tests:
+                            # Mutation check: with the patch reverted, every frozen security test must fail again,
+                            # or the test does not actually detect the vulnerability.
+                            mut = _mutation_check(wt, cfg, sb, expected)
+                            fails += mut
+                            mutation_ok = not mut
                     git(["clean", "-fdq"], wt)
+                    if not fails and patch_digest(wt) != diff_digest:  # graded bytes are the committed bytes: tests or another writer must not
+                        fails.append("the patch changed after it was graded (tests or another process modified files); not committed")   # alter it
+                    if not fails and index_flag_paths(wt):   # flags set during scanning or tests would hide bytes from the restage
+                        fails.append("index flags appeared after grading; not committed")
+                    if not fails:
+                        git(["add", "-A"], wt)                     # the mutation check may have reset the index; restage, then require the
+                        if git(["write-tree"], wt).strip() != staged_tree:   # exact tree that was snapshotted when the digest still matched
+                            fails.append("the staged tree is not the graded snapshot; not committed")
+                    committed, clean_ok = False, None
+                    if not fails:                                  # the only commit of the round, bound to the graded tree BEFORE the ledger entry
+                        git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-qm",   # (closure review, rounds 11-12)
+                             f"alharazin-security: round {rnd}: {len(targets)} finding(s) absent under {result['scanner']}"], wt)
+                        committed = True
+                        if git(["rev-parse", "HEAD^{tree}"], wt).strip() != staged_tree:
+                            fails.append("the committed tree is not the graded snapshot; not accepted")
+                        elif cfg.clean_verify:
+                            vf = _verify_fresh(repo, wt, cfg, tmp, rnd, cur_base, set(targets), sb=sb, ssb=ssb)
+                            clean_ok = not vf
+                            fails += ["fresh-checkout verification: " + x for x in vf]
+                        if fails:
+                            git(["reset", "-q", "--hard", head_before], wt)
+                            committed = False
+                    introduced = set(new_scan.findings) - set(cur_base.findings)
+                    induced += sum(w.weight_for(new_scan.findings[i].cwe, new_scan.findings[i].severity) for i in introduced)
+                    verdict = "accepted" if not fails else "rejected"
+                    entry = ledger.add({
+                        "event": "round", "round": rnd, "verdict": verdict, "gate_failures": fails,
+                        "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": diff_digest, "diff_digest_version": DIGEST_VERSION,
+                        "scan_sha256": sha(json.dumps(sorted(new_scan.findings))), "agent_cmd": cfg.agent_cmd,
+                        "targets_before": len(targets), "targets_after": len(set(targets) & set(new_scan.findings)),
+                        "score_after": round(score(new_scan, w), 4), "security_tests": len(cfg.security_tests),
+                        "sandbox": sb.label(), "boxed": scope, "mutation_check": mutation_ok, "differential_scanners": len(extra_base),
+                    })
+                    ledgered = verdict
+                    result["rounds"].append({"round": rnd, "verdict": verdict, "gate_failures": fails,
+                                             "diff_lines": diff_lines, "score_after": round(score(new_scan, w), 4),
+                                             "diff": diff[:20000].encode("utf-8", "replace").decode("utf-8"), "hash": entry["hash"], "clean_checkout": clean_ok,
+                                             "mutation_check": mutation_ok})
+                    if not fails:
+                        if mutation_ok:
+                            mutation_checked_any = True
+                        result["accepted_rounds"] += 1
+                        cur_base = new_scan
+                        targets = {i: f for i, f in targets.items() if i in new_scan.findings}
+                    else:
+                        rejections.append(f"round {rnd}: " + "; ".join(fails))
+                        git(["reset", "-q", "--hard", head_before], wt)
+                        git(["clean", "-fdq"], wt)
+                        _undo_ignored(wt, ign_before, touched)    # a rejected round's ignored files must not seed the next round
+                except BaseException as exc:                # MR13-1: an exception (not a gate failure) must not leave a half-done round
+                    reset = "kept (round already ledgered as accepted)"
+                    if ledgered != "accepted":                 # an accepted round is already committed AND in the ledger: keep both
+                        reset = _rollback_round(wt, branch, head_before)
+                    try:
+                        ledger.add({"event": "round_aborted", "round": rnd, "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                                    "ledgered_verdict": ledgered, "rollback": reset})
+                    except Exception:
+                        pass
+                    raise
             result["repair_induced_drift"] = round(induced, 4)
             result["remaining_targets"] = len(targets)
             result["evidence_label"] = ("mutation-checked" if mutation_checked_any else
@@ -1174,6 +1379,7 @@ def config_from_plan(plan: dict, out_dir: Optional[str] = None) -> "FixConfig":
                      playbook_gate=True, sandbox=sbp["mode"], sandbox_image=sbp["image"], sandbox_scope=sbp["scope"], scanner_image=sbp.get("scanner_image", ""))
 
 
+@strict_git
 def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] = None, plan: Optional[dict] = None,
               plan_sha256: Optional[str] = None) -> dict:
     """Evaluate a patch that the HOST coding agent already made on its own branch, with the gates of `fix`.

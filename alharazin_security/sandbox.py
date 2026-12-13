@@ -42,8 +42,8 @@ class Sandbox:
             return argv
         if network not in ("none", "bridge"):
             raise ValueError("network must be 'none' or 'bridge'")
-        if workdir_mode not in ("ro", "rw"):
-            raise ValueError("workdir_mode must be 'ro' or 'rw'")
+        if workdir_mode not in ("ro", "rw", "copy"):
+            raise ValueError("workdir_mode must be 'ro', 'rw' or 'copy'")
         uid = os.getuid() if hasattr(os, "getuid") else 1000
         gid = os.getgid() if hasattr(os, "getgid") else 1000
         tmp = "/tmp"  # container-native: the only writable place inside the container (a small tmpfs); never the host tempdir  # nosec B108
@@ -56,12 +56,25 @@ class Sandbox:
             # RR-4: a run tag set by the trusted runner names every container, so the runner can remove ones that outlive its timeout
             import secrets as _secrets
             name = ["--name", f"{tag}-{_secrets.token_hex(4)}"]
+        if workdir_mode == "copy":
+            # RUN-F1: tests never write to the host checkout. The checkout is mounted read-only at /src and copied into a size-capped
+            # tmpfs at /work, so every byte a test writes counts against WORK_CAP (total, not per file) and is discarded with the container.
+            work = ["-v", f"{workdir}:/src:ro", "--tmpfs", f"/work:rw,exec,nosuid,nodev,size={work_cap()},uid={uid},gid={gid},mode=0700"]
+            a0 = str(argv[0]) if argv else ""
+            if re.fullmatch(r"python(\d+(\.\d+)?)?", a0):   # an interpreter from the image PATH (not a checkout-local ./venv path)
+                # the image has the test's interpreter: copy with it (no shell assumed), then exec the test command unchanged
+                argv = [argv[0], "-c", COPY_IN_PY] + list(argv)
+            else:
+                argv = ["sh", "-c", 'cp -a /src/. /work/ || { echo "alharazin: copying the checkout into the size-capped /work failed" >&2; exit 97; }; '
+                        'exec "$@"', "sh"] + list(argv)
+        else:
+            work = ["-v", f"{workdir}:/work:{workdir_mode}"]
         return [self.binary, "run", "--rm"] + name + ["--network", network, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--pids-limit", "256", "--memory", "1g", "--cpus", "2", "--read-only", "--tmpfs", f"{tmp}:rw,size=256m",
-                "-u", f"{uid}:{gid}", "-e", f"HOME={tmp}", "-v", f"{workdir}:/work:{workdir_mode}"] + vols + ["-w", "/work", image or self.image] + argv
+                "-u", f"{uid}:{gid}", "-e", f"HOME={tmp}"] + work + vols + ["-w", "/work", image or self.image] + argv
 
 
-RESERVED_CONTAINER_PATHS = ("/work", "/out", "/brief")
+RESERVED_CONTAINER_PATHS = ("/work", "/src", "/out", "/brief")   # /src: the read-only checkout a boxed test copies (RUN-F1)
 FORBIDDEN_HOST_SUBSTR = ("docker.sock",)
 
 
@@ -83,7 +96,7 @@ def parse_mount(spec: str, default_mode: str = "ro") -> tuple:
         raise ValueError("refusing to mount the filesystem root or the Docker socket: " + spec)
     if not os.path.exists(host):
         raise ValueError("mount source does not exist on this machine: " + host)
-    cont = os.path.normpath(cont)
+    cont = "/" + os.path.normpath(cont).lstrip("/")      # POSIX normpath keeps "//x": collapse it so "//src" cannot alias /src
     if cont == os.sep or any(cont == r or cont.startswith(r + "/") for r in RESERVED_CONTAINER_PATHS):
         raise ValueError("container path collides with an engine mount (/work, /out, /brief) or is the root: " + spec)
     return (host, cont, mode)
@@ -133,3 +146,16 @@ if __name__ == "__main__":  # self-check: python3 -m alharazin_security.sandbox 
         print((p.stdout or p.stderr).strip()[:400])
         sys.exit(0 if p.returncode == 0 and "sandbox-ok" in p.stdout else 1)
     print("Docker not in use; test commands would run unsandboxed and the report says so.")
+
+
+COPY_IN_PY = ("import os,shutil,sys\ntry:\n    shutil.copytree('/src','/work',symlinks=True,dirs_exist_ok=True)\n"
+              "except OSError as e:\n    sys.stderr.write('alharazin: copying the checkout into the size-capped /work failed: %s\\n' % e); sys.exit(97)\n"
+              "os.chdir('/work'); os.execvp(sys.argv[1], sys.argv[1:])")
+
+
+def work_cap() -> str:
+    """Total bytes a boxed test may write (RUN-F1), as a tmpfs size: ALHARAZIN_TEST_WRITE_CAP (e.g. 512m, 2g), default 512m."""
+    v = os.environ.get("ALHARAZIN_TEST_WRITE_CAP", "512m").strip().lower()
+    if not re.fullmatch(r"[1-9]\d{0,5}[mg]", v):
+        raise ValueError("ALHARAZIN_TEST_WRITE_CAP must look like 512m or 2g")
+    return v

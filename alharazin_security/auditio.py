@@ -562,6 +562,44 @@ def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDI
     return {"written": True, "file": f"{out_dir}/{name}", "sha256": sha, "note": note}
 
 
+def _mark_redundant_hardening(mdoc, repo, arch):
+    """Hardening notes only: attach evidence.redundancy (controls.redundancy) from recon's `controls`, or a fresh lexical scan when the
+    architecture has none. Verdicts are unchanged; vulnerabilities are never touched; the report lists redundant notes separately."""
+    from . import controls as CT
+    ctl = (arch or {}).get("controls") if isinstance(arch, dict) else None
+    if not isinstance(ctl, dict) or not ctl:
+        ctl = CT.scan_controls(repo)
+    n = 0
+    for f in mdoc.get("findings") or []:
+        ev = f.get("evidence") or {}
+        if ev.get("kind") != "hardening":
+            continue
+        r = CT.redundancy({"kind": "hardening", "cwe": f.get("cwe"), "file": f.get("file"), "line": f.get("line"), "control": ev.get("control")}, ctl)
+        if r:
+            ev["redundancy"] = r
+            f["evidence"] = ev
+            n += 1 if r.get("redundant") else 0
+    return [f"{n} hardening note(s) concern a control that already appears to be in place; listed separately, not removed"] if n else []
+
+
+def _attach_variant_leads(mdoc, repo):
+    from . import variants as VA
+    n = 0
+    for f in mdoc.get("findings") or []:
+        ev = f.get("evidence") or {}
+        if f.get("category") != "manual" or ev.get("kind") == "hardening" or f.get("verdict") == "rejected":
+            continue
+        try:
+            v = VA.variant_leads(repo, f.get("file") or "", int(f.get("line") or 0), limit=5)
+        except (OSError, ValueError):
+            continue
+        if v["leads"]:
+            ev["variant_leads"] = v
+            f["evidence"] = ev
+            n += len(v["leads"])
+    return [f"{n} variant lead(s) (same sink, non-literal argument) attached for review; leads are not findings"] if n else []
+
+
 # --- audit-report -------------------------------------------------------------------------------------------------------------------
 
 def _load_json(dirfd, name, limit=32 * 1024 * 1024):
@@ -799,6 +837,8 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         prov_notes = _post_process(mdoc, repo, subm.get("audit"), scan_doc, provenance, rev_doc["reviews"] if rev_doc else None)
         from . import triage as TR
         prov_notes += TR.triage(mdoc, repo, scan_doc)          # hardening P1: context triage; settled scanner signals move to raw_signals (kept, never deleted)
+        prov_notes += _mark_redundant_hardening(mdoc, repo, arch)   # next-gen: a hardening note whose control already exists is marked, never removed
+        prov_notes += _attach_variant_leads(mdoc, repo)             # next-gen: other calls to the same sink, as review leads (never findings)
         if provenance and provenance.get("source_hash"):
             # TR-2: the tree was hashed when the run started; hash it again now. A difference means the report
             # may mix two states of the tree - flagged UNSTABLE, never silently attributed.

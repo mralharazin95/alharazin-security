@@ -46,6 +46,15 @@ Do not change any project file yourself until `alharazin-security fix-plan` has 
   `hardening` when the point is a missing recommended control or defence in depth with no demonstrated exploit path here.
   Hardening notes are kept and listed in their own report section; they are never confirmed as vulnerabilities.
   Classify by that rule, not by CWE number, and never use `hardening` to soften a vulnerability you can show.
+- `audit-report` attaches "same sink also at" leads to each vulnerability (other calls to the same sink with a non-literal argument).
+  They are review leads, not findings: review each one and submit it as its own candidate only if it holds. Across repeated runs,
+  `alharazin-security audit-correlate --runs RUN1/findings.json RUN2/findings.json` says how many runs saw each record (agreement is a
+  consistency signal, never proof).
+- Before you file a `hardening` note, read "Defensive controls found" in `architecture.md` (from `recon`). If the control is
+  `present` or a `framework-default` and nothing exempts or disables it for your code path, it is not a gap: do not file it, or say in
+  `evidence.existing-mitigations` why that control does not cover this path. `audit-report` lists notes whose control appears to be in
+  place in their own section ("the existing control appears to cover"); it never deletes them. The controls list is lexical: an
+  exemption (`@csrf_exempt`, `skip_forgery_protection`) or a `disabled` state is a lead to check, and can be a vulnerability.
 
 ## Authorization and artifacts (read before you start)
 

@@ -18,6 +18,11 @@ import tempfile
 from typing import Dict, List, Optional
 
 
+def _strict(fn):
+    from .repair import strict_git
+    return strict_git(fn)
+
+
 def _git(repo: str, *args: str) -> str:
     from .repair import no_repo_hooks, run_git
     no_repo_hooks()
@@ -29,7 +34,8 @@ def _git(repo: str, *args: str) -> str:
 
 def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
     prev, out = "0" * 64, []
-    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), encoding="utf-8") as fh:   # never through a symlink
+    from ._io import open_beneath
+    with os.fdopen(open_beneath(path), encoding="utf-8") as fh:   # never through a symlink, nor a non-root symlinked ancestor (MR2-5)
         for n, line in enumerate(fh, 1):
             e = json.loads(line)
             body = {k: v for k, v in e.items() if k not in ("hash", "mac")}
@@ -65,6 +71,7 @@ def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
             run_git(["worktree", "remove", "--force", wt], repo)
 
 
+@_strict
 def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256: Optional[str] = None) -> Dict:
     checks: List[Dict] = []
 
@@ -94,7 +101,11 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
     if not os.path.isfile(lp):
         add("ledger present", False, f"not found: {lp}")
         return {"ok": False, "mode": mode, "checks": checks}
-    ok, entries, why = _chain(lp, key)
+    try:
+        ok, entries, why = _chain(lp, key)
+    except OSError as e:                               # incl. PermissionError from a non-root symlinked ancestor (MR2-5): fail closed
+        add("ledger path is trusted", False, str(e))
+        return {"ok": False, "mode": mode, "checks": checks}
     add("ledger chain", ok, why)
     if not ok:
         return {"ok": False, "mode": mode, "checks": checks}

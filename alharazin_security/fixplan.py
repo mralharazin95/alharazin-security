@@ -45,6 +45,32 @@ def _git(repo: str, *args: str, check: bool = True) -> str:
     return r.stdout
 
 
+def _strict(fn):
+    from .repair import strict_git
+    return strict_git(fn)
+
+
+def _refuse_submodules(repo: str) -> None:
+    """MR9-1 (host path): before any status, diff or add, a repository with a submodule (in HEAD or in the index) is refused, as in fix /
+    fix-check: git would start a child git inside the submodule that reads that submodule's own configuration."""
+    from .repair import refuse_submodules, run_git, trust_repo
+    trust_repo(repo)
+    refuse_submodules(repo, "HEAD")
+    r = run_git(["ls-files", "-s", "-z"], repo, text=False)
+    if r.returncode != 0:
+        raise RuntimeError("cannot read the index to check for submodules; refusing")
+    if any(e.startswith(b"160000 ") for e in r.stdout.split(b"\0")):
+        raise RuntimeError("the index contains a submodule; host-agent repair does not support submodules")
+
+
+def _refuse_index_flags(repo: str) -> None:
+    from .repair import index_flag_paths
+    flagged = index_flag_paths(repo)
+    if flagged:                                        # MR10-2 on the host path: an edit to a flagged path is invisible to `add -A`
+        raise RuntimeError(f"index flags (assume-unchanged / skip-worktree) hide {len(flagged)} path(s) from the commit: {', '.join(flagged[:5])}; "
+                           "clear them (git update-index --no-assume-unchanged / --no-skip-worktree) first")
+
+
 def _sha_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
@@ -103,6 +129,7 @@ def self_integrity() -> Dict:
     return {"package_sha256": agg, "files": len(files), "record": record}
 
 
+@_strict
 def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift-out", security_tests: Optional[List[str]] = None,
               security_test_files: Optional[List[str]] = None, config_files: Optional[List[str]] = None, targets: Optional[List[str]] = None,
               max_lines: int = 200, timeout: int = 900, sandbox: str = "auto", sandbox_scope: str = "tests", sandbox_image: str = "python:3.12-slim",
@@ -113,6 +140,8 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
     repo = os.path.abspath(repo)
     if not os.path.isdir(os.path.join(repo, ".git")) and not _git(repo, "rev-parse", "--git-dir", check=False).strip():
         raise RuntimeError("not a git repository: " + repo)
+    _refuse_submodules(repo)
+    _refuse_index_flags(repo)
     out_rel = _rel_out(repo, out_dir)
     dirty = _dirty(repo, out_rel)
     if dirty:
@@ -237,6 +266,7 @@ def integrity_problems(plan: Dict, repo: str) -> List[str]:
     return probs
 
 
+@_strict
 def fix_start(plan_path: str, expect_sha: str) -> Dict:
     """After the user authorized THIS plan (by fingerprint): create and check out the repair branch at the plan base. Nothing else."""
     if not expect_sha:
@@ -245,6 +275,8 @@ def fix_start(plan_path: str, expect_sha: str) -> Dict:
     repo = plan["repo"]
     if not plan["targets"]:
         raise RuntimeError("the plan has no findings in scope; nothing to repair")
+    _refuse_submodules(repo)
+    _refuse_index_flags(repo)
     probs = integrity_problems(plan, repo)
     if probs:
         raise RuntimeError("the plan no longer holds: " + "; ".join(probs))
@@ -259,10 +291,13 @@ def fix_start(plan_path: str, expect_sha: str) -> Dict:
     return {"branch": plan["branch"], "base": plan["base"], "plan_sha256": psha}
 
 
+@_strict
 def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -> Dict:
     """Commit the host agent's edits on the plan branch only. Never touches other branches, never pushes. The output dir is excluded."""
     plan, psha = load_plan(plan_path, expect_sha)
     repo = plan["repo"]
+    _refuse_submodules(repo)
+    _refuse_index_flags(repo)
     cur = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
     if cur != plan["branch"]:
         raise RuntimeError(f"refusing to commit: the current branch is {cur!r}, the plan's repair branch is {plan['branch']!r}")
@@ -272,6 +307,7 @@ def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -
     _git(repo, "add", "-A", "--", ".")  # an ignored output dir is simply not added; an unignored one is unstaged below
     if out_rel:
         _git(repo, "reset", "-q", "--", out_rel, check=False)
+    _refuse_index_flags(repo)                          # flags set by the staging step itself would hide bytes from the commit
     if not _git(repo, "diff", "--cached", "--name-only").strip():
         raise RuntimeError("nothing to commit: no changes outside the output directory")
     msg = (message.strip() or "host-agent patch") + f"\n\nAlharazin-Security-Plan: {psha}\n"

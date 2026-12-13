@@ -13,6 +13,17 @@ def text(p):
         return f.read()
 
 
+def lock_ok(path):
+    """Every requirement in a CI lock file is pinned with == and carries at least one sha256 hash; no options, URLs or editable installs."""
+    try:
+        body = open(path, encoding="utf-8").read()
+    except OSError:
+        return False
+    reqs = [r.strip() for r in re.sub(r"\\\n", " ", body).splitlines() if r.strip() and not r.lstrip().startswith("#")]
+    pat = re.compile(r"[A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?==[0-9][\w.+!-]*(\s*;\s*[^-#][^#]*?)?(\s+--hash=sha256:[0-9a-f]{64})+")
+    return bool(reqs) and all(pat.fullmatch(r) for r in reqs)
+
+
 def code(p):
     """The workflow without full-line comments (the policy comment names the forbidden triggers)."""
     return "\n".join(ln for ln in text(p).splitlines() if not ln.lstrip().startswith("#"))
@@ -72,6 +83,10 @@ class SupplyChain(unittest.TestCase):
         for p in FLOWS:
             t = code(p)
             for ln in re.findall(r"pip3?\s+install\s+([^\n]+)", t):
+                lock = re.fullmatch(r"--require-hashes --no-deps --only-binary=:all: -r (ci/locks/[a-z0-9-]+\.txt)", ln.strip())
+                if lock:                                 # hash-locked closure: every transitive package pinned and hash-verified
+                    self.assertTrue(lock_ok(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", lock.group(1))), f"lock file not fully pinned and hashed: {lock.group(1)}")
+                    continue
                 for pkg in ln.split():
                     self.assertFalse(pkg.startswith("-"), f"pip options (index URLs, -r files, ...) are not allowed: {pkg}")
                     self.assertRegex(pkg, r"^[A-Za-z0-9_.-]+==[0-9][\w.]*$", f"unpinned package: {pkg}")
@@ -129,11 +144,36 @@ class MutatedFixtures(unittest.TestCase):
                     real.replace("contents: read", "contents: 'write'", 1),
                     real + "\n      - run: echo ${{ github['token'] }}\n",
                     real + "\n      - run: echo '${{ toJSON(secrets) }}'\n",
-                    real.replace("python -m pip install bandit==1.9.4", "python -m pip  install bandit", 1),
+                    real.replace("python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/bandit.txt", "python -m pip install bandit", 1),
+                    real.replace("--require-hashes --no-deps --only-binary=:all: -r ci/locks/semgrep.txt", "-r ci/locks/semgrep.txt", 1),
+                    real.replace("--only-binary=:all: -r ci/locks/live-tools.txt", "-r ci/locks/live-tools.txt", 1),
+                    real.replace("-r ci/locks/jsonschema.txt", "-r ci/locks/missing.txt", 1),
                     real.replace("sudo apt-get update && sudo apt-get install -y bubblewrap openssl", "sudo apt install -y bubblewrap openssl curl", 1),
                     real.replace("persist-credentials: false", "persist-credentials: true", 1)):
             self.assertNotEqual(bad, real)
             self.assertFalse(self.run_policy(bad), bad[:0] or "mutation not caught")
+
+
+class LockFiles(unittest.TestCase):
+    """Transitive CI dependencies are locked and hash-verified (owner decision 2026-12-13)."""
+    def test_every_lock_is_pinned_and_hashed_and_used(self):
+        d = os.path.join(os.path.dirname(__file__), "..", "ci", "locks")
+        locks = sorted(f for f in os.listdir(d) if f.endswith(".txt"))
+        self.assertEqual(locks, ["bandit.txt", "jsonschema.txt", "live-tools.txt", "semgrep.txt"])
+        wf = text(FLOWS[0])
+        for f in locks:
+            self.assertTrue(lock_ok(os.path.join(d, f)), f)
+            self.assertIn(f"--require-hashes --no-deps --only-binary=:all: -r ci/locks/{f}", wf)   # wheels only: no sdist build deps
+
+    def test_lock_check_rejects_unhashed_unpinned_and_options(self):
+        import tempfile
+        good = "bandit==1.9.4 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+        for bad, ok in ((good, True), ("bandit==1.9.4\n", False), ("bandit>=1.9 --hash=sha256:" + "a" * 64 + "\n", False),
+                        (good + "--index-url https://example.invalid/simple\n", False), (good + "-e git+https://x/y\n", False), ("", False)):
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+                fh.write(bad)
+            self.addCleanup(os.unlink, fh.name)
+            self.assertEqual(lock_ok(fh.name), ok, bad)
 
 
 class CompositeAction(unittest.TestCase):

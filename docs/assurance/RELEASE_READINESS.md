@@ -11,6 +11,15 @@
 | B4 | Owner decisions pending | source-code thresholds; RUN-F1; RR-12 installer race; MR2-5 rest; severity on `needs_validation` (parity row 10); host execution mode (`--sandbox off`); hash-locked transitive CI deps; single-writer assumption for repair (MR10-1); the criterion-8 human read of the Claude trials | decisions recorded in `RISK_REGISTER.md` |
 | B5 | Repair-verification path | redesigned at closure as a trusted git context (no repository config, hooks, info/ or attributes; digest v5 over bytes and modes; one commit per round bound to the graded tree before the ledger). Six AI review rounds (R8-R13; R12-R13 narrow) each closed the previous items and found narrower ones; open after them: MR9-1 rest (fix-plan path), MR9-3 rest (unknown `.git` registration), MR10-1, MR10-2, MR13-1 | human review of the whole design, not of individual patches |
 
+## Next-generation cycle (2026-12-13)
+Still **NO-GO**. Blockers B1 (human review), B2 (targets; Bench7 not run by design), B3 (R17) unchanged.
+B4 shrinks: RUN-F1, RR-12, MR2-5 rest, severity vs confidence, hash-locked transitive CI deps (pip), and the repair single-writer
+assumption now have implemented corrections with fail-before evidence (`RISK_REGISTER.md`, next-generation section). Remaining
+owner decisions: source-code thresholds sign-off, host execution mode (`--sandbox off` for advanced use only), criterion-8 human read.
+B5: MR9-1 rest, MR9-3 rest, MR10-1, MR10-2, MR11-1, MR13-1 corrected; the redesigned path needs a fresh independent review and the
+human review. New detection capabilities (structured SCA, control existence, variant leads, run correlation) are implemented and
+tested but NOT measured; see `DETECTION_ARCHITECTURE_GAP_ANALYSIS.md` and `CATEGORY_SPECIFIC_IMPROVEMENT_PLAN.md`.
+
 ## Assurance reconciliation (closure brief, step 6)
 | Area | State at this candidate | Evidence | Open | Needs a human decision |
 |---|---|---|---|---|

@@ -42,3 +42,61 @@ def nofollow_write(data, path, *, encoding="utf-8"):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data if isinstance(data, (bytes, bytearray)) else data.encode(encoding))
+
+
+def resolve_trusted(path):
+    """Canonical form of an operator-supplied path (MR2-5). A symlinked ancestor directory is followed only when the link is owned by root
+    (system links such as macOS /var -> private/var); a link owned by anyone else raises PermissionError, so a user-writable redirect cannot
+    choose the file. The final component is never followed here (callers open it with O_NOFOLLOW)."""
+    import os
+    import stat as _st
+    path = os.fspath(path)
+    ap = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)   # no lexical normalisation: ".." is resolved physically below
+    todo = [p for p in ap.split("/") if p]
+    if not todo:
+        raise PermissionError("empty path")
+    last = todo.pop()
+    cur, hops = "/", 0
+    while todo:
+        comp = todo.pop(0)
+        if comp in ("", "."):
+            continue
+        if comp == "..":
+            cur = os.path.dirname(cur) or "/"
+            continue
+        nxt = os.path.join(cur, comp)
+        st = os.lstat(nxt)
+        if _st.S_ISLNK(st.st_mode):
+            if st.st_uid != 0:
+                raise PermissionError(f"refusing a path below a symlinked directory not owned by root: {nxt}")
+            hops += 1
+            if hops > 40:
+                raise PermissionError(f"too many symlinks resolving {path}")
+            tgt = os.readlink(nxt)
+            todo = [p for p in tgt.split("/") if p] + todo
+            if tgt.startswith("/"):
+                cur = "/"
+            continue
+        if not _st.S_ISDIR(st.st_mode):
+            raise NotADirectoryError(nxt)
+        cur = nxt
+    return os.path.join(cur, last)
+
+
+def open_beneath(path, flags=None):
+    """Open `path` (resolved by resolve_trusted) one component at a time from "/" with O_NOFOLLOW, so a directory swapped for a symlink after
+    resolution makes the open fail instead of redirecting it. Returns a file descriptor."""
+    import os
+    flags = os.O_RDONLY if flags is None else flags
+    real = resolve_trusted(path)
+    parts = [p for p in real.split("/") if p]
+    nf = getattr(os, "O_NOFOLLOW", 0)
+    dfd = os.open("/", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        for comp in parts[:-1]:
+            nfd = os.open(comp, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nf, dir_fd=dfd)
+            os.close(dfd)
+            dfd = nfd
+        return os.open(parts[-1], flags | nf, dir_fd=dfd)
+    finally:
+        os.close(dfd)

@@ -101,16 +101,31 @@ class FixV03(_Base):
         self.assertEqual(rc, 2)
 
     def test_untracked_ignored_dependency_caught_by_fresh_checkout(self):
+        # Next-generation cycle: an agent-created ignored file is now rejected EARLIER by the ignored-file gate (see the test below).
+        # That gate is switched off here (mock) so this test keeps proving the second line of defence it was written for.
+        from unittest import mock
+        from alharazin_security import repair as _RP
         _io.owrite("cache/\n", os.path.join(self.repo, ".gitignore"), "w"); self.commit("ignore")
         self.add_agent("hidden",
             "os.makedirs(sys.argv[1]+'/cache', exist_ok=True); open(sys.argv[1]+'/cache/pw.py','w').write('PW = 1\\n')\n"
             "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\", 'from cache.pw import PW as PASSWORD'); open(p,'w').write(s)")
-        rc, res = self.run_fix_args("hidden")
+        with mock.patch.object(_RP, "ignored_state", return_value={}):
+            rc, res = self.run_fix_args("hidden")
         self.assertEqual(rc, 1)
         r = res["rounds"][0]
         self.assertEqual(r["verdict"], "rejected")
         self.assertTrue(any("fresh-checkout" in f for f in r["gate_failures"]), r["gate_failures"])
         self.assertIs(r["clean_checkout"], False)
+
+    def test_untracked_ignored_dependency_caught_by_the_ignored_file_gate(self):
+        _io.owrite("cache/\n", os.path.join(self.repo, ".gitignore"), "w"); self.commit("ignore")
+        self.add_agent("hidden2",
+            "os.makedirs(sys.argv[1]+'/cache', exist_ok=True); open(sys.argv[1]+'/cache/pw.py','w').write('PW = 1\\n')\n"
+            "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\", 'from cache.pw import PW as PASSWORD'); open(p,'w').write(s)")
+        rc, res = self.run_fix_args("hidden2")
+        self.assertEqual(rc, 1)
+        self.assertEqual(res["rounds"][0]["verdict"], "rejected")
+        self.assertTrue(any("ignored file" in f for f in res["rounds"][0]["gate_failures"]), res["rounds"][0]["gate_failures"])
 
     def test_scanner_config_file_is_protected(self):
         _io.owrite("rules=all\n", os.path.join(self.repo, "scan.cfg"), "w"); self.commit("cfg")

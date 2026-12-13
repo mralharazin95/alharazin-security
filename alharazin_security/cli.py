@@ -288,6 +288,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
     at.add_argument("--discovered-invocation-id", default="")
     at.add_argument("--fingerprint", required=True); at.add_argument("--test", required=True); at.add_argument("--reviewer-id", required=True)
     at.add_argument("--discovered-by", required=True); at.add_argument("--invocation-id", default=""); at.add_argument("--key-file", required=True)
+    acr = sub.add_parser("audit-correlate", help="group findings of several independent audit runs of the same tree: 'seen in k of N runs' (a consistency signal, not a verdict)")
+    acr.add_argument("--runs", nargs="+", required=True, help="findings.json of each run")
+    acr.add_argument("--out", help="write the groups as JSON here (default: print a summary only)")
     rc = sub.add_parser("recon", help="static reconnaissance: write architecture.json and architecture.md (heuristic; trust boundaries are left for a reviewer)")
     rc.add_argument("--repo", default=".")
     rc.add_argument("--out", default="sdi-drift-out")
@@ -625,6 +628,20 @@ def _main(argv: Optional[List[str]] = None) -> int:
             print("\n".join("wrote " + w for w in r["written"]))
         print(f"findings: {r['findings']}; downgraded to needs_validation: {r['downgraded_to_needs_validation']}; nothing here is a confirmed vulnerability unless the report shows verified trusted evidence")
         return 0
+    if a.mode == "audit-correlate":
+        from . import variants as VA
+        runs = []
+        for p in a.runs:
+            d = _io.jload(p, encoding="utf-8")
+            runs.append(d.get("findings", []) if isinstance(d, dict) else [])
+        groups = VA.correlate(runs)
+        if a.out:
+            _io.nofollow_write(json.dumps({"runs": a.runs, "groups": groups}, indent=1), a.out)
+        n = len(runs)
+        for k in range(n, 0, -1):
+            print(f"seen in {k} of {n} runs: {sum(1 for g in groups if g['runs_observed'] == k)} group(s)")
+        print("agreement is a consistency signal, not proof; verdicts are unchanged")
+        return 0
     if a.mode == "recon":
         from . import audit as AU
         arch = AU.recon(a.repo, exclude=a.exclude, default_excludes=not a.no_default_excludes)
@@ -831,7 +848,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
         from .scan import scan as run_scan, write_outputs
         try:
             doc = run_scan(a.src, tools=a.tools.split(",") if a.tools else None, opts={"semgrep_config": a.semgrep_config},
-                           require=a.require.split(",") if a.require else None, triage_path=a.triage, timeout=a.timeout, repo_root=a.repo_root)
+                           require=a.require.split(",") if a.require else None, triage_path=a.triage, timeout=a.timeout, repo_root=a.repo_root,
+                           raw_dir=os.path.join(a.out, "raw-tool-output"))
             paths = write_outputs(doc, a.out)
         except (ValueError, OSError, RuntimeError) as e:
             print(f"alharazin-security: error: {e}", file=sys.stderr)

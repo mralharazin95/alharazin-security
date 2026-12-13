@@ -13,6 +13,7 @@ import subprocess
 import time
 from typing import Dict, List, Optional, Tuple
 
+from . import deps
 from .findings import NFinding, ToolRun, make_id, normalize_path
 from .sarif import load_sarif, _cwe_from
 from .standards import load_data, tag
@@ -26,10 +27,24 @@ def _sev_from_label(s: Optional[str]) -> str:
     return {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MODERATE": "MEDIUM", "MEDIUM": "MEDIUM", "LOW": "LOW", "ERROR": "HIGH", "WARNING": "MEDIUM"}.get(s, "MEDIUM")
 
 
+CONFIDENCE_BY_CATEGORY = {"dependencies": "advisory-match", "secrets": "pattern-match"}
+
+
+def confidence_of(f: NFinding) -> str:
+    """How sure the SOURCE is that the record is real, kept apart from severity (how bad it would be). A tool's own rating (Bandit's
+    issue_confidence) is normalised to high/medium/low; otherwise the kind of match (advisory-match, pattern-match) or `unknown`.
+    Confidence never changes a verdict: every scanner record stays needs_validation until evidence confirms it."""
+    v = str((f.evidence or {}).get("confidence") or "").strip().lower()
+    if v in ("high", "medium", "low", "advisory-match", "pattern-match"):
+        return v
+    return CONFIDENCE_BY_CATEGORY.get(f.category, "unknown")
+
+
 def _finish(f: NFinding) -> NFinding:
     t = tag(f.cwe)
     f.owasp_top10_2021, f.cwe_top25_2025 = t["owasp_top10_2021"], t["cwe_top25_2025"]
     f.owasp_top10_2025 = t["owasp_top10_2025"]
+    f.evidence = dict(f.evidence or {}, confidence=confidence_of(f))
     return f
 
 
@@ -395,8 +410,10 @@ class OsvScanner(Adapter):
                         hit = [p for p in pins.values() if p["name"].lower() == pkg["name"].lower() and p["version"] == pkg["version"]
                                and p.get("ecosystem") == pkg.get("ecosystem")]
                         locs = [(l["file"], l["line"]) for p in hit for l in p["locations"]] or locs
-                        extra = {"applicability": "exact version pinned in the manifest; no lockfile, so transitive dependencies were not analysed"}
-                    extra = dict(extra, cwe_source="tool" if published else "adapter_default")
+                        extra = {"pinned_in_manifest": True,
+                                 "applicability": "exact version pinned in the manifest; no lockfile, so transitive dependencies were not analysed"}
+                    extra = dict(extra, cwe_source="tool" if published else "adapter_default",
+                                 observations=[deps.observation(ids, aliases, sev, cwe, vs, pkg["name"], ids[0] if ids else "OSV")])
                     for ffn, line in locs:
                         fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"] + (f":{line}" if from_pins else ""))
                         if fid in seen:

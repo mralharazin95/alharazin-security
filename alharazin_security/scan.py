@@ -11,7 +11,8 @@ from typing import Dict, List, Optional
 from . import __version__
 from .adapters import REGISTRY, DEFAULT_TOOLS
 from .asvs import coverage, render_markdown as asvs_md
-from .findings import normalize_path, SCHEMA, CATEGORIES, LIMITATION_GAPS, SCAN_CATEGORIES, apply_triage, corroborate, load_triage, tree_hash, validate
+from .findings import normalize_path, make_id, SCHEMA, CATEGORIES, LIMITATION_GAPS, SCAN_CATEGORIES, apply_triage, corroborate, load_triage, tree_hash, validate
+from . import deps
 from .standards import owasp_name
 from . import _io
 
@@ -73,7 +74,7 @@ def iac_inventory(src: str) -> Dict[str, List[str]]:
 
 
 def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = None, require: Optional[List[str]] = None,
-         triage_path: Optional[str] = None, timeout: int = 900, repo_root: Optional[str] = None) -> dict:
+         triage_path: Optional[str] = None, timeout: int = 900, repo_root: Optional[str] = None, raw_dir: Optional[str] = None) -> dict:
     src = os.path.abspath(src)
     if not os.path.isdir(src):
         raise ValueError(f"{src} is not a directory")
@@ -87,6 +88,13 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
             r, f = REGISTRY[n](opts).run(src, wd, timeout)
             runs.append(r)
             findings += f
+            raw = os.path.join(wd, f"{n}.out")
+            if raw_dir and os.path.isfile(raw) and not os.path.islink(raw):   # raw observations are preserved verbatim, never edited
+                _refuse_symlinked_dir(raw_dir)
+                os.makedirs(raw_dir, exist_ok=True)
+                with open(raw, "rb") as fh:
+                    _io.nofollow_write(fh.read().decode("utf-8", "replace"), os.path.join(raw_dir, f"{n}.json"))
+    findings = deps.enrich(deps.group(findings, make_id), src)
     corroborate(findings)
     if triage_path:
         apply_triage(findings, load_triage(triage_path))
@@ -126,6 +134,7 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
     metrics["unique_issues"] = sum(1 for f in live if not any(order_idx.get(t, 99) < order_idx.get(f.tool, 99) for t in f.corroborated_by))
     metrics["iac_files_present"] = {k: len(v) for k, v in iac.items()}
     metrics["corroborated"] = sum(1 for f in live if f.corroborated_by)
+    metrics["dependencies"] = deps.summary([f.to_dict() for f in live])
     doc = {
         "schema": SCHEMA,
         "run": {"sdi_drift": __version__, "target": src, "source_ref": _git_head(src), "source_dirty": _git_dirty(src), "input_hash": tree_hash(src),
@@ -193,16 +202,35 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
         out.append("- no tagged findings")
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
     live = sorted([f for f in doc["findings"] if f["verdict"] != "rejected"], key=lambda x: (order[x["severity"]], x["file"], x["line"]))
-    hard = [f for f in live if (f.get("evidence") or {}).get("kind") == "hardening"]
-    for title, group in (("## Findings", [f for f in live if f not in hard]),
-                         (f"## Hardening notes, not vulnerabilities ({len(hard)})", hard)):
+    dep = [f for f in live if f.get("category") == "dependencies"]
+    hard_all = [f for f in live if (f.get("evidence") or {}).get("kind") == "hardening" and f not in dep]
+    red = [f for f in hard_all if ((f.get("evidence") or {}).get("redundancy") or {}).get("redundant")]
+    hard = [f for f in hard_all if f not in red]
+    for title, group in (("## Findings", [f for f in live if f not in hard_all and f not in dep]),
+                         (f"## Hardening notes, not vulnerabilities ({len(hard)})", hard),
+                         (f"## Hardening notes the existing control appears to cover ({len(red)})", red)):
         if group or title == "## Findings":
-            out += ["", title, ""]
+            out += ["", title, ""] + (["Severity is how bad a record would be if real; confidence is how sure its source is. Neither confirms it.", ""]
+                                   if title == "## Findings" and group else [])
         if group is hard and hard:
             out += ["A missing recommended control the auditor classified as hardening. Kept and listed; never confirmed as a vulnerability.", ""]
+        if group is red and red:
+            out += ["The control these notes ask for was found already in place (explicit or framework default, no exemption covering it; "
+                    "lexical evidence below). Check before acting; nothing was removed.", ""]
         for f in group[:100]:
             also = f" (also {', '.join(f['corroborated_by'])})" if f["corroborated_by"] else ""
-            out.append(f"- [{_line(f['severity'])}] {_line(f['cwe'])} `{_line(f['file'])}:{f['line']}` {_line(f['tool'])}/{_line(f['rule_id'].split('.')[-1])}{_line(also)}: {_line(f['message'][:110])}")
+            conf = (f.get("evidence") or {}).get("confidence")
+            sev = f"{_line(f['severity'])}, confidence {_line(conf)}" if conf else _line(f["severity"])
+            out.append(f"- [{sev}] {_line(f['cwe'])} `{_line(f['file'])}:{f['line']}` {_line(f['tool'])}/{_line(f['rule_id'].split('.')[-1])}{_line(also)}: {_line(f['message'][:110])}")
+            vl = ((f.get("evidence") or {}).get("variant_leads") or {}).get("leads") or []
+            if vl:
+                out.append("  - same sink also at (review leads, not findings): " + ", ".join(f"`{_line(x['file'])}:{x['line']}`" for x in vl[:5]))
+            rd = (f.get("evidence") or {}).get("redundancy") or {}
+            if group is red and rd.get("control_evidence"):
+                e0 = rd["control_evidence"][0]
+                out.append(f"  - {_line(rd['control'])} {_line(rd['control_state'])} at `{_line(e0['file'])}:{e0['line']}` ({_line(e0['framework'])})")
+    if dep:
+        out += ["", render_dependencies(dep)]
     raw = doc.get("raw_signals") or []
     if raw:
         out += ["", f"## Raw scanner signals not promoted to findings ({len(raw)})", "",
@@ -216,6 +244,34 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
     if asvs:
         out += ["", asvs_md(asvs)]
     out += ["", "Every finding is `needs_validation` unless a reproducing test is recorded. This report makes no security or compliance claim.", ""]
+    return "\n".join(out)
+
+
+def render_dependencies(dep: List[dict]) -> str:
+    """Dependency advisories, direct and transitive kept apart. One line per package, resolved version and file; every advisory stays in
+    findings.json (evidence.observations). Applicability is not reachability, and neither is a confirmed exploitable vulnerability."""
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+    n_adv = sum(int((f.get("evidence") or {}).get("advisory_count") or 1) for f in dep)
+    out = [f"## Dependency advisories ({len(dep)} package records, {n_adv} advisory observations)", "",
+           "Each line is a resolved package version inside an advisory's affected range. Reachability was not analysed and nothing here is "
+           "confirmed exploitable. Every advisory is kept in findings.json under evidence.observations.", ""]
+    for rel in ("direct", "transitive", "unknown"):
+        sel = sorted([f for f in dep if ((f.get("evidence") or {}).get("relationship") or "unknown") == rel],
+                     key=lambda x: (order.get(x["severity"], 9), x["file"], (x.get("evidence") or {}).get("package", "")))
+        if not sel:
+            continue
+        out += [f"### {rel.capitalize()} dependencies ({len(sel)})", "", "| Package | Version | Advisories | Strongest | Upgrade to (from range data) | File | Path or basis |",
+                "|---|---|---|---|---|---|---|"]
+        for f in sel[:200]:
+            e = f.get("evidence") or {}
+            paths = e.get("dependency_paths") or []
+            how = " > ".join(paths[0]) if paths else (e.get("relationship_basis") or "")
+            fixed = e.get("upgrade_to") or ""
+            if fixed and e.get("observations_without_fix_data"):
+                fixed += f" ({e['observations_without_fix_data']} without fix data)"
+            out.append(f"| {_line(e.get('package', ''))} | {_line(e.get('version', ''))} | {e.get('advisory_count', 1)} | {_line(f['severity'])} "
+                       f"{_line(f['rule_id'])} | {_line(fixed) or 'n/a'} | `{_line(f['file'])}` | {_line(how[:160])} |")
+        out.append("")
     return "\n".join(out)
 
 

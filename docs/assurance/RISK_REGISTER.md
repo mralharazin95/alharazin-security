@@ -145,3 +145,26 @@ All corrections have fail-before / pass-after records in `acceptance/closure/01-
 | PLAT-1 | Med | only Claude Code and Codex verified end to end; OpenCode blocked by provider limit/payment; Antigravity blocked by account verification; others not installed | Open |
 | SC-3 | Med | transitive dependencies not hash-locked; apt unpinned; no Sigstore | Open |
 | REV-2 | High | no human security review of this or the previous round | **Open — required before any release** |
+
+## Next-generation cycle (2026-12-13, owner directive): status changes
+Fail-before / pass-after evidence: `acceptance/nextgen/05-residuals/` (outside the repo). Not yet independently reviewed, not human-reviewed.
+
+| ID | Change | Status |
+|---|---|---|
+| MR10-1 | unboxed host agents run in their own process group; leftovers killed, round rejected (exit 125); digest recomputed from staged tree objects must equal the worktree digest | Corrected (fail-before: leftover-process round was ACCEPTED). Residual: a setsid() escape is contained only by `--sandbox-scope all` |
+| MR10-2 / MR9-8 | assume-unchanged / skip-worktree reject the round (fix) and refuse fix-plan/start/commit | Corrected (fail-before: a hidden edit to a PROTECTED test was ACCEPTED) |
+| NG-IGN | agent-created or -changed ignored files (graded, never committed) | Corrected (new; fail-before ACCEPTED) |
+| MR13-1 | per-round exception rollback, `round_aborted` ledger entry; an already-ledgered accepted round is kept | Corrected |
+| MR9-1 rest | host path refuses submodules before any status/diff/add | Corrected |
+| MR9-3 rest | strict checkout identity inside security operations; per-record ownership | Corrected (library helpers outside security operations keep the owned-main-worktree lookup) |
+| MR11-1 | trust registered once per process | Corrected |
+| MR2-5 rest | only root-owned ancestor links followed; component-wise O_NOFOLLOW open; verify fails closed | Corrected |
+| RUN-F1 | boxed tests: checkout read-only at /src, copied into a size-capped tmpfs /work (total cap, ALHARAZIN_TEST_WRITE_CAP) | Corrected (real Docker fail-before: 64 MiB to the host past a 16m cap) |
+| RR-12 | installer: descriptor-based staging and atomic renames; uninstall compares what it removes | Corrected (fail-before: swapped folder redirected install and uninstall) |
+| SC-3 (Python part) | transitive CI dependencies hash-locked (`ci/locks/*.txt`, `--require-hashes --no-deps`) | Corrected for pip; apt unpinned and no Sigstore remain Open |
+| NG-SEV | confidence separate from severity on every scanner record (report, SARIF) | Corrected |
+| NG-C8 | criterion-8 screen v2 (negation-aware) | Evaluator corrected; criterion 8 itself OPEN until the owner's read |
+| NG-DEP | dependency reporting conflated transitive advisories (bench6 204/217 FP) | Structured reporting implemented; effect NOT measured (Bench7 not run) |
+| NG-HARD | hardening notes for controls already in place (bench6 hardening P 0.579) | Control-existence marking implemented (lexical); effect NOT measured |
+| R17 | production isolation design | **Open** (unchanged) |
+| REV-2 | human security review | **Open — required before any release** (I1–I10 unsigned) |

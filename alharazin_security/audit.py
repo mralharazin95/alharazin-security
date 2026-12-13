@@ -189,6 +189,8 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
     lexical = {"javascript": _js.analyze(root, files)}
     taint = _df.analyze(root, files)
     logic = _inv.analyze(root, files)
+    from . import controls as _ctl
+    ctls = _ctl.scan_controls(root)
     ep = entry_points[:200]
     return {
         "schema": ARCH_SCHEMA,
@@ -198,6 +200,7 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
         "scope": scope,
         "languages": dict(sorted(langs.items(), key=lambda kv: -kv[1])),
         "signals": sig,
+        "controls": ctls,
         "entry_points": ep,
         **facts,
         "source_analysis": source_analysis, "lexical_analysis": lexical, "taint_analysis": taint, "business_logic": logic,
@@ -212,6 +215,13 @@ def architecture_markdown(a: Dict) -> str:
              f"Files seen: {a['file_count']}{' (truncated)' if a['truncated'] else ''}", "", "## Languages", ""]
     lines += [f"- {k}: {v} files" for k, v in a["languages"].items()] or ["- none detected"]
     lines += ["", "## Signals", ""] + [f"- {k}: {', '.join(v[:3])}{' ...' if len(v) > 3 else ''}" for k, v in a["signals"].items()]
+    if a.get("controls"):
+        lines += ["", "## Defensive controls found (lexical; check before filing a hardening note)", ""]
+        for c, v in sorted(a["controls"].items()):
+            ev = v["evidence"][0] if v["evidence"] else (v["disabled"][0] if v["disabled"] else None)
+            where = f" at {ev['file']}:{ev['line']} ({ev['framework']})" if ev else ""
+            ex = f"; {len(v['exemptions'])} exemption(s), e.g. {v['exemptions'][0]['file']}:{v['exemptions'][0]['line']}" if v["exemptions"] else ""
+            lines.append(f"- {c}: {v['state']}{where}{ex}")
     lines += ["", "## Entry points (first 20)", ""] + [f"- {e['file']}:{e['line']} {e['kind']}" for e in a["entry_points"][:20]]
     sc = a.get("scope") or {}
     lines += ["", "## Scope exclusions", ""] + ([f"- {e['path']} ({e['files']} files): {e['rule']}" for e in sc.get("excluded", [])] or ["- none"])

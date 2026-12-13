@@ -56,6 +56,7 @@ def to_sarif(doc: Dict) -> Dict:
                    "partialFingerprints": {"sdiFindingId/v1": f["id"]},
                    "locations": _location(f)[0],
                    "properties": {"sdi_location_precision": _location(f)[1], "sdi_verdict": f["verdict"], "cwe": f["cwe"], "severity_label": f["severity"],
+                                  "confidence": (f.get("evidence") or {}).get("confidence", "unknown"),
                                   "security-severity": _SECSEV.get(f["severity"], "5.5"),
                                   "owasp_top10_2025": f.get("owasp_top10_2025", []), "owasp_top10_2021": f.get("owasp_top10_2021", []),
                                   "corroborated_by": f.get("corroborated_by", []),
