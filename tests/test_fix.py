@@ -39,6 +39,7 @@ AGENTS = {
  "hide": "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\",\"PW = 'hunter2'\\nPASSWORD = PW\"); open(p,'w').write(s)",
  "symlink": "os.symlink('/etc/passwd', sys.argv[1]+'/link.py')",
  "chmod": "os.chmod(sys.argv[1]+'/app.py', 0o755)",
+ "good_added": "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\",\"PASSWORD = os.environ.get('PW')\"); open(p,'w').write(s); open(sys.argv[1]+'/helper.py','w').write('H = 1\\n')",
  "commit": "p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\",\"PASSWORD = os.environ.get('PW')\"); open(p,'w').write(s); import subprocess; subprocess.run(['git','-c','user.name=x','-c','user.email=x@x','commit','-qam','sneaky'],cwd=sys.argv[1])",
 }
 
@@ -56,9 +57,9 @@ class FixTests(unittest.TestCase):
     def agent(self, name):
         p = os.path.join(self.t, f"agent_{name}.py"); _io.owrite("import sys, os\n" + AGENTS[name] + "\n", p, "w"); return p
 
-    def run_fix(self, name, rounds=1):
+    def run_fix(self, name, rounds=1, extra=()):
         py = sys.executable
-        rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}",
+        rc = main(["fix", *extra, "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}",
                    "--test-cmd", f"{py} tests/check.py", "--agent-cmd", f"{py} {self.agent(name)} {{src}}",
                    "--max-rounds", str(rounds), "--sandbox", "off", "--out", self.out])
         return rc, _io.jload(os.path.join(self.out, "fix-report.json"))
@@ -86,6 +87,18 @@ class FixTests(unittest.TestCase):
         self.assertIn(needle, " ".join(res["rounds"][0]["gate_failures"]), res["rounds"][0])
         self.assertTrue(res["verdict"].startswith("NOT FIXED"))
         return res
+
+    def test_fix_round_digest_binds_added_files(self):
+        # MR2 (Codex R2): `fix` rounds recorded digest v1, so an accepted commit rewritten with other added-file content still verified
+        from alharazin_security.repairverify import verify
+        rc, res = self.run_fix("good_added", extra=("--allow", "helper.py"))
+        self.assertEqual(rc, 0, res)
+        rep = os.path.join(self.out, "fix-report.json")
+        self.assertTrue(verify(self.repo, rep)["ok"], verify(self.repo, rep))
+        g = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, text=True)
+        g("checkout", "-q", res["branch"]); _io.owrite("H = 2  # swapped after acceptance\n", os.path.join(self.repo, "helper.py"), "w")
+        g("add", "helper.py"); g("commit", "-q", "--amend", "--no-edit"); g("checkout", "-q", "main")
+        self.assertFalse(verify(self.repo, rep)["ok"])
 
     def test_noop_rejected(self): self.assert_rejected("noop", "still present")
     def test_suppression_rejected(self): self.assert_rejected("nosec", "suppression marker")
@@ -155,6 +168,50 @@ class FixTests(unittest.TestCase):
         rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}", "--test-cmd", f"{py} tests/check.py",
                    "--agent-cmd", f"{py} {self.agent('good')} {{src}}", "--max-rounds", "1", "--sandbox", "off", "--out", self.out, "--pr-body", pb])
         self.assertEqual(rc, 0); self.assertIn("scanner-only", _io.oread(pb))
+
+    def test_round_with_a_force_added_ignored_file_fails_verification(self):
+        # MR3 (Codex R3, high): verify-repair checked ignored additions only for fix-check, not for fix rounds
+        from alharazin_security.repairverify import verify
+        _io.owrite("*.log\n", os.path.join(self.repo, ".gitignore"), "w")
+        subprocess.run(["git", "add", ".gitignore"], cwd=self.repo, check=True); subprocess.run(["git", "commit", "-qm", "ignore"], cwd=self.repo, check=True)
+        rc, res = self.run_fix("good")
+        self.assertEqual(rc, 0, res)
+        rep = os.path.join(self.out, "fix-report.json")
+        g = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, text=True)
+        g("checkout", "-q", res["branch"]); _io.owrite("x\n", os.path.join(self.repo, "hidden.log"), "w")
+        g("add", "-f", "hidden.log"); g("commit", "-q", "--amend", "--no-edit"); g("checkout", "-q", "main")
+        chk = {c["check"]: c["ok"] for c in verify(self.repo, rep)["checks"]}
+        self.assertFalse(chk["round 1 adds no file hidden by an ignore rule"])
+        # MR4 (Codex R4): judged in the round's own tree, not the verifier's checkout (main drops the rule afterwards)
+        _io.owrite("\n", os.path.join(self.repo, ".gitignore"), "w"); g("commit", "-qam", "drop rule")
+        chk = {c["check"]: c["ok"] for c in verify(self.repo, rep)["checks"]}
+        self.assertFalse(chk["round 1 adds no file hidden by an ignore rule"])
+
+    def test_fix_report_branch_is_bound_to_the_ledger(self):
+        # MR4 (Codex R4, high): replacing the report's branch with its original commit SHA let a moved branch verify
+        from alharazin_security.repairverify import verify
+        rc, res = self.run_fix("good")
+        self.assertEqual(rc, 0, res)
+        rep = os.path.join(self.out, "fix-report.json"); d = _io.jload(rep)
+        sha = subprocess.run(["git", "rev-parse", res["branch"]], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        d["branch"] = sha; _io.jdump(d, rep, "w")
+        self.assertFalse(verify(self.repo, rep)["ok"])
+
+    def test_round_commit_rebased_onto_an_earlier_ancestor_fails(self):
+        # MR5 (Codex R5, high): same tree and digest, but the commit's parent is not the recorded base
+        from alharazin_security.repairverify import verify
+        _io.owrite("# second\n", os.path.join(self.repo, "NOTES.md"), "w")
+        g = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+        g("add", "NOTES.md"); g("commit", "-qm", "second")
+        rc, res = self.run_fix("good")
+        self.assertEqual(rc, 0, res)
+        rep = os.path.join(self.out, "fix-report.json")
+        c = g("rev-parse", res["branch"]); tree = g("rev-parse", c + "^{tree}")
+        moved = g("commit-tree", tree, "-p", res["base"] + "^", "-m", "rewritten")
+        g("update-ref", "refs/heads/" + res["branch"], moved)
+        chk = {k["check"]: k["ok"] for k in verify(self.repo, rep)["checks"]}
+        self.assertFalse(chk["round 1 commit sits directly on the previous one"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -686,7 +686,7 @@ def _post_process(mdoc: Dict, repo: str, audit_run: Optional[Dict], scan_doc: Op
                     ev["severity_reason"] = r["severity_reason"]
                     f["severity"] = sev
             ver = r.get("verifier") or {}
-            if ver.get("verdict") == "rejected" and f.get("category") == "dependencies" and not _DEP_REJECT_OK.search(str(ver.get("reject_reason") or "")):
+            if ver.get("verdict") == "rejected" and dep_rejection_blocked(f, str(ver.get("reject_reason") or "")):
                 # maturity round (bench4 go-a2): a reading review rejected a real advisory. A dependency advisory is rejected only with an
                 # applicability reason (version not affected, package not used/installed, dev-only, wrong package); otherwise it stays open.
                 f["verdict"] = "needs_validation"
@@ -701,8 +701,19 @@ def _post_process(mdoc: Dict, repo: str, audit_run: Optional[Dict], scan_doc: Op
     return notes
 
 
-_DEP_REJECT_OK = re.compile(r"not affected|unaffected|version .*(?:fixed|patched|outside|not in)|patched|not used|unused|not installed|"
-                            r"not imported|dev[- ]only|devdependenc|wrong package|different package|false match|not in the dependency tree", re.I)
+_DEP_REJECT_OK = re.compile(r"\b(?:not affected|unaffected|already (?:fixed|patched)|outside the affected range|"
+                            r"not in the affected range|not used|unused|not installed|not imported|dev[- ]only|devdependenc|wrong package|"
+                            r"different package|false match|not in the dependency tree)", re.I)
+_DEP_REJECT_NO = re.compile(r"\b(?:unpatched|not (?:yet )?(?:patched|fixed)|no (?:fixed|patched) version|reachability (?:is )?unknown|unknown reachability|"
+                            r"(?<!not )(?<!un)affected\b(?! range)|(?<!not )vulnerable|not dev[- ]only)", re.I)
+
+
+def dep_rejection_blocked(f: Dict, reason: str) -> bool:
+    """A dependency finding (by category or by CWE) may be rejected only with an applicability reason, never with an unpatched/unknown one."""
+    from .triage import DEP_CWES
+    if f.get("category") != "dependencies" and f.get("cwe") not in DEP_CWES:
+        return False
+    return not _DEP_REJECT_OK.search(reason) or bool(_DEP_REJECT_NO.search(reason))
 
 
 def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict] = None, stdout_only: bool = False,

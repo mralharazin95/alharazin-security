@@ -1,4 +1,4 @@
-# Risk register — consolidated (generalization round, 2026-12-13). Release: NO-GO.
+# Risk register — consolidated (maturity round, 2026-12-13). Release: NO-GO.
 
 Historical registers are kept unchanged (`acceptance/RISK_REGISTER.md`, `acceptance/hardening/RISK_REGISTER_HARDENING.md`). IDs are stable.
 Implementer: Claude Code (Opus 5.5). Reviewers: Codex (gpt-6.3-astra, read-only), independent Claude subagents (fresh context). "Corrected"
@@ -10,7 +10,7 @@ means a fix with fail-before/pass-after evidence; it is **not** closed until a h
 | RR-1 | High | engine fix-check / plan | config files recorded as absolute paths; diff paths are repo-relative, so custom rule files were never protected; integrity read the original workspace | an agent patch could weaken a custom scanner rule file unnoticed; override mode read another checkout | relative protection + integrity of the committed base content in the evaluated checkout (7e94533) | test_rr1_config_paths (fail-before ERROR+FAIL, pass-after) | Corrected, awaiting human review |
 | RR-2 | High | scan output | ordinary opens followed symlinks | a checkout could redirect report writes outside the output dir | refuse symlinked dir/ancestors, `O_NOFOLLOW` writes (7e94533) | test_rr2_scan_output (3 FAIL before, OK after) | Corrected, awaiting human review |
 | RR-3 | Med | runner | own precedence for DOCKER_HOST/CONTEXT; remote daemons | wrong daemon or a remote one that cannot mount the clone | docker CLI decides; local unix sockets only (7e94533) | RR3 tests (FAIL before) | Corrected |
-| RR-4 | Med | runner/engine | containers are owned by dockerd, not the runner's process group | a container can outlive the runner timeout | — | — | **Open** (needs container labels allowed by the strict docker argv policy) |
+| RR-4 | Med | runner/engine | containers are owned by dockerd, not the runner's process group | a container can outlive the runner timeout | run-tagged names (`ALHARAZIN_RUN_TAG`, per runner instance + nonce); removal after every request, checked return codes, verified gone, fail closed when Docker is unreachable (ff2c022, c9cf482) | test_rr4_containers (real Docker; fail-before ERROR) + Codex review | Corrected, awaiting human review |
 | RR-5 | Med | runner verify | no inventory reconciliation | unlisted files, orphan runs, interrupted requests unnoticed | full inventory + accepted/finished reconciliation (7e94533) | RR5 test (FAIL before) | Corrected |
 | RR-6 | Med | audit-submit --input | ancestors not checked | redirected input copied into the audit | input confined to the audit root, no symlinked folder (7e94533) | SubmitFromFile test (FAIL before) | Corrected |
 | RR-7 | Med | triage T3/T4 | launcher denylist | unlisted launcher after `--` dismissed | non-launcher allow-list (7e94533) | RR7 test (FAIL before) | Corrected |
@@ -18,8 +18,8 @@ means a fix with fail-before/pass-after evidence; it is **not** closed until a h
 | RR-9 | Med/Low | triage stale-scan check | truncated hashes accepted; sub-dir scans compared with the root | context decisions on unbound source; fresh sub-dir scans skipped | complete hash + scanned sub-tree (7e94533) | RR9 test (FAIL before) | Corrected |
 | RR-10 | Med | R17 proxy | streaming not bounded by wall clock | a slow stream holds a slot past the budget | stream cut when the wall-clock budget is spent (7e94533) | StreamDeadline (FAIL before, OK after) | Corrected (part of R17, open) |
 | RR-11 | Med | CI policy test | regex gaps | policy bypass by indexed token, toJSON(secrets), `apt install`, whitespace | extended checks + mutation tests of the real workflow (7e94533) | MutatedFixtures | Corrected |
-| RR-12 | Med/Low | installer, triage reads | TOCTOU with a concurrent same-user attacker | redirected copy/delete or read | — | — | **Open / accepted residual** (an attacker racing as the same user already has those rights) |
-| RR-13 | Low | CLI, reports, CWE labels, gate | abbreviations; archived ledger paths; adapter fallback CWE labelled tool-published; gate needs the source path in the traceback | silent wrong repo; confusing archives; labels; evasion by format | abbreviations refused (7e94533); others open | RR13 test (FAIL before) | Partly corrected |
+| RR-12 | Med/Low | installer, triage reads | TOCTOU with a concurrent same-user attacker | redirected copy/delete or read | triage: fd-based reads (`os.fwalk`, dir_fd + O_NOFOLLOW per component, full reads, NUL-safe, traversal errors conservative) (ff2c022, c9cf482). Installer and `tree_hash`: not changed | RR12 tests + Codex review | Triage corrected; installer/tree_hash residual = **owner/human decision** (HUMAN_REVIEW_PREP §6) |
+| RR-13 | Low | CLI, reports, CWE labels, gate | abbreviations; archived ledger paths; adapter fallback CWE labelled tool-published; gate needs the source path in the traceback | silent wrong repo; confusing archives; labels; evasion by format | abbreviations refused (7e94533); ledger beside an archived report (no symlinks); CWE provenance recorded by each adapter; traceback-block parser `r17/proxy_crash_check.sh` shared by gate and matrix (ff2c022, c9cf482) | RR13 tests (FAIL before) + Codex review | Corrected, awaiting human review |
 
 ## Runner adversarial review (fresh Claude reviewer, commit 7e94533)
 | ID | Sev | Finding | Correction | Status |
@@ -28,6 +28,87 @@ means a fix with fail-before/pass-after evidence; it is **not** closed until a h
 | RUN-F2 | Low | plan file allowed inside repo/spool (DoS only: hash binding holds) | refused at configuration (fdb6598) | Corrected |
 | RUN-F3 | Low | swapping the spool folder ended the serve loop | audited and skipped, loop continues (fdb6598) | Corrected |
 | — | — | Not broken: clone config injection (fsmonitor, sshCommand, filters, uploadpack hooks), verifier shadowing, result/audit forgery, commit/plan/base rebinding, replay, planted symlinks, request injection, env leakage | — | Evidence of the review in the security review document |
+
+## Found by the independent review of this round (Codex, maturity)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR-1 | High | verify-repair never bound the report's base/tip/branch to the ledger start record; patch digest v1 excluded added files | report commits must equal the ledger start record; digest v2 binds added files (v1 ledgers still verified, flagged) (c9cf482) | Corrected, awaiting human review |
+| MR-2 | Med | RR-4 cleanup unchecked; tag prefix shared across runner instances | checked, verified, per-instance tag | Corrected |
+| MR-3 | Low/Med | RR-12 short reads, NUL names leaking a descriptor, unchecked traversal errors | full reads, ValueError-safe, onerror conservative | Corrected |
+| MR-4 | Med | proxy-crash gate false alarms / evasion | traceback-block parser | Corrected |
+
+## Found by the independent review, round 2 (Codex, maturity; all fail-before/pass-after, 58fabaf)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR2-1 | High | RR-4 regression: the runner's 48-character tag exceeded the sandbox's 41-character limit, so no container was ever named or removable | shared `RUN_TAG_RE`; the runner refuses a tag the sandbox would ignore (fail closed); test uses the real tag | Corrected |
+| MR2-2 | High | `fix` rounds recorded digest v1 (added files not bound) | rounds record digest v2; verify uses each entry's version | Corrected |
+| MR2-3 | High | a committed file matching an ignore rule is hidden from the scope gates and the digest after checkout + reset | fix-check rejects such patches; verify-repair reports them | Corrected |
+| MR2-4 | Med | verify resolved the branch through a same-named tag | `refs/heads/<branch>` | Corrected |
+| MR2-5 | Med | explicit/default ledger path could be a symlink; swap before open | symlinked ledger refused; opened with O_NOFOLLOW. Symlinked ANCESTOR directories remain (MAC still binds content) | Partly corrected (residual documented) |
+| MR2-6 | Med | digest followed added symlinks; failed on a dangling link or a C-quoted name | symlinks bound by target text; `ls-files -z`; O_NOFOLLOW | Corrected |
+| MR2-7 | Med | crash gate missed chained/interleaved tracebacks and alarmed on `fake_egress_proxy.py` | block kept to socketserver's terminator (≤ 2000 lines); exact filename | Corrected |
+| MR2-8 | Med | manifest reads followed symlinks and were unbounded; array sections aborted the scan; coverage gaps; duplicate pins overwritten; ecosystem ignored | O_NOFOLLOW + 1 MiB cap; type checks; parenthesised gems, npm optional, Cargo `package =`, Gradle comments, NuGet `[x]`; all locations; ecosystem match. Composer stability suffixes not parsed (missed, never wrong) | Corrected (coverage gap documented) |
+| MR2-9 | Med | dependency rejection guard bypassed by "unpatched" and by manual dependency-CWE findings | word boundaries, explicit unpatched/unknown-reachability block, CWE-based scope | Corrected |
+| MR2-10 | Low | triage read errors aborted triage | unreadable = no rule applies (finding kept) | Corrected |
+
+## Found by the independent review, round 3 (Codex, maturity; all fail-before/pass-after)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR3-1 | High | verify-repair checked ignored additions for fix-check only, not for `fix` rounds | every round is checked | Corrected |
+| MR3-2 | Med | digest omitted the exec bit; a file could collide with a symlink | entries typed with git's mode (100644/100755/120000) | Corrected |
+| MR3-3 | Med | scope gates used quoted newline-separated paths and read through added symlinks | `-z` lists; reads with O_NOFOLLOW, regular files only | Corrected |
+| MR3-4 | Med | fix-check resolved a same-named tag; round 2 broke `--branch <commit SHA>` in verify | `refs/heads/` unless a full SHA or a ref | Corrected |
+| MR3-5 | Med | crash gate missed a proxy frame when two handler threads' blocks overlapped | any proxy frame after the first crash header raises the alarm (errs towards an alarm) | Corrected |
+| MR3-6 | Med | a FIFO named like a manifest blocked the scan; read errors propagated | O_NONBLOCK + regular files only; read errors = no pins | Corrected |
+| MR3-7 | Med | Cargo `[dependencies.x]` tables mis-parsed; a URL on a Gradle line truncated the pin | table state machine; whole-line comments only | Corrected |
+| MR3-8 | Low | the same pin on two lines of one manifest collapsed into one finding | line in the record id for manifest pins | Corrected |
+| MR3-9 | Med | the dependency guard did not apply to candidates submitted as rejected; "version 1.0 is not fixed" passed | guard applied at candidate emission; stricter applicability phrases | Corrected |
+| MR3-10 | Low | `_read_rel` still propagated EIO | read errors = unreadable | Corrected |
+| MR2-5 (rest) | Med | a ledger below a symlinked ANCESTOR directory is followed | not changed: the ledger path is chosen by the verifying operator (macOS temp paths themselves sit below the /var symlink); the MAC binds content | **Open — human decision** |
+
+## Found by the independent review, round 4 (Codex, maturity; all fail-before/pass-after)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR4-1 | High | ignored additions were judged against the verifier's own checkout | judged in a worktree of the round's own tree: added in the range but not shown as added there | Corrected |
+| MR4-2 | High | `fix` reports had no ledger-bound branch: a report edited to the original SHA verified a moved branch | `fix_start` ledger record (branch, base) must equal the report; fix branches resolved only as `refs/heads/` | Corrected (ledgers from before this change fail this check by design) |
+| MR4-3 | Med | round 3 changed the digest encoding without a new version | digest v3 (typed); v2 ledgers recomputed with their own encoding | Corrected |
+| MR4-4 | Med | text-mode git output turned a CR in a filename into LF | NUL lists read as bytes | Corrected |
+| MR4-5 | Med | removed-check detection skipped C-quoted diff headers | headers parsed quoted or not; diff with `core.quotePath=false` | Corrected |
+| MR4-6 | Med | a FIFO named like a source file blocked `tree_hash` | regular files only, O_NONBLOCK | Corrected |
+| MR4-7 | Med | `[target.'cfg(..)'.dependencies.x]` mis-parsed | any `…dependencies.<name>` table; dependency attributes never read as crates | Corrected |
+| MR4-8 | Med | "installed 1.0 is affected, fixed in 2.0" allowed a rejection; the standalone skill emitter had no guard | "fixed in X" alone is no applicability; "affected"/"vulnerable" block; same guard in the standalone emitter | Corrected |
+| MR4-9 | Low | the same npm pin in two sections got one line | line searched inside its own section | Corrected |
+| MR4-10 | Low | inline Gradle comments with old coordinates can produce phantom pins | not changed (whole-line comments are skipped) | Open (low; may over-report, never hides) |
+| MR4-11 | Low | crash gate can alarm on an unrelated completed socketserver exception followed by a separate proxy traceback | not changed: the rule errs towards an alarm by design | Accepted (fail-safe) |
+
+## Found by the independent review, round 5 (Codex, maturity)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR5-1 | High | a round commit could be rewritten onto an earlier ancestor with the same tree and digest | each round commit must have exactly the previous commit (or the base) as its only parent | Corrected (fail-before/pass-after) |
+| MR5-2 | High | a submodule pointer (gitlink) change disappears after checkout + reset and escaped the gates and digest | gitlink changes rejected in fix (worktree and index), fix-check, and reported by verify-repair | Corrected (fail-before/pass-after) |
+| MR5-3 | Med | `rev-parse` ref fallback when the branch is missing | exact `show-ref --verify` | Hardened (the fallback was not reproduced) |
+| MR5-4 | Med | "vulnerable at runtime, not dev-only" allowed a rejection | "vulnerable" and "not dev-only" block (engine and standalone emitter) | Corrected |
+| MR5-5 | Med | digest v2 ledgers written by the intermediate round-3 commit (typed but labelled v2) fail verification | not changed: no released version wrote them (development commit only) | Not applicable |
+| MR5-6 | Med | a Cargo dependency alias literally named `version` is skipped | not changed (missed pin, never a wrong one) | Open (low impact) |
+| MR5-7 | Low | inline npm sections can attribute duplicate pins to one line | not changed | Open (low) |
+
+## Found by the independent review, round 6 (Codex, maturity; fail-before/pass-after)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR6-1 | High | repository config `diff.ignoreSubmodules=all` (or a per-submodule ignore) hid submodule pointer changes | `diff.ignoreSubmodules=none` forced through git's environment config, plus `--ignore-submodules=none` on every gate diff; applied in fix, fix-check and verify | Corrected |
+| MR6-2 | High | git replacement refs could substitute a commit's parent and contents locally during verification | `GIT_NO_REPLACE_OBJECTS=1` for every git call of fix, fix-check and verify | Corrected. Residual: legacy `info/grafts` files are not neutralised (deprecated in git) — **human review** |
+
+## Found by the independent review, round 7 (Codex, maturity; fail-before/pass-after)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR7-1 | High | a repository-configured `diff.external` (or textconv driver) ran a host command during `git diff` and could feed an empty or forged diff to the gates and the digest | every `git diff` of fix, fix-check and verify runs with `--no-ext-diff --no-textconv`; `GIT_EXTERNAL_DIFF` dropped | Corrected; **not independently re-confirmed** (review loop stopped here; human review) |
+
+## Found by the bench4 diagnosis (maturity)
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| BD-1 | High | `scan` aborted on a duplicate finding id (osv-scanner listed a group twice): no scanner output at all on some projects | dedup by id; realpath-relative paths (c9cf482) | Corrected |
+| BD-2 | Med | manifests without lockfiles (Gemfile, composer.json, package.json, Gradle, .csproj, Cargo.toml) were not scanned | exact pins → CycloneDX SBOM → osv-scanner (c9cf482, 55a507f) | Corrected (ranges and transitive deps remain unknown) |
+| BD-3 | Med | the criticism stage could reject a true dependency advisory | engine guard: rejection needs an applicability reason | Corrected |
 
 ## Other open items
 | ID | Sev | Risk | Status |

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import stat
 import hmac as _hmac
 import json
 import os
@@ -58,14 +59,23 @@ SAFE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR", "SYSTEMROOT")
 DOCKER_CLIENT_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
 
 
+_GIT_OVERRIDES = (("core.hooksPath", os.devnull), ("diff.ignoreSubmodules", "none"))
+
+
 def no_repo_hooks() -> None:
-    """Verification never runs hooks of the (agent-writable) repository: every git subprocess started after this inherits
-    core.hooksPath=/dev/null through git's environment configuration (git >= 2.31)."""
+    """Repair and verification never trust the (agent-writable) repository's git configuration: every git subprocess started after this
+    inherits, through git's environment configuration (git >= 2.31, same precedence as -c), core.hooksPath=/dev/null (no hooks) and
+    diff.ignoreSubmodules=none (submodule pointer changes stay visible); GIT_NO_REPLACE_OBJECTS=1 makes git ignore replacement refs, which
+    could otherwise substitute a commit's parent and contents locally (independent review, round 6)."""
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    os.environ.pop("GIT_EXTERNAL_DIFF", None)          # an inherited external diff program is never used either
     n = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
-    if any(os.environ.get(f"GIT_CONFIG_KEY_{i}") == "core.hooksPath" for i in range(n)):
-        return
-    os.environ[f"GIT_CONFIG_KEY_{n}"] = "core.hooksPath"; os.environ[f"GIT_CONFIG_VALUE_{n}"] = os.devnull
-    os.environ["GIT_CONFIG_COUNT"] = str(n + 1)
+    have = {os.environ.get(f"GIT_CONFIG_KEY_{i}") for i in range(n)}
+    for key, val in _GIT_OVERRIDES:
+        if key not in have:
+            os.environ[f"GIT_CONFIG_KEY_{n}"] = key; os.environ[f"GIT_CONFIG_VALUE_{n}"] = val
+            n += 1
+    os.environ["GIT_CONFIG_COUNT"] = str(n)
 
 
 def sha(data) -> str:
@@ -74,11 +84,30 @@ def sha(data) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def safe_git_args(args: List[str]) -> List[str]:
+    """Every `git diff` runs with --no-ext-diff --no-textconv: a repository-configured diff.external or textconv driver would run a host
+    command and could also return an empty or forged diff to the gates and the digest (independent review, round 7)."""
+    i = 0
+    while i < len(args) and args[i] == "-c":
+        i += 2
+    if i < len(args) and args[i] == "diff":
+        return args[:i + 1] + ["--no-ext-diff", "--no-textconv"] + args[i + 1:]
+    return list(args)
+
+
 def git(args: List[str], cwd: str, check: bool = True) -> str:
-    r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True)
+    r = subprocess.run(["git"] + safe_git_args(args), cwd=cwd, capture_output=True, text=True)
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()[:300]}")
     return r.stdout
+
+
+def gitz(args: List[str], cwd: str) -> List[str]:
+    """NUL-separated git output as names, bytes-exact: text mode would turn a CR in a filename into LF (independent review, round 4)."""
+    r = subprocess.run(["git"] + safe_git_args(args), cwd=cwd, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return [p for p in r.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
 def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: List[str], sb: Optional["sbx.Sandbox"] = None,
@@ -265,29 +294,73 @@ def brief_markdown(b: dict) -> str:
 
 
 # ---------------------------------------------------------------- gates
-def patch_digest(wt: str, diff: Optional[str] = None) -> str:
-    """Digest v2 of the judged patch: the tracked diff against HEAD plus every untracked added file (path and content hash). v1 hashed the
-    tracked diff only, so two revisions differing only in added files had the same digest (independent review, maturity round)."""
+def patch_digest(wt: str, diff: Optional[str] = None, version: int = 3) -> str:
+    """Digest of the judged patch: the tracked diff against HEAD plus every untracked added file. v2 (maturity round 1) added the files'
+    path and content hash; v3 (round 3) also types each entry with git's mode (100644/100755/120000) so the exec bit is bound and a file can
+    never collide with a symlink. Ledgers record the version; older ones are recomputed with their own encoding."""
     h = hashlib.sha256()
     h.update((git(["diff", "HEAD"], wt) if diff is None else diff).encode())
-    for path in sorted(git(["ls-files", "--others", "--exclude-standard"], wt).splitlines()):
-        with open(os.path.join(wt, path), "rb") as fh:
-            h.update(b"\0added\0" + path.encode() + b"\0" + hashlib.sha256(fh.read()).hexdigest().encode())
+    for path in sorted(gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)):
+        full = os.path.join(wt, path)
+        if os.path.islink(full):                       # an added symlink is bound by its target text, never followed (dangling is fine)
+            kind, data = b"120000", os.fsencode(os.readlink(full))
+            if version < 3:
+                data = b"symlink\0" + data
+        else:
+            with os.fdopen(os.open(full, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
+                kind = b"100755" if os.fstat(fh.fileno()).st_mode & 0o111 else b"100644"
+                data = fh.read() if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else b"\0special"
+        tag = (b"\0" + kind) if version >= 3 else b""
+        h.update(b"\0added\0" + os.fsencode(path) + tag + b"\0" + hashlib.sha256(data).hexdigest().encode())
     return h.hexdigest()
+
+
+def gitlink_changes(repo: str, base: str, tip: str) -> List[str]:
+    """Submodule pointers (mode 160000) the range adds, changes or removes. An unpopulated submodule shows no worktree change after
+    checkout + reset, so such a change would escape the gates and the digest (independent review, round 5): it is rejected instead."""
+    out = []
+    raw = subprocess.run(["git"] + safe_git_args(["diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", base, tip]), cwd=repo, capture_output=True)
+    if raw.returncode != 0:
+        raise RuntimeError("git diff --raw failed")
+    parts = raw.stdout.decode("utf-8", "surrogateescape").split("\0")
+    for meta, path in zip(parts[0::2], parts[1::2]):
+        f = meta.split()
+        if len(f) >= 2 and ("160000" in (f[0].lstrip(":"), f[1])):
+            out.append(path)
+    return out
+
+
+def ignored_additions(wt: str, base: str, tip: str) -> List[str]:
+    """Files the patch ADDS that the judged worktree does not show as added (ignored by some rule: the tree's .gitignore, info/exclude or a
+    global excludes file). `wt` must hold tip's tree on top of base, unstaged (checkout + reset). Such files escape the scope gates and the
+    digest, so the patch is rejected (independent review, rounds 2-4)."""
+    added = set(gitz(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", base, tip], wt))
+    return sorted(added - set(gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)))
 
 
 def _numstat(wt: str) -> Dict[str, tuple]:
     out = {}
-    for line in git(["diff", "--numstat", "HEAD"], wt).splitlines():
-        a, d, path = line.split("\t", 2)
-        out[path] = (int(a) if a.isdigit() else 0, int(d) if d.isdigit() else 0)
-    for path in git(["ls-files", "--others", "--exclude-standard"], wt).splitlines():
-        try:
-            n = len(_io.oread(os.path.join(wt, path), errors="ignore").splitlines())
-        except OSError:
-            n = 0
-        out[path] = (n, 0)
+    recs = gitz(["diff", "--numstat", "-z", "--no-renames", "HEAD"], wt)
+    for rec in recs:                                   # -z: "added\tdeleted\tpath", no C-quoting (independent review, round 3)
+        if rec.count("\t") >= 2:
+            a, d, path = rec.split("\t", 2)
+            out[path] = (int(a) if a.isdigit() else 0, int(d) if d.isdigit() else 0)
+    for path in _untracked(wt):
+        out[path] = (len((_read_nofollow(os.path.join(wt, path)) or "").splitlines()), 0)
     return out
+
+
+def _untracked(wt: str) -> List[str]:
+    return gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)
+
+
+def _read_nofollow(p: str) -> Optional[str]:
+    """Text of a regular file, never through a symlink (the symlink gate rejects those) and never blocking on a FIFO."""
+    try:
+        with os.fdopen(os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
+            return fh.read().decode("utf-8", "ignore") if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else None
+    except OSError:
+        return None
 
 
 def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List[str],
@@ -307,20 +380,21 @@ def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List
             fails.append(f"suspicious deletion in {path} ({d} removed, {a} added)")
     if total > max_lines:
         fails.append(f"patch too large ({total} lines > {max_lines})")
-    for line in git(["diff", "--raw", "HEAD"], wt).splitlines():
+    for line in (git(["diff", "--raw", "--ignore-submodules=none", "HEAD"], wt).splitlines()
+                 + git(["diff", "--raw", "--cached", "--ignore-submodules=none", "HEAD"], wt).splitlines()):
+        if "160000" in line.split("\t")[0]:
+            fails.append("submodule pointer change: " + line.split("\t")[-1])
+            continue
         parts = line.split()
         if len(parts) >= 5 and parts[0].startswith(":") and (parts[1] == "120000" or parts[0] == ":120000" or parts[1] != parts[0][1:]):
             fails.append("symlink or file-mode change: " + line.split("\t")[-1])
-    for path in git(["ls-files", "--others", "--exclude-standard"], wt).splitlines():
+    for path in _untracked(wt):
         if os.path.islink(os.path.join(wt, path)):
             fails.append("new symlink: " + path)
-    diff = git(["diff", "HEAD"], wt)
+    diff = git(["-c", "core.quotePath=false", "diff", "HEAD"], wt)   # unquoted non-ASCII names, so removed checks are attributed
     removed = _removed_checks(diff)  # tracked files only: untracked content below has no file headers and no removals
-    for path in git(["ls-files", "--others", "--exclude-standard"], wt).splitlines():
-        try:
-            diff += "\n" + "".join("+" + ln + "\n" for ln in _io.oread(os.path.join(wt, path), errors="ignore").splitlines())
-        except OSError:
-            pass
+    for path in _untracked(wt):
+        diff += "\n" + "".join("+" + ln + "\n" for ln in (_read_nofollow(os.path.join(wt, path)) or "").splitlines())
     for line in diff.splitlines():
         if line.startswith("+") and not line.startswith("+++") and SUPPRESSION_RE.search(line):
             fails.append("suppression marker added: " + line[1:80].strip())
@@ -354,10 +428,10 @@ def _removed_checks(diff: str) -> List[str]:
     cur = None
     for line in diff.splitlines():
         if line.startswith("+++ ") or line.startswith("--- "):
-            if line.startswith("+++ "):
-                cur = line[6:] if line.startswith("+++ b/") else cur
-            elif line.startswith("--- a/"):
-                cur = line[6:]
+            name = line[4:].strip()
+            if name != "/dev/null":                    # also a C-quoted header ("a/we\"ird.py"): the check is still counted
+                name = name[1:-1] if name.startswith('"') and name.endswith('"') else name
+                cur = name[2:] if name[:2] in ("a/", "b/") else name
             continue
         if not line or line[0] not in "+-" or cur is None:
             continue
@@ -471,6 +545,7 @@ def _extra_targets(base: Snapshot, targets: Dict[str, Finding]) -> Set[str]:
 
 
 def fix(cfg: FixConfig) -> dict:
+    no_repo_hooks()                                    # the target repository's git configuration is never trusted
     repo = os.path.abspath(cfg.repo)
     if git(["status", "--porcelain"], repo).strip():
         raise RuntimeError("working tree is not clean; commit or stash first (the tool never touches your tree, but the baseline must be a commit)")
@@ -511,6 +586,7 @@ def fix(cfg: FixConfig) -> dict:
     result = {"branch": branch, "base": head, "rounds": [], "accepted_rounds": 0,
               "sandbox": {"requested": sb.requested, "effective": sb.effective, "label": sb.label(), "reason": sb.reason,
                           "scope_requested": cfg.sandbox_scope, "scope": scope}}
+    ledger.add({"event": "fix_start", "branch": branch, "base": head})   # verify-repair binds the report's branch/base to this record
     ledger.add({"event": "sandbox", "requested": sb.requested, "effective": sb.effective, "reason": sb.reason,
                 "scope_requested": cfg.sandbox_scope, "boxed": scope})
 
@@ -606,6 +682,7 @@ def fix(cfg: FixConfig) -> dict:
                 forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
                 fails += diff_gates(wt, head_before, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
                 diff = git(["diff", "HEAD"], wt)
+                diff_digest = patch_digest(wt, diff)           # v3, before staging: added files are still untracked here (as in fix-check)
                 diff_lines = sum(a + d for a, d in _numstat(wt).values())
                 new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, f"r{rnd}.sarif"), cfg.timeout, cfg.pass_env, f"round{rnd}", cfg.config_files, sb=ssb)
                 fails += scan_gates(cur_base, new_scan, set(targets))
@@ -657,7 +734,7 @@ def fix(cfg: FixConfig) -> dict:
                 verdict = "accepted" if not fails else "rejected"
                 entry = ledger.add({
                     "event": "round", "round": rnd, "verdict": verdict, "gate_failures": fails,
-                    "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": sha(diff),
+                    "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": diff_digest, "diff_digest_version": 3,
                     "scan_sha256": sha(json.dumps(sorted(new_scan.findings))), "agent_cmd": cfg.agent_cmd,
                     "targets_before": len(targets), "targets_after": len(set(targets) & set(new_scan.findings)),
                     "score_after": round(score(new_scan, w), 4), "security_tests": len(cfg.security_tests),
@@ -881,7 +958,8 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
         if not only:
             raise RuntimeError("the plan has no findings in scope; nothing to check")
     base_sha = git(["rev-parse", "--verify", "--end-of-options", base + "^{commit}"], repo).strip()
-    tip = git(["rev-parse", "--verify", "--end-of-options", branch + "^{commit}"], repo).strip()
+    bref = branch if (branch.startswith("refs/") or re.fullmatch(r"[0-9a-f]{40}", branch)) else "refs/heads/" + branch
+    tip = git(["rev-parse", "--verify", "--end-of-options", bref + "^{commit}"], repo).strip()   # never a same-named tag
     if base_sha == tip:
         raise RuntimeError("the branch has no commits on top of the base; nothing to check")
     if subprocess.run(["git", "merge-base", "--is-ancestor", base_sha, tip], cwd=repo, capture_output=True).returncode != 0:
@@ -959,6 +1037,8 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             allowed = {f.uri for f in targets.values()}
             forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
             fails = diff_gates(wt, base_sha, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
+            fails += [f"patch adds a file that matches an ignore rule (hidden from the scope gates): {n}" for n in ignored_additions(wt, base_sha, tip)]
+            fails += [f"patch changes a submodule pointer (not judged by the gates): {n}" for n in gitlink_changes(wt, base_sha, tip)]
             diff = git(["diff", "HEAD"], wt)
             diff_digest = patch_digest(wt, diff)                   # before `git add -A`: added files are still untracked here
             new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, "patched.sarif"), cfg.timeout, cfg.pass_env, tip[:10], cfg.config_files, sb=ssb)
@@ -990,7 +1070,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             accepted = not fails
             entry = ledger.add({"event": "fix_check", "verdict": "accepted" if accepted else "rejected", "gate_failures": fails,
                                 "plan_sha256": plan_sha256 if plan is not None else None,
-                                "diff_sha256": diff_digest, "diff_digest_version": 2, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
+                                "diff_sha256": diff_digest, "diff_digest_version": 3, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
                                 "targets_before": len(targets), "targets_after": len(remaining), "score_after": round(score(new_scan, w), 4),
                                 "security_tests": len(cfg.security_tests), "mutation_check": mutation_ok, "clean_checkout": clean_ok,
                                 "sandbox": sb.label(), "boxed": scope, "agent_isolation": HOST_AGENT_ISOLATION})

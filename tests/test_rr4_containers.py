@@ -50,3 +50,16 @@ class RealContainers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunnerTagReachesSandbox(unittest.TestCase):
+    def test_real_runner_tag_names_the_container(self):
+        # MR2-1 (Codex R2): the generated tag (48 chars) was longer than the sandbox accepted, so no container was ever named
+        from alharazin_security import execprofile as X
+        sb = S.Sandbox(requested="docker", image=IMG); sb.effective = "docker"
+        tag = RN.run_tag("0123456789abcdef0123456789abcdef")
+        with mock.patch.dict(os.environ, {"ALHARAZIN_RUN_TAG": tag}):
+            a = sb.wrap(["true"], "/tmp", workdir_mode="ro")
+        self.assertIn("--name", a)
+        self.assertTrue(a[a.index("--name") + 1].startswith(tag + "-"))
+        self.assertEqual(X.lint_docker_argv(a), [])

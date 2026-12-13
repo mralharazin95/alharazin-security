@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import re
 import shutil
 import subprocess
@@ -225,65 +226,122 @@ def _osv_sev(vuln: dict) -> str:
 _EXACT = re.compile(r"^v?(\d+(?:\.\d+){1,3}(?:[-+.][0-9A-Za-z.]+)?)$")
 
 
+_PIN_ECO = {"gem": "RubyGems", "composer": "Packagist", "npm": "npm", "maven": "Maven", "nuget": "NuGet", "cargo": "crates.io"}
+_MANIFESTS = ("Gemfile", "composer.json", "package.json", "build.gradle", "build.gradle.kts", "Cargo.toml")
+_MANIFEST_MAX = 1 << 20
+_CARGO_ATTRS = {"version", "package", "features", "default-features", "optional", "path", "git", "branch", "tag", "rev", "registry", "workspace",
+                "name", "edition", "authors", "license", "description", "resolver", "members"}
+
+
+def _read_manifest(p: str):
+    """A manifest's text, or None: never through a symlink (O_NOFOLLOW) and never more than 1 MiB."""
+    try:
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None                            # a FIFO or device named like a manifest: never read (it could block)
+            data = fh.read(_MANIFEST_MAX + 1)
+    except OSError:
+        return None
+    return None if len(data) > _MANIFEST_MAX else data.decode("utf-8", "replace")
+
+
 def manifest_pins(src: str) -> dict:
-    """Exact version pins from manifests that have no lockfile next to them: purl -> {name, version, file, line}. Ranges are ignored (their
-    resolved version is unknown without a lockfile)."""
+    """Exact version pins from manifests that have no lockfile next to them: purl -> {name, version, ecosystem, file, line, locations}.
+    Ranges are ignored (their resolved version is unknown without a lockfile). The same pin in two manifests keeps both locations."""
     out = {}
+
+    def put(kind, name, version, rel, line):
+        purl = f"pkg:{kind}/{name.replace(':', '/') if kind == 'maven' else name}@{version}"
+        e = out.setdefault(purl, {"name": name, "version": version, "ecosystem": _PIN_ECO[kind], "file": rel, "line": line, "locations": []})
+        e["locations"].append({"file": rel, "line": line})
+
+    def sect(d, key):
+        v = d.get(key) if isinstance(d, dict) else None
+        return v.items() if isinstance(v, dict) else ()
+
     for dp, dns, fns in os.walk(src):
         dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", "sdi-drift-out")]
         for fn in fns:
-            p = os.path.join(dp, fn); rel = normalize_path(os.path.relpath(p, src))
-            try:
-                text = (_io.oread(p, encoding="utf-8", errors="replace")
-                        if fn in ("Gemfile", "composer.json", "package.json", "build.gradle", "build.gradle.kts", "Cargo.toml") or fn.endswith(".csproj") else None)
-            except OSError:
+            if fn not in _MANIFESTS and not fn.endswith(".csproj"):
                 continue
+            p = os.path.join(dp, fn); rel = normalize_path(os.path.relpath(p, src))
+            text = _read_manifest(p)
             if text is None:
                 continue
             lines = text.splitlines()
             def line_of(needle):
                 return next((i + 1 for i, l in enumerate(lines) if needle in l), 0)
             if fn == "Gemfile" and "Gemfile.lock" not in fns:
-                for i, l in enumerate(lines, 1):
-                    m = re.match(r"""\s*gem\s+['"]([\w.-]+)['"]\s*,\s*['"](?:=\s*)?(\d[\w.]*)['"]""", l)
-                    if m:
-                        out[f"pkg:gem/{m.group(1)}@{m.group(2)}"] = {"name": m.group(1), "version": m.group(2), "file": rel, "line": i}
+                for i, l in enumerate(lines, 1):        # gem 'x', '1.2.3' / gem("x", "= 1.2.3")
+                    m = re.match(r"""\s*gem[\s(]+['"]([\w.-]+)['"]\s*,\s*['"](?:=\s*)?(\d[\w.]*)['"]""", l)
+                    if m and _EXACT.match(m.group(2)):
+                        put("gem", m.group(1), m.group(2), rel, i)
             elif fn == "composer.json" and "composer.lock" not in fns:
                 try:
                     d = json.loads(text)
                 except ValueError:
                     continue
-                for sect in ("require", "require-dev"):
-                    for name, ver in (d.get(sect) or {}).items():
+                for key in ("require", "require-dev"):
+                    for name, ver in sect(d, key):
                         m = _EXACT.match(str(ver).strip())
                         if "/" in name and m:
-                            out[f"pkg:composer/{name}@{m.group(1)}"] = {"name": name, "version": m.group(1), "file": rel, "line": line_of(f'"{name}"')}
+                            put("composer", name, m.group(1), rel, line_of(f'"{name}"'))
             elif fn in ("build.gradle", "build.gradle.kts") and not any(x in fns for x in ("gradle.lockfile", "verification-metadata.xml")):
                 for i, l in enumerate(lines, 1):        # implementation("group:artifact:1.2.3") with a literal version only
+                    if l.lstrip().startswith(("//", "/*", "*")):
+                        continue                         # comment lines only: "//" inside a URL on a code line is not a comment
                     for m in re.finditer(r"""["']([\w.\-]+):([\w.\-]+):(\d[\w.\-]*)["']""", l):
                         if _EXACT.match(m.group(3)):
-                            out[f"pkg:maven/{m.group(1)}/{m.group(2)}@{m.group(3)}"] = {"name": f"{m.group(1)}:{m.group(2)}", "version": m.group(3), "file": rel, "line": i}
+                            put("maven", f"{m.group(1)}:{m.group(2)}", m.group(3), rel, i)
             elif fn.endswith(".csproj") and "packages.lock.json" not in fns:
-                for i, l in enumerate(lines, 1):        # <PackageReference Include="X" Version="1.2.3" /> (NuGet resolves the lowest matching = the literal)
-                    m = re.search(r'PackageReference\s+Include="([\w.\-]+)"\s+Version="([^"]+)"', l)
-                    if m and _EXACT.match(m.group(2)):
-                        out[f"pkg:nuget/{m.group(1)}@{m.group(2)}"] = {"name": m.group(1), "version": m.group(2), "file": rel, "line": i}
+                for i, l in enumerate(lines, 1):        # Version="[1.2.3]" is exact; "1.2.3" is a minimum that NuGet resolves to 1.2.3 when it exists
+                    m = re.search(r'PackageReference\s+Include="([\w.\-]+)"\s+Version="\[?([^"\],]+)\]?"', l)
+                    if m and _EXACT.match(m.group(2)) and ("," not in l.split("Version=", 1)[1].split('"')[1]):
+                        put("nuget", m.group(1), m.group(2), rel, i)
             elif fn == "Cargo.toml" and "Cargo.lock" not in fns:
-                for i, l in enumerate(lines, 1):        # only "=x.y.z" is exact in Cargo; "x.y.z" is a semver range and is skipped
-                    m = re.match(r"""\s*([\w\-]+)\s*=\s*(?:"=\s*(\d[\w.\-]*)"|\{[^}]*version\s*=\s*"=\s*(\d[\w.\-]*)")""", l)
-                    if m:
-                        v = m.group(2) or m.group(3)
-                        out[f"pkg:cargo/{m.group(1)}@{v}"] = {"name": m.group(1), "version": v, "file": rel, "line": i}
+                table = None                             # [dependencies.foo] / [dev-dependencies.foo]: the crate is foo (or its package =)
+                tver = tpkg = None; tline = 0
+                def flush():
+                    if table and tver:
+                        put("cargo", tpkg or table, tver, rel, tline)
+                for i, l in enumerate(lines + ["[end]"], 1):   # only "=x.y.z" is exact in Cargo; "x.y.z" is a semver range and is skipped
+                    h = re.match(r"\s*\[([^\]]+)\]", l)
+                    if h:
+                        flush()
+                        dm = re.fullmatch(r"(?:.*\.)?(?:dev-|build-)?dependencies\.([\w\-]+)", h.group(1).strip())   # incl. target.'cfg(..)'.
+                        table, tver, tpkg, tline = (dm.group(1) if dm else None), None, None, 0
+                        continue
+                    if table:
+                        vm = re.match(r'\s*version\s*=\s*"=\s*(\d[\w.\-]*)"', l); pm = re.match(r'\s*package\s*=\s*"([\w\-]+)"', l)
+                        if vm: tver, tline = vm.group(1), i
+                        if pm: tpkg = pm.group(1)
+                        continue
+                    m = re.match(r"""\s*([\w\-]+)\s*=\s*(?:"=\s*(\d[\w.\-]*)"|\{([^}]*)\})""", l)
+                    if not m or m.group(1) in _CARGO_ATTRS:
+                        continue                         # a dependency attribute (version = ...) outside a recognised table is no crate
+                    v, name = m.group(2), m.group(1)
+                    if m.group(3) is not None:
+                        vm = re.search(r'version\s*=\s*"=\s*(\d[\w.\-]*)"', m.group(3))
+                        pm = re.search(r'package\s*=\s*"([\w\-]+)"', m.group(3))   # renamed dependency: the crate is `package`
+                        v, name = (vm.group(1) if vm else None), (pm.group(1) if pm else name)
+                    if v:
+                        put("cargo", name, v, rel, i)
             elif fn == "package.json" and not any(x in fns for x in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")):
                 try:
                     d = json.loads(text)
                 except ValueError:
                     continue
-                for sect in ("dependencies", "devDependencies"):
-                    for name, ver in (d.get(sect) or {}).items():
+                for key in ("dependencies", "devDependencies", "optionalDependencies"):
+                    start = line_of(f'"{key}"')
+                    for name, ver in sect(d, key):
                         m = _EXACT.match(str(ver).strip())
-                        if m:
-                            out[f"pkg:npm/{name}@{m.group(1)}"] = {"name": name, "version": m.group(1), "file": rel, "line": line_of(f'"{name}"')}
+                        if m:                            # the line inside this section, so the same pin in two sections keeps two lines
+                            ln = next((i + 1 for i, l in enumerate(lines) if i + 1 > start and f'"{name}"' in l), 0) or line_of(f'"{name}"')
+                            put("npm", name, m.group(1), rel, ln)
     return out
 
 
@@ -307,7 +365,7 @@ class OsvScanner(Adapter):
         argv = [self.binary, "scan", "source", "-r", "--format", "json", "--output-file", out]
         if self._pins:
             self._sbom = out + ".pins.cdx.json"
-            comps = [{"type": "library", "name": p["name"], "version": p["version"], "purl": purl} for purl, p in sorted(self._pins.items())]
+            comps = [{"type": "library", "name": p["name"], "version": p["version"], "purl": purl} for purl, p in sorted(self._pins.items())]  # one per purl
             _io.jdump({"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": comps}, self._sbom, "w", encoding="utf-8")
             argv += ["-L", self._sbom]
         return argv + ["."]
@@ -332,20 +390,21 @@ class OsvScanner(Adapter):
                     published = any(_osv_cwe(v) == cwe and (v.get("database_specific") or {}).get("cwe_ids") for v in vs)
                     sev = max((_osv_sev(v) for v in vs), key=lambda s: ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL").index(s), default="MEDIUM")
                     label = f"{pkg['name']} {pkg['version']}: {ids[0] if ids else 'advisory'}"
-                    ffn, line, extra = fn, 0, {}
-                    if from_pins:
-                        pin = next((p for p in pins.values() if p["name"].lower() == pkg["name"].lower() and p["version"] == pkg["version"]), None)
-                        if pin:
-                            ffn, line = pin["file"], pin["line"]
+                    locs, extra = [(fn, 0)], {}
+                    if from_pins:                      # every manifest location of this exact pin, same ecosystem only
+                        hit = [p for p in pins.values() if p["name"].lower() == pkg["name"].lower() and p["version"] == pkg["version"]
+                               and p.get("ecosystem") == pkg.get("ecosystem")]
+                        locs = [(l["file"], l["line"]) for p in hit for l in p["locations"]] or locs
                         extra = {"applicability": "exact version pinned in the manifest; no lockfile, so transitive dependencies were not analysed"}
                     extra = dict(extra, cwe_source="tool" if published else "adapter_default")
-                    fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"])
-                    if fid in seen:
-                        continue                         # osv-scanner can list the same group twice for one package: one record only
-                    seen.add(fid)
-                    res.append(NFinding(fid, "osv-scanner", "dependencies", ids[0] if ids else "OSV", cwe, sev, ffn, line, label[:300],
-                                        evidence=dict({"package": pkg["name"].lower(), "version": pkg["version"], "ecosystem": pkg.get("ecosystem"),
-                                                       "advisories": aliases}, **extra)))
+                    for ffn, line in locs:
+                        fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"] + (f":{line}" if from_pins else ""))
+                        if fid in seen:
+                            continue                     # osv-scanner can list the same group twice for one package: one record only
+                        seen.add(fid)
+                        res.append(NFinding(fid, "osv-scanner", "dependencies", ids[0] if ids else "OSV", cwe, sev, ffn, line, label[:300],
+                                            evidence=dict({"package": pkg["name"].lower(), "version": pkg["version"], "ecosystem": pkg.get("ecosystem"),
+                                                           "advisories": aliases}, **extra)))
         return res, {"cwe_coverage": {1395, 1104, 1026, 937}, "ruleset_hash": "osv-database-live"}
 
 

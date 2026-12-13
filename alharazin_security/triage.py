@@ -52,6 +52,8 @@ _SEV = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 _MAX_PY = 2 << 20
 
 
+DEP_CWES = ("CWE-1395", "CWE-1104", "CWE-937", "CWE-1035")   # dependency track, whatever the category says
+
 def _safe_file(repo: str, rel: str) -> Optional[str]:
     parts = (rel or "").replace("\\", "/").split("/")
     if not rel or rel.startswith("/") or ".." in parts:
@@ -79,6 +81,8 @@ def _read_at(dfd: int, name: str) -> Optional[str]:
             if not c:
                 break
             chunks.append(c); n += len(c)
+    except OSError:
+        return None                                     # unreadable: no rule applies, the finding is kept (never aborts triage)
     finally:
         os.close(fd)
     return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
@@ -98,6 +102,8 @@ def _read(p: str) -> Optional[str]:
             if not c:
                 break
             chunks.append(c); n += len(c)
+    except OSError:
+        return None
     finally:
         os.close(fd)
     return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
@@ -171,6 +177,8 @@ def _read_rel(repo: str, rel: str) -> Optional[str]:
             if not c:
                 break
             chunks.append(c); n += len(c)
+    except OSError:
+        return None
     finally:
         os.close(ffd)
     return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
@@ -378,7 +386,7 @@ def annotate_pipeline(findings: List[Dict], raw: List[Dict]) -> None:
     for f in findings:
         ev = _ev(f)
         track = (TRACK_OF_CATEGORY.get(str(f.get("category") or "").lower())
-                 or ("dependency" if f.get("cwe") in ("CWE-1395", "CWE-1104", "CWE-937", "CWE-1035") else None)
+                 or ("dependency" if f.get("cwe") in DEP_CWES else None)
                  or ("business_logic" if f.get("cwe") in _BL else "code"))
         ev["track"] = track
         if f.get("verdict") == "confirmed":

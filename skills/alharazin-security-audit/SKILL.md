@@ -76,7 +76,8 @@ needs their explicit go-ahead).
 
 1. Scope and authorization: confirm the directory to audit and give the message above.
 2. Architecture reconnaissance: `alharazin-security recon --repo . --out sdi-drift-out`.
-3. Deterministic scanners (optional): `alharazin-security scan` when the tools exist. If one is missing, say so; its absence is not a clean result.
+3. Deterministic scanners (optional): `alharazin-security scan` when the tools exist, without `--tools`, so every installed scanner runs
+   (never narrow the list yourself: dependency and IaC scanners decide on their own whether the project has inputs for them). If one is missing, say so; its absence is not a clean result.
 4. Candidate discovery: phases 0 to 2 below, reading only. One candidate per root cause: when two of your candidates describe the same
    weakness at the same place, submit one. Report the sink line as `line` and name the source/handler in `evidence.source-trace`.
 5. Candidate review: phase 3 below (fresh verifier pass). Without a trusted runner, nothing is `confirmed`.
