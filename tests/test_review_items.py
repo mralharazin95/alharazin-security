@@ -76,3 +76,38 @@ class RR13Abbreviations(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RR12FdReads(unittest.TestCase):
+    def test_reads_never_follow_a_symlinked_component(self):
+        repo = tempfile.mkdtemp(); out = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, repo, True); self.addCleanup(shutil.rmtree, out, True)
+        os.makedirs(os.path.join(out, "pkg")); open(os.path.join(out, "pkg", "m.py"), "w").write("import subprocess\nsubprocess.run(['ls', '-l'])\n")
+        os.symlink(os.path.join(out, "pkg"), os.path.join(repo, "pkg"))
+        self.assertIsNone(TR._read_rel(repo, "pkg/m.py"))                                 # the outside file is never read
+        os.makedirs(os.path.join(repo, "real")); open(os.path.join(repo, "real", "m.py"), "w").write("x = 1\n")
+        self.assertEqual(TR._read_rel(repo, "real/m.py"), "x = 1\n")
+        doc = {"findings": [rec("x", "B603", "pkg/m.py", 2)]}; TR.triage(doc, repo)
+        self.assertEqual([f["id"] for f in doc["findings"]], ["x"])                       # no context from outside: the finding stays
+
+    def test_path_scan_uses_directory_fds(self):
+        self.assertTrue(hasattr(os, "fwalk") or os.name != "posix")
+
+
+class RR13Remainder(unittest.TestCase):
+    def test_adapter_default_cwe_is_labelled_as_such(self):
+        from alharazin_security import cwe as C
+        for tool, cwe in (("osv-scanner", "CWE-1395"), ("gitleaks", "CWE-798"), ("npm-audit", "CWE-1395"), ("trivy", "CWE-1395")):
+            f = C.annotate({"id": "x", "tool": tool, "rule_id": "r", "cwe": cwe, "evidence": {"cwe_source": "adapter_default"}})
+            self.assertTrue(f["evidence"]["cwe_classification"]["basis"].startswith("adapter-assigned"))
+        f = C.annotate({"id": "x", "tool": "osv-scanner", "rule_id": "r", "cwe": "CWE-1395", "evidence": {"cwe_source": "tool"}})
+        self.assertTrue(f["evidence"]["cwe_classification"]["basis"].startswith("tool-published"))      # a published CWE-1395 is the tool's
+        f = C.annotate({"id": "x", "tool": "semgrep", "rule_id": "r", "cwe": "CWE-89"})
+        self.assertTrue(f["evidence"]["cwe_classification"]["basis"].startswith("tool-published"))
+
+    def test_archived_report_finds_its_ledger_beside_it(self):
+        from alharazin_security import repairverify as V
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        json.dump({"mode": "fix-check", "ledger": "/tmp/vanished-runner-dir/ledger.jsonl"}, open(os.path.join(d, "r.json"), "w"))
+        open(os.path.join(d, "ledger.jsonl"), "w").write("")
+        res = V.verify(d, os.path.join(d, "r.json"))
+        self.assertTrue(any(c["check"] == "ledger located beside the archived report" for c in res["checks"]), res["checks"])

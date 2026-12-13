@@ -38,7 +38,10 @@ def annotate(f: Dict) -> Dict:
     key = f"{f.get('tool')}:{f.get('rule_id')}"
     rule = _P["scanner_rules"].get(key)
     tri = ev.get("triage") if isinstance(ev.get("triage"), dict) else {}
-    if tri.get("reclassified_from"):
+    # provenance as the adapter recorded it (independent review: guessing from tool/value pairs mislabels published CWE-1395 and misses npm/trivy)
+    if ev.get("cwe_source") == "adapter_default":
+        basis = "adapter-assigned default for this tool (the tool output carried no CWE; RR-13)"
+    elif tri.get("reclassified_from"):
         basis = f"triage-reclassified from the tool's {tri['reclassified_from']} (rule {tri.get('rule')}; needs review)"
     elif f.get("tool") in AGENT_TOOLS or f.get("category") == "manual":
         basis = "agent-asserted (inferred, needs review)"

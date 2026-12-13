@@ -48,6 +48,8 @@ class Base(unittest.TestCase):
         self.ev = os.path.join(self.d, "evidence"); self.spool = os.path.join(self.repo, "sdi-drift-out", "runner")
         self.stub = os.path.join(self.d, "stub.py"); open(self.stub, "w").write(STUB)
         self.n = 0
+        from unittest import mock                              # container cleanup is tested against real Docker in test_rr4_containers
+        p = mock.patch.object(RN, "remove_tagged_containers", return_value=[]); p.start(); self.addCleanup(p.stop)
 
     def set_plan(self, doc):
         self.plan_text = json.dumps(doc); open(self.plan, "w").write(self.plan_text)
@@ -98,7 +100,7 @@ class Accepted(Base):
         self.assertEqual(rec["app"], "v = 2\n"); self.assertEqual(rec["plan"], self.plan_text); self.assertEqual(rec["env_docker"], DOCKER)
         self.assertNotIn("SECRET_TOKEN_FOR_TEST", rec["env"])
         self.assertLessEqual(set(rec["env"]) - {"__CF_USER_TEXT_ENCODING", "PWD", "SHLVL", "_", "LC_CTYPE"},
-                             {"PATH", "LANG", "HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "PYTHONSAFEPATH", "PYTHONNOUSERSITE", "DOCKER_HOST"})
+                             {"PATH", "LANG", "HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "PYTHONSAFEPATH", "PYTHONNOUSERSITE", "DOCKER_HOST", "ALHARAZIN_RUN_TAG"})
         self.assertTrue(os.path.exists(os.path.join(self.ev, "runs", r["nonce"], "out", "fix-check", "verify-called")))
         self.assertEqual(os.listdir(os.path.join(self.spool, "requests")), [])
         ok, probs = RN.verify_audit(self.ev, self.kb(), cfg.last_head); self.assertTrue(ok, probs)

@@ -265,6 +265,17 @@ def brief_markdown(b: dict) -> str:
 
 
 # ---------------------------------------------------------------- gates
+def patch_digest(wt: str, diff: Optional[str] = None) -> str:
+    """Digest v2 of the judged patch: the tracked diff against HEAD plus every untracked added file (path and content hash). v1 hashed the
+    tracked diff only, so two revisions differing only in added files had the same digest (independent review, maturity round)."""
+    h = hashlib.sha256()
+    h.update((git(["diff", "HEAD"], wt) if diff is None else diff).encode())
+    for path in sorted(git(["ls-files", "--others", "--exclude-standard"], wt).splitlines()):
+        with open(os.path.join(wt, path), "rb") as fh:
+            h.update(b"\0added\0" + path.encode() + b"\0" + hashlib.sha256(fh.read()).hexdigest().encode())
+    return h.hexdigest()
+
+
 def _numstat(wt: str) -> Dict[str, tuple]:
     out = {}
     for line in git(["diff", "--numstat", "HEAD"], wt).splitlines():
@@ -949,6 +960,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
             fails = diff_gates(wt, base_sha, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
             diff = git(["diff", "HEAD"], wt)
+            diff_digest = patch_digest(wt, diff)                   # before `git add -A`: added files are still untracked here
             new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, "patched.sarif"), cfg.timeout, cfg.pass_env, tip[:10], cfg.config_files, sb=ssb)
             fails += scan_gates(base_scan, new_scan, set(targets))
             git(["add", "-A"], wt)  # as in `fix`: stage the patch so the post-test clean only removes test byproducts
@@ -978,7 +990,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             accepted = not fails
             entry = ledger.add({"event": "fix_check", "verdict": "accepted" if accepted else "rejected", "gate_failures": fails,
                                 "plan_sha256": plan_sha256 if plan is not None else None,
-                                "diff_sha256": sha(diff), "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
+                                "diff_sha256": diff_digest, "diff_digest_version": 2, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
                                 "targets_before": len(targets), "targets_after": len(remaining), "score_after": round(score(new_scan, w), 4),
                                 "security_tests": len(cfg.security_tests), "mutation_check": mutation_ok, "clean_checkout": clean_ok,
                                 "sandbox": sb.label(), "boxed": scope, "agent_isolation": HOST_AGENT_ISOLATION})

@@ -15,7 +15,7 @@ if grep -Eiq "\.\.\. skipped|skipped=" "$log"; then echo "::error::mandatory tes
 if grep -Eq "Exception in thread ." "$log"; then echo "::error::uncaught exception in a thread (see log)"; exit 94; fi
 # socketserver catches handler exceptions and prints "Exception occurred during processing of request"; one whose traceback goes through the
 # egress proxy is a proxy crash (independent review of R17-CI-1). Test fixtures (e.g. the fake upstream) may legitimately print this line.
-if grep -A40 "Exception occurred during processing of request" "$log" | grep -q "r17/egress_proxy.py"; then echo "::error::egress proxy handler crashed (see log)"; exit 95; fi
+if ! bash "$(dirname "$0")/proxy_crash_check.sh" "$log"; then echo "::error::egress proxy handler crashed (see log)"; exit 95; fi
 n=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in.*/\1/p' "$log" | tail -1)
 if [ -z "$n" ]; then echo "::error::no test summary found"; exit 93; fi
 echo "executed=$n"

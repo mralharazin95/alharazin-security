@@ -8,6 +8,7 @@ read-only root, bounded memory and processes). By default (scope 'tests') the sc
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -46,7 +47,13 @@ class Sandbox:
         vols: List[str] = []
         for host, cont, mode in (mounts or []):
             vols += ["-v", f"{host}:{cont}:{mode}"]
-        return [self.binary, "run", "--rm", "--network", network, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        name = []
+        tag = os.environ.get("ALHARAZIN_RUN_TAG", "")
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{3,40}", tag):
+            # RR-4: a run tag set by the trusted runner names every container, so the runner can remove ones that outlive its timeout
+            import secrets as _secrets
+            name = ["--name", f"{tag}-{_secrets.token_hex(4)}"]
+        return [self.binary, "run", "--rm"] + name + ["--network", network, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--pids-limit", "256", "--memory", "1g", "--cpus", "2", "--read-only", "--tmpfs", f"{tmp}:rw,size=256m",
                 "-u", f"{uid}:{gid}", "-e", f"HOME={tmp}", "-v", f"{workdir}:/work:{workdir_mode}"] + vols + ["-w", "/work", image or self.image] + argv
 

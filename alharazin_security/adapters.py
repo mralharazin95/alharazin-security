@@ -204,7 +204,7 @@ class Gitleaks(Adapter):
             # redacted: never store the secret itself, only where it is and which rule fired
             res.append(NFinding(make_id("gitleaks", it["RuleID"], fn, str(it.get("StartLine"))), "gitleaks", "secrets", it["RuleID"], "CWE-798",
                                 "HIGH", fn, int(it.get("StartLine", 0)), (it.get("Description") or "Secret detected")[:200],
-                                evidence={"redacted": True, "entropy": it.get("Entropy")}))
+                                evidence={"redacted": True, "entropy": it.get("Entropy"), "cwe_source": "adapter_default"}))
         return res, {"cwe_coverage": {798, 259, 321}, "ruleset_hash": "gitleaks-default"}
 
 
@@ -222,25 +222,105 @@ def _osv_sev(vuln: dict) -> str:
     return _sev_from_label(s) if s else "MEDIUM"
 
 
+_EXACT = re.compile(r"^v?(\d+(?:\.\d+){1,3}(?:[-+.][0-9A-Za-z.]+)?)$")
+
+
+def manifest_pins(src: str) -> dict:
+    """Exact version pins from manifests that have no lockfile next to them: purl -> {name, version, file, line}. Ranges are ignored (their
+    resolved version is unknown without a lockfile)."""
+    out = {}
+    for dp, dns, fns in os.walk(src):
+        dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", "sdi-drift-out")]
+        for fn in fns:
+            p = os.path.join(dp, fn); rel = normalize_path(os.path.relpath(p, src))
+            try:
+                text = (_io.oread(p, encoding="utf-8", errors="replace")
+                        if fn in ("Gemfile", "composer.json", "package.json", "build.gradle", "build.gradle.kts", "Cargo.toml") or fn.endswith(".csproj") else None)
+            except OSError:
+                continue
+            if text is None:
+                continue
+            lines = text.splitlines()
+            def line_of(needle):
+                return next((i + 1 for i, l in enumerate(lines) if needle in l), 0)
+            if fn == "Gemfile" and "Gemfile.lock" not in fns:
+                for i, l in enumerate(lines, 1):
+                    m = re.match(r"""\s*gem\s+['"]([\w.-]+)['"]\s*,\s*['"](?:=\s*)?(\d[\w.]*)['"]""", l)
+                    if m:
+                        out[f"pkg:gem/{m.group(1)}@{m.group(2)}"] = {"name": m.group(1), "version": m.group(2), "file": rel, "line": i}
+            elif fn == "composer.json" and "composer.lock" not in fns:
+                try:
+                    d = json.loads(text)
+                except ValueError:
+                    continue
+                for sect in ("require", "require-dev"):
+                    for name, ver in (d.get(sect) or {}).items():
+                        m = _EXACT.match(str(ver).strip())
+                        if "/" in name and m:
+                            out[f"pkg:composer/{name}@{m.group(1)}"] = {"name": name, "version": m.group(1), "file": rel, "line": line_of(f'"{name}"')}
+            elif fn in ("build.gradle", "build.gradle.kts") and not any(x in fns for x in ("gradle.lockfile", "verification-metadata.xml")):
+                for i, l in enumerate(lines, 1):        # implementation("group:artifact:1.2.3") with a literal version only
+                    for m in re.finditer(r"""["']([\w.\-]+):([\w.\-]+):(\d[\w.\-]*)["']""", l):
+                        if _EXACT.match(m.group(3)):
+                            out[f"pkg:maven/{m.group(1)}/{m.group(2)}@{m.group(3)}"] = {"name": f"{m.group(1)}:{m.group(2)}", "version": m.group(3), "file": rel, "line": i}
+            elif fn.endswith(".csproj") and "packages.lock.json" not in fns:
+                for i, l in enumerate(lines, 1):        # <PackageReference Include="X" Version="1.2.3" /> (NuGet resolves the lowest matching = the literal)
+                    m = re.search(r'PackageReference\s+Include="([\w.\-]+)"\s+Version="([^"]+)"', l)
+                    if m and _EXACT.match(m.group(2)):
+                        out[f"pkg:nuget/{m.group(1)}@{m.group(2)}"] = {"name": m.group(1), "version": m.group(2), "file": rel, "line": i}
+            elif fn == "Cargo.toml" and "Cargo.lock" not in fns:
+                for i, l in enumerate(lines, 1):        # only "=x.y.z" is exact in Cargo; "x.y.z" is a semver range and is skipped
+                    m = re.match(r"""\s*([\w\-]+)\s*=\s*(?:"=\s*(\d[\w.\-]*)"|\{[^}]*version\s*=\s*"=\s*(\d[\w.\-]*)")""", l)
+                    if m:
+                        v = m.group(2) or m.group(3)
+                        out[f"pkg:cargo/{m.group(1)}@{v}"] = {"name": m.group(1), "version": v, "file": rel, "line": i}
+            elif fn == "package.json" and not any(x in fns for x in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")):
+                try:
+                    d = json.loads(text)
+                except ValueError:
+                    continue
+                for sect in ("dependencies", "devDependencies"):
+                    for name, ver in (d.get(sect) or {}).items():
+                        m = _EXACT.match(str(ver).strip())
+                        if m:
+                            out[f"pkg:npm/{name}@{m.group(1)}"] = {"name": name, "version": m.group(1), "file": rel, "line": line_of(f'"{name}"')}
+    return out
+
+
 class OsvScanner(Adapter):
     name, category, binary = "osv-scanner", "dependencies", "osv-scanner"
     ok_exit = (0, 1)
+
+    _LOCK_OF = {"Gemfile": "Gemfile.lock", "composer.json": "composer.lock", "package.json": ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")}
 
     def targets_present(self, src):
         names = ("requirements", "package-lock.json", "poetry.lock", "Pipfile.lock", "go.mod", "Cargo.lock", "pom.xml", "yarn.lock", "composer.lock", "Gemfile.lock", "uv.lock", "pnpm-lock.yaml")
         for _, _, files in os.walk(src):
             if any(f.startswith(names[0]) and f.endswith(".txt") or f in names[1:] for f in files):
                 return True
-        return False
+        return bool(manifest_pins(src))
 
     def argv(self, src, out):
-        return [self.binary, "scan", "source", "-r", "--format", "json", "--output-file", out, "."]
+        # Manifests without a lockfile (Gemfile, composer.json, package.json) are not scanned by osv-scanner. Their EXACT version pins are
+        # written to a CycloneDX SBOM that osv-scanner reads like a lockfile; findings point back at the manifest line (maturity round).
+        self._pins = manifest_pins(src)
+        argv = [self.binary, "scan", "source", "-r", "--format", "json", "--output-file", out]
+        if self._pins:
+            self._sbom = out + ".pins.cdx.json"
+            comps = [{"type": "library", "name": p["name"], "version": p["version"], "purl": purl} for purl, p in sorted(self._pins.items())]
+            _io.jdump({"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": comps}, self._sbom, "w", encoding="utf-8")
+            argv += ["-L", self._sbom]
+        return argv + ["."]
 
     def parse(self, out, src):
         doc = _io.jload(out, encoding="utf-8")
-        res = []
+        res, seen = [], set()
+        pins = getattr(self, "_pins", {}) or {}
+        sbom = os.path.realpath(getattr(self, "_sbom", "") or "/nonexistent")
         for r in doc.get("results", []):
-            fn = normalize_path(os.path.relpath(r["source"]["path"], src) if os.path.isabs(r["source"]["path"]) else r["source"]["path"])
+            path = r["source"]["path"]
+            from_pins = os.path.isabs(path) and os.path.realpath(path) == sbom
+            fn = normalize_path(os.path.relpath(os.path.realpath(path), os.path.realpath(src)) if os.path.isabs(path) else path)
             for pk in r.get("packages", []):
                 pkg = pk["package"]
                 vulns = {v["id"]: v for v in pk.get("vulnerabilities", [])}
@@ -249,11 +329,23 @@ class OsvScanner(Adapter):
                     vs = [vulns[i] for i in ids if i in vulns]
                     aliases = sorted(set(ids) | {a for v in vs for a in (v.get("aliases") or [])})
                     cwe = next((c for c in (_osv_cwe(v) for v in vs) if c != DEP_CWE), DEP_CWE)
+                    published = any(_osv_cwe(v) == cwe and (v.get("database_specific") or {}).get("cwe_ids") for v in vs)
                     sev = max((_osv_sev(v) for v in vs), key=lambda s: ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL").index(s), default="MEDIUM")
                     label = f"{pkg['name']} {pkg['version']}: {ids[0] if ids else 'advisory'}"
-                    res.append(NFinding(make_id("osv-scanner", ",".join(sorted(ids)), fn, pkg["name"] + "@" + pkg["version"]), "osv-scanner", "dependencies",
-                                        ids[0] if ids else "OSV", cwe, sev, fn, 0, label[:300],
-                                        evidence={"package": pkg["name"].lower(), "version": pkg["version"], "ecosystem": pkg.get("ecosystem"), "advisories": aliases}))
+                    ffn, line, extra = fn, 0, {}
+                    if from_pins:
+                        pin = next((p for p in pins.values() if p["name"].lower() == pkg["name"].lower() and p["version"] == pkg["version"]), None)
+                        if pin:
+                            ffn, line = pin["file"], pin["line"]
+                        extra = {"applicability": "exact version pinned in the manifest; no lockfile, so transitive dependencies were not analysed"}
+                    extra = dict(extra, cwe_source="tool" if published else "adapter_default")
+                    fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"])
+                    if fid in seen:
+                        continue                         # osv-scanner can list the same group twice for one package: one record only
+                    seen.add(fid)
+                    res.append(NFinding(fid, "osv-scanner", "dependencies", ids[0] if ids else "OSV", cwe, sev, ffn, line, label[:300],
+                                        evidence=dict({"package": pkg["name"].lower(), "version": pkg["version"], "ecosystem": pkg.get("ecosystem"),
+                                                       "advisories": aliases}, **extra)))
         return res, {"cwe_coverage": {1395, 1104, 1026, 937}, "ruleset_hash": "osv-database-live"}
 
 
@@ -290,7 +382,8 @@ class PipAudit(Adapter):
                 adv = sorted({v["id"], *v.get("aliases", [])})
                 res.append(NFinding(make_id("pip-audit", v["id"], "requirements", d["name"] + "@" + d["version"]), "pip-audit", "dependencies", v["id"], DEP_CWE,
                                     "MEDIUM", "requirements.txt", 0, f"{d['name']} {d['version']}: {v['id']}"[:300],
-                                    evidence={"package": d["name"].lower(), "version": d["version"], "advisories": adv, "fix_versions": v.get("fix_versions", [])}))
+                                    evidence={"package": d["name"].lower(), "version": d["version"], "advisories": adv, "fix_versions": v.get("fix_versions", []),
+                                              "cwe_source": "adapter_default"}))
         return res, {"cwe_coverage": {1395, 1104, 1026, 937}, "ruleset_hash": "pypa-advisory-live"}
 
 
@@ -348,7 +441,8 @@ class NpmAudit(Adapter):
             urls = sorted({a.get("url", "") for a in advs if a.get("url")})
             res.append(NFinding(make_id("npm-audit", name, "package-lock.json", v.get("range", "")), "npm-audit", "dependencies", name, cwe,
                                 _sev_from_label(v.get("severity")), "package-lock.json", 0, f"{name} {v.get('range','')}: {len(advs)} advisories (direct={v.get('isDirect')})"[:300],
-                                evidence={"package": name.lower(), "advisories": sorted({u.rsplit('/', 1)[-1] for u in urls}), "fix_available": bool(v.get("fixAvailable"))}))
+                                evidence={"package": name.lower(), "advisories": sorted({u.rsplit('/', 1)[-1] for u in urls}), "fix_available": bool(v.get("fixAvailable")),
+                                          "cwe_source": "tool" if cwes else "adapter_default"}))
         return res, {"cwe_coverage": {1395, 1104, 1026}, "ruleset_hash": "npm-advisory-live"}
 
 
@@ -429,7 +523,8 @@ class Trivy(Adapter):
                 res.append(NFinding(make_id("trivy", v["VulnerabilityID"], tgt, v.get("PkgName", "")), "trivy", "dependencies", v["VulnerabilityID"],
                                     cwes[0] if cwes else DEP_CWE, _sev_from_label(v.get("Severity")), tgt, 0,
                                     f"{v.get('PkgName')} {v.get('InstalledVersion')}: {v.get('Title') or v['VulnerabilityID']}"[:300],
-                                    evidence={"package": str(v.get("PkgName", "")).lower(), "fixed_version": v.get("FixedVersion", "")}))
+                                    evidence={"package": str(v.get("PkgName", "")).lower(), "fixed_version": v.get("FixedVersion", ""),
+                                              "cwe_source": "tool" if cwes else "adapter_default"}))
             for m in r.get("Misconfigurations") or []:
                 line = int(((m.get("CauseMetadata") or {}).get("StartLine")) or 0)
                 res.append(NFinding(make_id("trivy", m["ID"], tgt, str(line)), "trivy", "iac", m["ID"], "_UNKNOWN_",

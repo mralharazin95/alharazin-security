@@ -40,14 +40,18 @@ def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
     return True, out, f"{len(out)} entries, chain intact" + (", MAC verified" if key is not None else " (no key: hash chain only)")
 
 
-def _diff_sha(repo: str, parent: str, commit: str) -> str:
-    """The diff the gates judged: the commit's tree on top of its parent, edits unstaged and added files untracked."""
+def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
+    """The diff the gates judged: the commit's tree on top of its parent, edits unstaged and added files untracked. version 2 (fix-check since
+    the maturity round) also binds added files; version 1 ledgers are still checked with the old digest."""
     with tempfile.TemporaryDirectory() as tmp:
         wt = os.path.join(tmp, "wt")
         _git(repo, "worktree", "add", "--detach", wt, parent)
         try:
             _git(wt, "checkout", "--no-overlay", commit, "--", ".")
             _git(wt, "reset", "-q")
+            if version >= 2:
+                from .repair import patch_digest
+                return patch_digest(wt)
             return hashlib.sha256(_git(wt, "diff", "HEAD").encode()).hexdigest()
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", wt], cwd=repo, capture_output=True)
@@ -64,6 +68,13 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
         rep = json.load(fh)
     mode = rep.get("mode", "fix")
     lp = rep.get("ledger") or os.path.join(os.path.dirname(os.path.abspath(report_path)), "ledger.jsonl")
+    if not os.path.isfile(lp):
+        # RR-13: an archived report (e.g. copied out of the trusted runner's temporary directory) keeps the ledger next to it; the chain and
+        # MAC checks below still decide whether that ledger is the right one
+        beside = os.path.join(os.path.dirname(os.path.abspath(report_path)), os.path.basename(lp))
+        if os.path.isfile(beside) and not os.path.islink(beside) and not os.path.islink(os.path.dirname(beside)):
+            add("ledger located beside the archived report", True, beside)
+            lp = beside
     if not os.path.isfile(lp):
         add("ledger present", False, f"not found: {lp}")
         return {"ok": False, "mode": mode, "checks": checks}
@@ -97,11 +108,17 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
         add("report verdict equals ledger", bool(rep.get("accepted")) == (e.get("verdict") == "accepted"), e.get("verdict"))
         add("accepted", e.get("verdict") == "accepted", "; ".join(e.get("gate_failures") or []) or "all gates passed")
         tip, base = rep.get("tip", ""), rep.get("base", "")
+        st = starts[0] if len(starts) == 1 else {}
+        # independent review (maturity): the report's commits must be the ones the ledger recorded at the start of the check
+        add("report commits equal the ledger start record", len(starts) == 1 and st.get("base") == base and st.get("tip") == tip
+            and st.get("branch") == rep.get("branch"), f"ledger {str(st.get('base'))[:12]}..{str(st.get('tip'))[:12]} {st.get('branch')}")
         now = resolve(rep.get("branch", ""))
         add("branch still points at the verified commit", now == tip, f"verified {tip[:12]}, now {(now or 'missing')[:12]}")
         if resolve(tip) and resolve(base):
-            got = _diff_sha(repo, base, tip)
-            add("patch recomputed from git matches the ledger", got == e.get("diff_sha256"), got[:16])
+            ver = int(e.get("diff_digest_version") or 1)
+            got = _diff_sha(repo, base, tip, ver)
+            add("patch recomputed from git matches the ledger", got == e.get("diff_sha256"),
+                got[:16] + ("" if ver >= 2 else " (digest v1: added files are not bound; re-run fix-check for a v2 digest)"))
         else:
             add("verified commits still exist", False, "base or tip no longer resolves")
     else:

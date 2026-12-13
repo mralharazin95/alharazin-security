@@ -65,6 +65,25 @@ def _safe_file(repo: str, rel: str) -> Optional[str]:
     return cur if os.path.isfile(cur) else None
 
 
+def _read_at(dfd: int, name: str) -> Optional[str]:
+    try:
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""                                   # not a regular file (FIFO, device): nothing to read, no signal
+        chunks, n = [], 0
+        while n <= _MAX_PY:                             # os.read may return fewer bytes than asked: read to the end
+            c = os.read(fd, 1 << 16)
+            if not c:
+                break
+            chunks.append(c); n += len(c)
+    finally:
+        os.close(fd)
+    return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
+
+
 def _read(p: str) -> Optional[str]:
     try:
         fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
@@ -123,11 +142,44 @@ class _File:
         return out
 
 
+def _read_rel(repo: str, rel: str) -> Optional[str]:
+    """RR-12: open every component relative to its parent directory with O_NOFOLLOW (no path-based check-then-use), so a component swapped for
+    a symlink between check and use cannot redirect the read outside the repository."""
+    parts = (rel or "").replace("\\", "/").split("/")
+    if not rel or rel.startswith("/") or ".." in parts or "" in parts:
+        return None
+    flags_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(os.path.realpath(repo), flags_dir)
+    except OSError:
+        return None
+    try:
+        for comp in parts[:-1]:
+            nfd = os.open(comp, flags_dir, dir_fd=fd)
+            os.close(fd); fd = nfd
+        ffd = os.open(parts[-1], os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=fd)
+    except (OSError, ValueError, NotImplementedError):            # NUL in a scanner-supplied name, unsupported dir_fd: no read, no leak
+        os.close(fd)
+        return None
+    os.close(fd)
+    try:
+        if not stat.S_ISREG(os.fstat(ffd).st_mode):
+            return None
+        chunks, n = [], 0
+        while n <= _MAX_PY:
+            c = os.read(ffd, 1 << 16)
+            if not c:
+                break
+            chunks.append(c); n += len(c)
+    finally:
+        os.close(ffd)
+    return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
+
+
 def _load(repo: str, rel: str, cache: Dict) -> Optional[_File]:
     if rel not in cache:
         f = None
-        p = _safe_file(repo, rel) if (rel or "").endswith(".py") else None
-        src = _read(p) if p else None
+        src = _read_rel(repo, rel) if (rel or "").endswith(".py") and os.open is not None else None
         if src is not None:
             try:
                 f = _File(ast.parse(src))
@@ -171,20 +223,22 @@ def _path_touched(repo: str, cache: Dict) -> bool:
     key = "\0path-touched"
     if key not in cache:
         hit, seen = False, 0
-        for dp, dns, fns in os.walk(os.path.realpath(repo), followlinks=False):
+        errors = []
+        walker = os.fwalk(os.path.realpath(repo), follow_symlinks=False, onerror=errors.append) if hasattr(os, "fwalk") else \
+            ((dp, dns, fns, None) for dp, dns, fns in os.walk(os.path.realpath(repo), followlinks=False))
+        for dp, dns, fns, dfd in walker:                 # RR-12: fd-based walk, files opened relative to their directory fd
             dns[:] = [d for d in dns if not d.startswith(".") and d not in ("node_modules", "sdi-drift-out")]
             for fn in fns:
-                p = os.path.join(dp, fn)
-                if not fn.endswith(".py") or os.path.islink(p):
+                if not fn.endswith(".py"):
                     continue
                 seen += 1
-                t = _read(p)
+                t = _read_at(dfd, fn) if dfd is not None else (None if os.path.islink(os.path.join(dp, fn)) else _read(os.path.join(dp, fn)))
                 if t is None or seen > 20000 or re.search(r"""['"]PATH['"]|\bputenv\b|environ\s*(\[|\.update|\.setdefault|\.pop|\|=)|\bos\.environ\s*=""", t):
                     hit = True
                     break
             if hit:
                 break
-        cache[key] = hit
+        cache[key] = hit or bool(errors)                # an unreadable folder counts as "PATH may be touched" (conservative)
     return cache[key]
 
 
@@ -323,7 +377,9 @@ def annotate_pipeline(findings: List[Dict], raw: List[Dict]) -> None:
     by_loc: Dict = {}
     for f in findings:
         ev = _ev(f)
-        track = TRACK_OF_CATEGORY.get(str(f.get("category") or "").lower()) or ("business_logic" if f.get("cwe") in _BL else "code")
+        track = (TRACK_OF_CATEGORY.get(str(f.get("category") or "").lower())
+                 or ("dependency" if f.get("cwe") in ("CWE-1395", "CWE-1104", "CWE-937", "CWE-1035") else None)
+                 or ("business_logic" if f.get("cwe") in _BL else "code"))
         ev["track"] = track
         if f.get("verdict") == "confirmed":
             stage = "confirmed"

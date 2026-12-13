@@ -97,6 +97,15 @@ needs their explicit go-ahead).
 8. Coverage and limitations: read `sdi-drift-out/audit/REPORT.md` and `NEEDS-VALIDATION.md` and tell the user what was and was not covered,
    which inputs were missing, and that every candidate still needs validation.
 
+## Run profile and prior runs
+Pick a profile from the request (say which one in the report): `quick` (one hunting pass over the highest-risk units, then the criticism
+stage; reported as partial coverage), `standard` (the workflow as written; default), `deep` (every unit hunted, cross-unit units always,
+a second coverage-critic pass, criticism by a second fresh reviewer for high/critical findings). Profiles change breadth, never the evidence
+bar: nothing is `confirmed` without verified trusted evidence in any profile.
+If an earlier audit exists (`OUT/audit/findings.json`, `coverage-ledger.json`), read it first: re-check its ledger against the current code
+with `alharazin-security revalidate <ledger> --repo . --architecture OUT/architecture.json`, treat every earlier finding whose code changed
+as new work, carry no earlier `confirmed` over without re-verification, and never let an earlier "covered" stand in for this run's coverage.
+
 ## Phase 0 - Baseline coverage (optional but recommended)
 
 If alharazin-security is installed, run `alharazin-security scan <src>` first and read `asvs-coverage.json`.

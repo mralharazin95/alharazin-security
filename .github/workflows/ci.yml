@@ -28,7 +28,7 @@ jobs:
           echo "---- skipped tests in this job (each must be accounted for in docs/remediation/SKIP_ACCOUNTING.md) ----"
           grep -E "\.\.\. skipped" /tmp/full.log || echo "none skipped"
           if grep -Eq "Exception in thread ." /tmp/full.log; then echo "::error::uncaught exception in a worker thread (R17-CI-1 rule)"; exit 94; fi
-          if grep -A40 "Exception occurred during processing of request" /tmp/full.log | grep -q "r17/egress_proxy.py"; then echo "::error::egress proxy handler crashed"; exit 95; fi
+          if ! bash r17/proxy_crash_check.sh /tmp/full.log; then echo "::error::egress proxy handler crashed"; exit 95; fi
           exit $rc
   compat-validators:
     # MANDATORY (closure part 3): the PINNED, unmodified Cloudflare validators (bench/compat/cloudflare-c1c8a8c, MIT) must really run against our exports.

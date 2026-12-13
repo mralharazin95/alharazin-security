@@ -316,17 +316,46 @@ def _limits(cfg: Config):
     return apply
 
 
-def _env(cfg: Config, home: str) -> Dict[str, str]:
+_INSTANCE = secrets.token_hex(4)          # one value per runner process: two runners on one daemon never share a tag
+
+
+def run_tag(nonce: str) -> str:
+    return f"alhrun-{_INSTANCE}-{nonce}"
+
+
+def remove_tagged_containers(cfg: "Config", tag: str) -> List[str]:
+    """RR-4: containers belong to dockerd, not to the runner's process group; after every request remove any container named with this
+    request's tag (exact prefix). Returns the removed ids. Failures are recorded by the caller, never ignored silently."""
+    if not cfg.docker_host:
+        return []
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "DOCKER_HOST": cfg.docker_host, "HOME": tempfile.gettempdir()}
+    def listing():
+        r = subprocess.run(["docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/?{tag}-"], capture_output=True, text=True, env=env, timeout=60)
+        if r.returncode != 0:
+            raise RunnerError("container cleanup could not list containers: " + (r.stderr or "").strip()[:120])
+        return [i for i in r.stdout.split() if re.fullmatch(r"[0-9a-f]{12,64}", i)]
+    ids = listing()
+    if ids:
+        rm = subprocess.run(["docker", "rm", "-f"] + ids, capture_output=True, text=True, env=env, timeout=120)
+        left = listing()
+        if rm.returncode != 0 or left:
+            raise RunnerError(f"container cleanup failed: {len(left)} container(s) still present")
+    return ids
+
+
+def _env(cfg: Config, home: str, tag: Optional[str] = None) -> Dict[str, str]:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_NOSYSTEM": "1", "PYTHONSAFEPATH": "1", "PYTHONNOUSERSITE": "1"}
+    if tag:
+        env["ALHARAZIN_RUN_TAG"] = tag
     if cfg.docker_host:
         env["DOCKER_HOST"] = cfg.docker_host
     return env
 
 
-def _run(cfg: Config, argv: List[str], cwd: str, home: str, log_fd: int, timeout: Optional[int] = None) -> int:
+def _run(cfg: Config, argv: List[str], cwd: str, home: str, log_fd: int, timeout: Optional[int] = None, tag: Optional[str] = None) -> int:
     """Own process group; on timeout or exit the whole group is killed (T10/T18: no descendant outlives the request)."""
-    p = subprocess.Popen(argv, cwd=cwd, env=_env(cfg, home), stdout=log_fd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+    p = subprocess.Popen(argv, cwd=cwd, env=_env(cfg, home, tag), stdout=log_fd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          start_new_session=True, preexec_fn=_limits(cfg) if os.name == "posix" else None)
     try:
         rc = p.wait(timeout=timeout or cfg.timeout)
@@ -416,7 +445,17 @@ def execute(cfg: Config, req: Dict) -> Dict:
             out = os.path.join(td, "out")
             fc = cfg.cli + ["fix-check", "--repo", ck, "--plan", plan, "--plan-sha256", req["plan_sha256"], "--base", cfg.base,
                             "--branch", branch, "--out", out]
-            rc1 = _run(cfg, fc, work, home, log_fd)                               # cwd outside the clone (T17)
+            tag = run_tag(req["nonce"])
+            try:
+                rc1 = _run(cfg, fc, work, home, log_fd, tag=tag)                  # cwd outside the clone (T17)
+            finally:
+                try:
+                    removed = remove_tagged_containers(cfg, tag)                # RR-4: checked, then verified gone
+                    if removed:
+                        os.write(log_fd, f"\nrunner: removed {len(removed)} container(s) that outlived fix-check\n".encode())
+                except RunnerError as e:
+                    os.write(log_fd, f"\nrunner: {e}\n".encode())
+                    raise
             report = os.path.join(out, "fix-check", "fix-check-report.json")
             rc2 = None
             if os.path.isfile(report) and not os.path.islink(report):

@@ -686,13 +686,23 @@ def _post_process(mdoc: Dict, repo: str, audit_run: Optional[Dict], scan_doc: Op
                     ev["severity_reason"] = r["severity_reason"]
                     f["severity"] = sev
             ver = r.get("verifier") or {}
-            if ver.get("verdict") == "rejected":
+            if ver.get("verdict") == "rejected" and f.get("category") == "dependencies" and not _DEP_REJECT_OK.search(str(ver.get("reject_reason") or "")):
+                # maturity round (bench4 go-a2): a reading review rejected a real advisory. A dependency advisory is rejected only with an
+                # applicability reason (version not affected, package not used/installed, dev-only, wrong package); otherwise it stays open.
+                f["verdict"] = "needs_validation"
+                ev["review_rejection_not_applied"] = ("a dependency advisory needs an applicability reason (version not affected, package not used, "
+                                                      "dev-only, wrong package); reachability being unknown is not one")
+            elif ver.get("verdict") == "rejected":
                 f["verdict"] = "rejected"
                 f["triage_reason"] = ver["reject_reason"]
             elif ver.get("verdict") == "needs_validation" and f.get("verdict") != "rejected":
                 f["verdict"] = "needs_validation"
         notes.append(f"{len(reviews)} review(s) applied by finding id; a review can never set 'confirmed'")
     return notes
+
+
+_DEP_REJECT_OK = re.compile(r"not affected|unaffected|version .*(?:fixed|patched|outside|not in)|patched|not used|unused|not installed|"
+                            r"not imported|dev[- ]only|devdependenc|wrong package|different package|false match|not in the dependency tree", re.I)
 
 
 def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict] = None, stdout_only: bool = False,
