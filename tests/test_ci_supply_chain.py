@@ -154,6 +154,24 @@ class MutatedFixtures(unittest.TestCase):
             self.assertFalse(self.run_policy(bad), bad[:0] or "mutation not caught")
 
 
+class WorkflowSyntax(unittest.TestCase):
+    """A workflow GitHub cannot parse runs nothing (next-gen CI run 49131888429 failed on `--only-binary=:all: -r` in a plain scalar)."""
+    def test_no_plain_run_scalar_contains_colon_space(self):
+        for p in FLOWS:
+            for i, line in enumerate(text(p).splitlines(), 1):
+                m = re.match(r"\s*-?\s*run:\s+(?!\||>|'|\")(.*)$", line)
+                if m:
+                    self.assertNotRegex(m.group(1), r":\s|:$", f"{p}:{i}: plain scalar with ': ' is not valid YAML; use a block (run: |)")
+
+    def test_parses_as_yaml_when_pyyaml_is_available(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        for p in FLOWS:
+            self.assertIsInstance(yaml.safe_load(text(p)), dict, p)
+
+
 class LockFiles(unittest.TestCase):
     """Transitive CI dependencies are locked and hash-verified (owner decision 2026-12-13)."""
     def test_every_lock_is_pinned_and_hashed_and_used(self):

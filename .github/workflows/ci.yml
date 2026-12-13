@@ -123,7 +123,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/bandit.txt
+      - run: |
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/bandit.txt
       - run: bandit -r alharazin_security -ll
       - name: bandit-dependent tests (skip when bandit is missing; here they are mandatory)
         run: bash r17/ci_gate.sh 3 /tmp/realfix.log -- python -m unittest tests.test_realfix -v
@@ -136,7 +137,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/semgrep.txt
+      - run: |
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/semgrep.txt
       - run: SDI_REAL_SEMGREP=1 bash r17/ci_gate.sh 1 /tmp/semgrep.log -- python -m unittest tests.test_sarif_html.LiveSemgrep -v
   live-tools:
     # real scanners against the seeded demo app: proves the adapters work with current tool output
@@ -148,7 +150,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/live-tools.txt
+      - run: |
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/live-tools.txt
       - name: gitleaks and osv-scanner
         run: |
           mkdir -p "$HOME/bin"
@@ -170,7 +173,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/jsonschema.txt
+      - run: |
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r ci/locks/jsonschema.txt
       - name: install hadolint and trivy
         run: |
           mkdir -p "$HOME/bin"
