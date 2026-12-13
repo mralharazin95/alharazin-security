@@ -99,8 +99,9 @@ def _toml_names(text: str, tables: Tuple[str, ...]) -> Optional[set]:
         if (table == "project" and re.match(r"dependencies\s*=\s*\[", s)) or (table in ("project.optional-dependencies", "dependency-groups") and "[" in s):
             in_arr = True
         if in_arr:
-            names |= {m.group(1) for m in re.finditer(r'["\']([A-Za-z0-9][A-Za-z0-9._-]*)', s.split("=", 1)[-1] if "=" in s and "[" in s else s)}
-            if "]" in s:
+            body = s.split("=", 1)[1] if re.match(r"[\w.\-]+\s*=", s) else s          # drop a leading `key =` only, never a version `==`
+            names |= {m.group(1) for m in re.finditer(r'["\']([A-Za-z0-9][A-Za-z0-9._-]*)', body)}
+            if "]" in re.sub(r'"[^"]*"|\'[^\']*\'', "", body):                        # the array ends at a ] outside quotes (not extras)
                 in_arr = False
     return names
 
