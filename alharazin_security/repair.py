@@ -19,6 +19,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -342,18 +343,159 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
 
 
 AGENT_LEFTOVER_RC = 125
+# Linux: the agent runs under this reaper. PR_SET_CHILD_SUBREAPER (36) makes every orphaned descendant of the agent, including one that
+# left the process group with setsid() and double-forked, a child of the reaper instead of init. After the agent exits (or times out) the
+# reaper kills and reaps every such descendant until none is left, and reports the agent's exit status and how many were left. The report
+# is one line authenticated with a key the controller passes on a separate pipe, read and closed before the agent starts (RP-01); a /proc
+# entry that cannot be read as anything but "gone" makes containment unproven (RP-02). Residual: a same-user process that may ptrace-attach
+# to the reaper (yama ptrace_scope 0) can still read the key from its memory; containment of a hostile agent needs --sandbox-scope all.
+REAPER = r"""
+import ctypes, hmac, os, signal, subprocess, sys, time
+kfd, fd, timeout, argv = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3]), sys.argv[4:]
+key = os.read(kfd, 64); os.close(kfd)
+def report(rc, left, ok):
+    msg = ("rc=%d left=%d ok=%d" % (rc, left, ok)).encode()
+    os.write(fd, b"ALHREAP1 " + msg + b" mac=" + hmac.new(key, msg, "sha256").hexdigest().encode() + b"\n")
+if len(key) != 32 or ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
+    sys.exit(126)
+try:
+    p = subprocess.Popen(argv, close_fds=True)
+except OSError:
+    report(127, 0, 1); sys.exit(0)
+try:
+    rc = p.wait(timeout=timeout)
+except subprocess.TimeoutExpired:
+    rc = -9
+    p.kill(); p.wait()
+me, left, seen, ok = os.getpid(), 0, set(), 1
+deadline = time.monotonic() + 15
+def children():
+    global ok
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % d, "rb") as fh:
+                st = fh.read()
+            if int(st[st.rindex(b")") + 2:].split()[1]) == me:
+                out.append(int(d))
+        except (FileNotFoundError, ProcessLookupError):
+            continue                      # exited while we looked
+        except (OSError, ValueError, IndexError):
+            ok = 0                        # cannot tell: containment unproven
+    return out
+while True:
+    kids = children()
+    if not kids:
+        try:                              # the kernel must agree that no child is left (codex-orch2 RP-02)
+            pid_, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if pid_ == 0:
+            ok = 0                        # a child exists that /proc did not show: containment unproven
+            break
+        continue
+    if time.monotonic() > deadline:
+        ok = 0
+        break
+    for k in kids:
+        if k not in seen:
+            seen.add(k); left += 1
+        try:
+            os.kill(k, signal.SIGKILL)
+        except OSError:
+            pass
+    time.sleep(0.02)
+    while True:
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                break
+        except ChildProcessError:
+            break
+report(rc, left, ok)
+"""
+
+
+def subreaper_available() -> bool:
+    return sys.platform.startswith("linux") and os.path.isdir("/proc")
+
+
+def _read_report(fd: int, deadline: float) -> bytes:
+    """Read at most 512 bytes until EOF, with a deadline: a writer kept open elsewhere cannot block the controller (RP-03)."""
+    import selectors
+    os.set_blocking(fd, False)
+    data = b""
+    sel = selectors.DefaultSelector()           # poll/epoll/kqueue: no FD_SETSIZE limit (codex-orch2 RP-03)
+    sel.register(fd, selectors.EVENT_READ)
+    while len(data) <= 512:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        if not sel.select(left):
+            break
+        try:
+            chunk = os.read(fd, 513 - len(data))
+        except BlockingIOError:
+            continue
+        if not chunk:
+            break
+        data += chunk
+    sel.close()
+    return data
 
 
 def _run_agent_group(argv: List[str], cwd: str, timeout: int, env: Dict[str, str], tail: int):
+    """Linux: run the agent under REAPER (descendants that escaped the group with setsid are caught). Elsewhere: process group only."""
+    if not subreaper_available():
+        return _run_agent_group_pg(argv, cwd, timeout, env, tail)
+    key = os.urandom(32)
+    kr, kw = os.pipe()
+    r, w = os.pipe()
+    try:
+        os.write(kw, key)
+        os.close(kw)
+        kw = -1
+        rc, text = _run_agent_group_pg([sys.executable, "-I", "-c", REAPER, str(kr), str(w), str(timeout), *argv], cwd, timeout + 60, env, tail,
+                                       pass_fds=(kr, w))
+    finally:
+        for f in (kr, w, kw):
+            if f >= 0:
+                try:
+                    os.close(f)
+                except OSError:
+                    pass
+    try:
+        rep = _read_report(r, time.monotonic() + 5)
+    finally:
+        os.close(r)
+    if rc == 124:
+        return rc, text
+    lines = rep.split(b"\n")
+    m = re.fullmatch(rb"ALHREAP1 (rc=(-?\d+) left=(\d+) ok=([01])) mac=([0-9a-f]{64})", lines[0]) if len(lines) == 2 and lines[1] == b"" else None
+    good = bool(m) and rc == 0 and _hmac.compare_digest(_hmac.new(key, m.group(1), "sha256").hexdigest().encode(), m.group(5))
+    if not good or m.group(4) != b"1":
+        why = "reaper exited abnormally" if rc != 0 else "no single authentic reaper report" if not good else "descendants could not all be inspected or killed"
+        return AGENT_LEFTOVER_RC, (text + f"\nagent containment could not be confirmed ({why}); the round is rejected")[-tail:]
+    arc, left = int(m.group(2)), int(m.group(3))
+    if left:
+        return AGENT_LEFTOVER_RC, (text + f"\nagent left {left} process(es) running after it exited (setsid/double-fork included); they were killed and the round is rejected")[-tail:]
+    if arc == -9:
+        return 124, "timeout"
+    return arc, text
+
+
+def _run_agent_group_pg(argv: List[str], cwd: str, timeout: int, env: Dict[str, str], tail: int, pass_fds=()):
     """Single writer, enforced (MR10-1): an unboxed host agent runs in its own session and process group. When it exits, anything still
     alive in that group is killed and the round fails closed (exit 125): a leftover process could keep writing while the patch is graded.
     The group is killed in `finally` (also on KeyboardInterrupt), and a group that cannot be inspected counts as a leftover. Output goes to
     a file, not a pipe, so a leftover holding stdout cannot stall the wait. A process that leaves the group with setsid() escapes this
-    check; only the Docker agent sandbox (--sandbox-scope all) contains that."""
+    check on platforms without a subreaper (see _run_agent_group); only the Docker agent sandbox (--sandbox-scope all) contains it there."""
     import signal
     with tempfile.TemporaryFile() as log:
         try:
-            p = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+            p = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True,
+                                 pass_fds=tuple(pass_fds))
         except FileNotFoundError as e:
             return 127, str(e)
         rc, leftover = None, False

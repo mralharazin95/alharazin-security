@@ -20,6 +20,16 @@ B5: MR9-1 rest, MR9-3 rest, MR10-1, MR10-2, MR11-1, MR13-1 corrected; the redesi
 human review. New detection capabilities (structured SCA, control existence, variant leads, run correlation) are implemented and
 tested but NOT measured; see `DETECTION_ARCHITECTURE_GAP_ANALYSIS.md` and `CATEGORY_SPECIFIC_IMPROVEMENT_PLAN.md`.
 
+## Orchestrator cycle (2026-12-13 20:34 directive)
+Decision unchanged: **NO-GO**. Bench7 not authorized, not run. Main untouched.
+- New, implemented and tested, not independently reviewed yet: deterministic unit orchestrator with parallel read-only reviewers (Codex
+  launched by the orchestrator; Claude Code subagents through host-dispatch), independent critic, entry-point / lifecycle / chain /
+  variant / cross-unit passes, differential selection and drift, estimator; framework defaults for 12 frameworks; Poetry/Cargo/Maven/
+  Gradle/Go dependency paths and import-level reachability; secrets with context; installer lite profile, safe update, readiness check;
+  Linux subreaper containment for unboxed agents.
+- Genuine execution (author-planted fixtures, not ground truth, no metric claimed): `acceptance/orchestrator/README.md`.
+- Release blockers unchanged: thresholds unmet (bench6), REV-2 human review (I1–I10 unsigned), R17, criterion 8 open until the owner's read.
+
 ## Assurance reconciliation (closure brief, step 6)
 | Area | State at this candidate | Evidence | Open | Needs a human decision |
 |---|---|---|---|---|

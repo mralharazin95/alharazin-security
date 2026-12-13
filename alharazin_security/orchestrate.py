@@ -116,7 +116,8 @@ class CommandAdapter(Adapter):
         if not exe:
             return AgentResult(False, error=f"agent executable not found: {self.argv[0]}", adapter=self.name)
         env = X.sanitized_env(source=dict(os.environ))
-        env["HOME"] = os.path.join(os.path.dirname(cwd.rstrip(os.sep)), "home") if os.path.isdir(os.path.join(os.path.dirname(cwd.rstrip(os.sep)), "home")) else env.get("HOME", "/nonexistent")
+        if not getattr(self, "keep_home", False):   # keep_home: an official CLI that needs the user's own login state (unitreview presets)
+            env["HOME"] = os.path.join(os.path.dirname(cwd.rstrip(os.sep)), "home") if os.path.isdir(os.path.join(os.path.dirname(cwd.rstrip(os.sep)), "home")) else env.get("HOME", "/nonexistent")
         for v in self.pass_env:  # explicit, named, never "everything"
             if v in os.environ:
                 env[v] = os.environ[v]
@@ -140,7 +141,7 @@ class CommandAdapter(Adapter):
             rc, bout, berr, timed_out, truncated = X.run_bounded(argv_run, timeout, MAX_OUTPUT, env=env, cwd=cwd)
             if pf is None:
                 os.unlink(sf.name)
-            if timed_out:
+            if timed_out or truncated:   # OR-08: a truncated reply is never parsed as if it were complete
                 return AgentResult(False, error="agent timed out or exceeded the output limit; its process group was killed", adapter=self.name, duration_s=time.time() - t0)
         except OSError as e:
             return AgentResult(False, error=f"agent could not start: {type(e).__name__}", adapter=self.name)
@@ -169,16 +170,44 @@ class ScriptedAdapter(Adapter):
 
 # ---------------------------------------------------------------- output contract
 
+MAX_DEPTH = 64
+
+
+def _depth(t: str) -> int:
+    """Maximum JSON nesting depth, strings skipped. A reply nested deeper than MAX_DEPTH is malformed whatever the parser could do
+    (codex-orch2 OR-09: parser recursion limits differ between Python versions)."""
+    d = m = 0
+    i, n, ins = 0, len(t), False
+    while i < n:
+        ch = t[i]
+        if ins:
+            if ch == "\\":
+                i += 1
+            elif ch == '"':
+                ins = False
+        elif ch == '"':
+            ins = True
+        elif ch in "[{":
+            d += 1
+            m = max(m, d)
+            if m > MAX_DEPTH:
+                return m
+        elif ch in "]}":
+            d -= 1
+        i += 1
+    return m
+
+
 def extract_json(text: str) -> Optional[object]:
     """Exactly one fenced block between OPEN and CLOSE markers. Anything else (none, several, invalid JSON) is rejected."""
     if not isinstance(text, str) or text.count(OPEN) != 1 or text.count(CLOSE) != 1:
         return None
     a, b = text.index(OPEN) + len(OPEN), text.index(CLOSE)
-    if b < a or b - a > MAX_OUTPUT:
+    if b < a or b - a > MAX_OUTPUT or _depth(text[a:b]) > MAX_DEPTH:
         return None
     try:
         return json.loads(text[a:b])
-    except ValueError:
+    except (ValueError, RecursionError):   # deeply nested input is a malformed reply, never an aborted ingest (codex-orch2 OR-09)
         return None
 
 

@@ -168,3 +168,92 @@ Fail-before / pass-after evidence: `acceptance/nextgen/05-residuals/` (outside t
 | NG-HARD | hardening notes for controls already in place (bench6 hardening P 0.579) | Control-existence marking implemented (lexical); effect NOT measured |
 | R17 | production isolation design | **Open** (unchanged) |
 | REV-2 | human security review | **Open — required before any release** (I1–I10 unsigned) |
+
+## Orchestrator cycle (2026-12-13 20:34 directive): status changes
+Evidence: `acceptance/orchestrator/` and `acceptance/nextgen/12-security/` (outside the repo). Not independently reviewed at the time of
+writing (Codex review is the next step), not human-reviewed.
+
+| ID | Change | Status |
+|---|---|---|
+| MR10-1 residual (setsid) | Linux: unboxed agents run under a PR_SET_CHILD_SUBREAPER reaper; descendants that left the group with setsid/double fork are reparented to it, killed, and the round is rejected (125); the report travels on a pipe the agent does not hold | Corrected on Linux (real-container fail-before: the group-only runner MISSED the escape). **Open on macOS/Windows** (no subreaper): `--sandbox-scope all` remains the only containment there |
+| ORCH-1 | orchestrator reviewers run as the controller's user (Codex CLI read-only sandbox + read-only packet copy + tree hash); not OS isolation | Documented limitation; container adapter (agentiso) exists for audit-run, not yet for the orchestrator |
+| ORCH-2 | host-dispatched replies (Claude Code subagents) are host-reported: the orchestrator did not launch them and cannot prove they ran as described | Labelled per invocation (`provenance`); never counted as orchestrator-launched |
+| ORCH-3 | single-user trust: a process of the same user can rewrite orchestration.json or replies between steps | Open (same-user trust model, as R-12/MR9-3); state carries packet sha256 and replies must echo it, which detects mismatched but not forged replies |
+| ORCH-4 | estimator under-counted the genuine run (36 vs 74 invocations) | Open: estimate labelled as such; measured shown beside it |
+| ORCH-5 | critic leniency: 34/37 critiques agreed, all 16 unit critiques agreed | Open: a unanimous critic is reported as a weak signal |
+| FS-PORT | descriptor-based file operations (O_NOFOLLOW, dir_fd, fwalk) are POSIX; Windows refuses | Documented (unchanged) |
+| R17 | production isolation | **Open** (unchanged) |
+| REV-2 | human security review | **Open — required before any release** (I1–I10 unsigned) |
+
+### Independent review codex-orch1 of the orchestrator commits (AI review, not human)
+Review: `acceptance/orchestrator/review/codex-orch1-review.md` (Codex, read-only, on 69c7fe0). Verdict NO-GO pending fixes: 6 of 7 claims
+broken; claim 7 (git option injection in differential selection) not broken. Fail-before: the new regression tests run on 69c7fe0
+(`review/fail-before-69c7fe0.log`); pass-after: the same tests on the fix commit.
+
+| ID | Sev | Finding | Status |
+|---|---|---|---|
+| OR-01 | High | persisted unit ids became paths (directory removal outside the output dir) | Corrected: ids must match the planner's exact formats on load, dispatch and ingest |
+| OR-02 | High | outputs followed planted symlinks | Corrected: exclusive O_NOFOLLOW temp file + rename; symlinked output directories refused |
+| OR-03 | High | a capped/missing own file let a partial review be clean | Corrected: such a unit is `context_incomplete` (never clean, never dispatched); clean needs every own file |
+| OR-04 | High | packet digest did not bind the reviewed bytes | Corrected: digest over the bytes copied; stale or altered context (run or dispatch) is `stale_context` |
+| OR-05 | High | secret-file text reached prompts via framework/control evidence | Corrected: credential-like files are not scanned; packets carry file/line facts only, for context files only |
+| OR-06 | High | check-then-copy race and hard-link bypass in context copy | Corrected: component-wise O_NOFOLLOW descriptor reads, regular single-link files only |
+| OR-07 | Med | isolation wording overstated | Corrected wording: TRUSTED-HOST mode; OS isolation remains Open (ORCH-1) |
+| OR-08 | Med | missing fields, bad link evidence, oversized or truncated replies could be clean | Corrected: required keys, strict link evidence (one per chain link), oversized/truncated replies rejected |
+| OR-09 | Med | malformed chain reply crashed accounting | Corrected: only validated documents are kept |
+| OR-10 | Med | agree + missed kept clean; same-adapter agreement counted as independent | Corrected: contradiction is malformed; missed makes a clean unit disputed; independence required |
+| OR-11 | Med | result of an invocation cancelled while running was merged | Corrected: discarded as `cancelled` |
+| OR-12 | Med | passes ignored focus/differential selection | Corrected: pass units outside the selection are recorded and not added |
+| OR-13 | Low | retry states differed between run, dispatch and ingest | Corrected: one predicate |
+| RP-01 | High | reaper report not authenticated; reaper exit not required | Corrected: HMAC with a key passed on a separate pipe and closed before the agent starts; reaper exit 0 and exactly one report required. Residual: same-user ptrace (yama 0) |
+| RP-02 | High | /proc read errors and the 50-step loop failed open | Corrected: bytes parsing; any inspection error or leftover after the deadline makes containment unproven (rejected) |
+| RP-03 | High | blocking report read could defeat the timeout | Corrected: non-blocking read with a deadline |
+| IN-01 | High | update replaced whatever occupied the name after the check | Corrected: rename aside, verify that exact folder by descriptor, restore on mismatch |
+| IN-02 | High | ambiguous digest encoding (collision built from a shipped package) | Corrected: versioned, length-prefixed digest; allowlist regenerated |
+| IN-03 | Med | update compared through symlink-following reads | Corrected: descriptor snapshot only; links/FIFOs make the folder foreign |
+| IN-04 | Med | allowlist included unpublished history and the working copy | Corrected: generated only from named published refs (8a51c7f) |
+| SC-01 | High | history parser could print a secret through a fake diff header | Corrected: history read per blob with NUL-separated names, no diff parsing; secret-shaped paths redacted |
+| SC-02 | Med | quoted file names skipped in history | Corrected by the same change |
+| DP-01 | Med | Cargo/Poetry paths ignored versions | Corrected: versioned nodes; ambiguous edges dropped and reported |
+| DP-02 | Med | resolver text misattributed children and counted constraints | Corrected: every tree line holds its place; constraints/unresolved never matched |
+| DP-03 | High | malformed Cargo lockfile aborted enrichment | Corrected: guarded parse; enrichment isolates any exception per record |
+| DP-04 | Med | remediation said blocked when fixes existed and implied "or later" | Corrected |
+| DP-05 | Low | one evaluation unit per id instead of per observation | Corrected: one per observation, canonical id + aliases |
+| DP-06 | Med | superlinear regexes | Corrected: line-bounded patterns; runtime regression tests |
+| FW-01 | Med | a declared package counted as an applied control | Corrected: `installed` state |
+| DF-01 | Med | text-mode names and subdirectory roots in differential selection | Corrected: byte-exact names, relative to the reviewed root |
+
+### Narrow re-review codex-orch2 of the codex-orch1 fixes (AI review, not human)
+Review: `acceptance/orchestrator/review/codex-orch2-review.md` (on 494a4ad). Verified correct: OR-01, OR-11, RP-01 (with its documented
+same-user residual), IN-02, IN-04, DP-03, DP-05. Found incomplete fixes and two regressions I introduced (DP-02 `[INFO]`-prefixed Maven
+output; DP-06 Rust `pub fn` / Java generic return types). Fail-before: `review/fail-before-494a4ad.log` (21 new tests: 18 FAIL + 2 ERROR
+on 494a4ad; 1 passes because the double-read race it targets is closed by construction: there is now one read).
+
+| ID | Sev | Remaining defect | Status |
+|---|---|---|---|
+| OR-02 | High | symlinked ancestors of the output directory | Corrected: output dir opened component-wise from "/" (only root-owned links), everything below created/written/removed through descriptors |
+| OR-03/04 | High | context chosen and digested from two different reads | Corrected: one read; selection, size and digest from the same bytes; snapshots compared to it |
+| OR-05/06 | High | threat model read by path; dispatch roots opened without O_NOFOLLOW | Corrected: descriptor reader for the threat model; dispatch/ingest roots opened through open_beneath |
+| RP-02 | High | an empty /proc view counted as "no children" | Corrected: the kernel (waitpid WNOHANG) must confirm no child remains; otherwise unproven |
+| IN-01 | High | restore keyed to the wrong identity; failures swallowed | Corrected: restore exactly the moved folder; any failure raised with the backup's location |
+| SC-01 | High | detected value visible in a file name | Corrected: any detected value inside the name redacts the name |
+| OR-03 (pass) | Med | pass units truncated to 20 files | Corrected: never truncated; too-big units become context_incomplete |
+| OR-04 (dispatch) | Med | stale dispatch left the unit state not_run | Corrected |
+| OR-05 (controls) | Med | controls scanner read credential-like files | Corrected |
+| OR-07 | Low | report still implied reviewer isolation | Corrected wording (TRUSTED-HOST) |
+| OR-08 | Med | whitespace-only link evidence | Corrected |
+| OR-09 | Med | deep nesting could abort ingest | Corrected: depth bound (64) before parsing, any version of Python |
+| OR-10 | Med | agree + missed discarded the missed finding | Corrected: kept as disagree, unit disputed, missed preserved |
+| OR-12 | Med | chain/variant bypassed focus classes | Corrected |
+| OR-13 | Low | budget-skipped/cancelled critic never retried | Corrected |
+| RP-03 | Low | select() fails above FD_SETSIZE | Corrected: selectors (poll/kqueue/epoll) |
+| IN-03 | Med | directory symlinks invisible to the snapshot; path-based compare on a missing install | Corrected |
+| SC-02 | Med | merges and type changes skipped in history | Corrected: first-parent diff for merges, A/M/T |
+| DP-01 | Med | same name@version from two sources; directness by name only (Cargo) | Corrected (ambiguous edges dropped; Cargo directness by exact member edge). Poetry multi-version roots: Open (rare) |
+| DP-02 | Med | REGRESSION: `[INFO]` prefix; Gradle substitution fabricated a version | Corrected |
+| DP-04 | Med | advice ignored unevaluable ranges | Corrected: needs-review |
+| DP-06 | Med | reachability/controls `^\s*`; REGRESSION lifecycle forms | Corrected |
+| FW-01 | Med | controls scanner and import-only limiter counted as present; pnpm-lock | Corrected (my own earlier controls test encoded the defect and was made stricter) |
+| DF-01 | Low | top-level path through text mode; non-UTF-8 names in unit ids | Corrected |
+Loop stopped by decision after this round (as in the previous cycle): remaining risk is recorded here and in RESPONSE-orch2.md; a third
+review round was not run.

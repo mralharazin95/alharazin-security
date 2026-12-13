@@ -1,0 +1,27 @@
+{
+ "digest": "alharazin-skill-digest/2",
+ "note": "content digests of every published version of each skill (install.py --update replaces only these)",
+ "refs": [
+  "8a51c7f"
+ ],
+ "skills": {
+  "alharazin-security": [
+   "7585c196040da8c8e2c4283966b47b5cefdc8565cc94b429cea8f29cd6acba31",
+   "cff06fe1b26683278ef44c3c104289d53782ce6f7530a23a6a3f3c59de184560"
+  ],
+  "alharazin-security-audit": [
+   "2ee1d33d5e3c5ef4ba3fc77a9c5634877b808fdd2837cc8f8e4d0d641f85cecf",
+   "31f111be26783f80f46b6be5ed7cafd202e4cad0033def70471e9efc53d8efe3",
+   "7b29a609363751b91914821387eca19828bac8588c667b26f13b3957b9c7e4c0",
+   "82914577bb10969ad6adedd6ff29af5929825c83557486e559757577b8a5d9fd",
+   "8f87ab75f274f81ca343bccc3893382f7cc384c083b11c41c86c2a8493e45ad7",
+   "b0a41ea003bc43e8d8a196cc21a8b8306ef1c235441aa342da76d2a0e277f838"
+  ],
+  "alharazin-security-engine": [
+   "64791a0e96441dea131e079a90b3ba73f29510b494876480c7119574d942a89b"
+  ],
+  "alharazin-security-workflows": [
+   "f30623e65a2e9c2d7be9c9ce1352321eac6d339821aee21db313d3709c0d69ea"
+  ]
+ }
+}

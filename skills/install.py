@@ -14,7 +14,12 @@ Locations (vendors' documentation; Claude Code/Codex fetched 2026-12-03, the oth
   devin       .devin/skills                 ~/.config/devin/skills  (Windsurf is now Devin Desktop)
   cline       .cline/skills                 ~/.cline/skills
   junie       .junie/skills                 ~/.junie/skills
-Usage: install.py --agent <host>|all --scope user|project [--home DIR] [--repo DIR] [--force] [--dry-run] [--uninstall]
+Usage: install.py --agent <host>|all --scope user|project [--home DIR] [--repo DIR] [--profile full|lite] [--force] [--dry-run]
+                  [--update] [--uninstall] [--check]
+--profile lite installs only the entry skill (alharazin-security): a conversational audit needs nothing else and no Python, Docker,
+scanner or SARIF knowledge from the user. --update replaces an installed skill only when its content is exactly a version this project
+shipped (digests in known-versions.json); a skill the user edited is kept. --check prints what
+is ready and what each missing piece limits; it installs nothing.
 Existing skills are never overwritten without --force. --uninstall removes only folders identical to the packaged copy (a folder the user
 edited is kept unless --force). `all` means claude + codex, as before."""
 import argparse, os, shutil, sys
@@ -26,6 +31,7 @@ HOSTS = {"claude": (".claude/skills", ".claude/skills"), "codex": (".agents/skil
          "antigravity": (".agents/skills", ".gemini/config/skills"), "opencode": (".opencode/skills", ".config/opencode/skills"),
          "devin": (".devin/skills", ".config/devin/skills"), "cline": (".cline/skills", ".cline/skills"), "junie": (".junie/skills", ".junie/skills")}
 TARGETS = {k: v[0] for k, v in HOSTS.items()}          # project-scope paths (kept for callers of the old name)
+PROFILES = {"full": SKILLS, "lite": ("alharazin-security",)}
 
 
 def _no_link_between(base, dst):
@@ -37,12 +43,12 @@ def _no_link_between(base, dst):
             raise SystemExit("refusing to work through a symlinked folder (resolve it yourself): " + cur)
 
 
-def plan(agent, scope, home, repo):
+def plan(agent, scope, home, repo, profile="full"):
     base = home if scope == "user" else repo
     out = []
     for a in (("claude", "codex") if agent == "all" else (agent,)):
         rel = HOSTS[a][1 if scope == "user" else 0]
-        for s in SKILLS:
+        for s in PROFILES[profile]:
             dst = os.path.join(base, rel, s)
             _no_link_between(base, dst)
             out.append((os.path.join(HERE, s), dst))
@@ -127,6 +133,10 @@ def _snap_fd(dfd):
     out = {}
     for root, dirs, files, rfd in os.fwalk(".", dir_fd=dfd):
         dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for d in list(dirs):
+            if _st.S_ISLNK(os.lstat(d, dir_fd=rfd).st_mode):      # fwalk lists directory links but never enters them (codex-orch2 IN-03)
+                out[os.path.normpath(os.path.join(root, d))] = None
+                dirs.remove(d)
         for f in files:
             if f.endswith(".pyc"):
                 continue
@@ -187,13 +197,138 @@ def _tmpname(dst, tag):
     return f".{os.path.basename(dst)}.{tag}-{secrets.token_hex(6)}"
 
 
-def install(agent, scope, home, repo, force=False, dry=False):
+def _digest(snap):
+    """Unambiguous content digest (IN-02): versioned, every entry length-prefixed (path, type, content length, content hash)."""
+    import hashlib
+    h = hashlib.sha256(b"alharazin-skill-digest/2\0")
+    for k in sorted(snap):
+        pb = k.replace(os.sep, "/").encode("utf-8", "surrogateescape")
+        v = snap[k]
+        h.update(len(pb).to_bytes(8, "big") + pb)
+        if v is None:
+            h.update(b"N")
+        else:
+            h.update(b"F" + len(v).to_bytes(8, "big") + hashlib.sha256(v).digest())
+    return h.hexdigest()
+
+
+def known_versions():
+    """skill -> digests of every packaged version that was ever shipped (skills/known-versions.json, generated from git history)."""
+    import json
+    try:
+        with open(os.path.join(HERE, "known-versions.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: set(v) for k, v in d.get("skills", {}).items()} if isinstance(d, dict) else {}
+
+
+def update(agent, scope, home, repo, profile="full", dry=False):
+    """Install missing skills; replace an installed one only when its content is exactly a version this project shipped (it was not
+    edited). The installed folder is renamed aside through the parent descriptor and THAT folder is checked, so what is checked is what is
+    replaced; anything else is put back and reported (IN-01, IN-03). Nothing is written outside the skill folders."""
+    import stat as _st
+    base = home if scope == "user" else repo
+    pkg_cache = {}
+    done, kept = [], []
+    for src, dst in plan(agent, scope, home, repo, profile):
+        known = known_versions().get(os.path.basename(dst), set())
+        pkg = pkg_cache.setdefault(src, _snap_pkg(src))
+        if not os.path.lexists(dst):
+            if not dry:
+                _publish(base, src, dst, force=False)      # refuses if something appears meanwhile; never compares by path
+            done.append(dst)
+            continue
+        if os.path.islink(dst):
+            kept.append(dst + " (symlink)")
+            continue
+        pfd = _open_parent(base, dst, create=False)
+        try:
+            name = os.path.basename(dst)
+            if not _st.S_ISDIR(os.lstat(name, dir_fd=pfd).st_mode):
+                kept.append(dst + " (not a folder)")
+                continue
+            if dry:
+                dfd = os.open(name, os.O_RDONLY | _DIR | _NF, dir_fd=pfd)
+                try:
+                    snap = _snap_fd(dfd)
+                finally:
+                    os.close(dfd)
+                if snap != pkg:
+                    (done.append(dst) if None not in snap.values() and _digest(snap) in known else kept.append(dst + " (would be kept)"))
+                continue
+            moved_id = _ino(pfd, name)
+            aside = _tmpname(dst, "upd")
+            os.rename(name, aside, src_dir_fd=pfd, dst_dir_fd=pfd)
+            published = False
+            try:
+                afd = os.open(aside, os.O_RDONLY | _DIR | _NF, dir_fd=pfd)
+                try:
+                    aid = (os.fstat(afd).st_dev, os.fstat(afd).st_ino)
+                    snap = _snap_fd(afd)
+                finally:
+                    os.close(afd)
+                if aid != moved_id or snap == pkg or None in snap.values() or _digest(snap) not in known:
+                    _restore(pfd, aside, name, aid, dst)          # put back exactly the folder that was moved (codex-orch2 IN-01)
+                    if snap != pkg:
+                        kept.append(dst + " (differs from every shipped version: edited or foreign; kept)")
+                    continue
+                stage = _tmpname(dst, "new")
+                _copy_into(src, pfd, stage)
+                new_id = _ino(pfd, stage)
+                if os.path.lexists(os.path.join(os.path.dirname(dst), name)):
+                    _rm_fd(pfd, stage, new_id)
+                    raise SystemExit("refusing: something appeared at the destination during update: " + dst)
+                os.rename(stage, name, src_dir_fd=pfd, dst_dir_fd=pfd)
+                if _ino(pfd, name) != new_id:
+                    raise SystemExit("refusing: the published folder is not the one just built: " + dst)
+                published = True
+                _rm_fd(pfd, aside, aid)
+                done.append(dst)
+            except BaseException:
+                if not published:
+                    _restore(pfd, aside, name, aid if "aid" in locals() else moved_id, dst)
+                raise
+        finally:
+            os.close(pfd)
+    return done, kept
+
+
+def _restore(pfd, aside, name, ident, dst):
+    """Put the folder we moved aside back, only if it is still that folder and nothing took its name. Any failure is raised with the
+    hidden backup's location; it is never swallowed (codex-orch2 IN-01)."""
+    where = os.path.join(os.path.dirname(dst), aside)
+    try:
+        if _ino(pfd, aside) != ident:
+            raise SystemExit(f"could not restore {dst}: the moved folder changed; your copy may be at {where}")
+        try:
+            os.lstat(name, dir_fd=pfd)
+            raise SystemExit(f"could not restore {dst}: something took its name; your copy is at {where}")
+        except FileNotFoundError:
+            pass
+        os.rename(aside, name, src_dir_fd=pfd, dst_dir_fd=pfd)
+        if _ino(pfd, name) != ident:
+            raise SystemExit(f"could not verify the restored {dst}")
+    except OSError as e:
+        raise SystemExit(f"could not restore {dst} ({e}); your copy is at {where}")
+
+
+def install_one(base, src, dst, force, dry):
+    if os.path.lexists(dst) and _same(src, dst):
+        return []
+    if dry:
+        return [dst]
+    _publish(base, src, dst, force)
+    return [dst]
+
+
+def install(agent, scope, home, repo, force=False, dry=False, profile="full"):
     """Idempotent: a skill that is already installed and identical is left untouched; one that differs is never replaced without
     --force (it may be the user's own edit). Files outside the skill folders are never read or written. RR-12: the new copy is built in a
     fresh hidden folder through descriptors and renamed into place atomically; a replaced copy is renamed aside first and then removed."""
     base = home if scope == "user" else repo
     done = []
-    for src, dst in plan(agent, scope, home, repo):
+    for src, dst in plan(agent, scope, home, repo, profile):
         if os.path.lexists(dst):
             if _same(src, dst):
                 continue
@@ -201,6 +336,13 @@ def install(agent, scope, home, repo, force=False, dry=False):
                 raise SystemExit("exists and differs from the packaged copy (use --force to replace): " + dst)
         if dry:
             done.append(dst); continue
+        _publish(base, src, dst, force)
+        done.append(dst)
+    return done
+
+
+def _publish(base, src, dst, force):
+    if True:
         pfd = _open_parent(base, dst, create=True)
         try:
             name, stage = os.path.basename(dst), _tmpname(dst, "new")
@@ -233,16 +375,14 @@ def install(agent, scope, home, repo, force=False, dry=False):
                 _rm_fd(pfd, old, old_id)
         finally:
             os.close(pfd)
-        done.append(dst)
-    return done
 
 
-def uninstall(agent, scope, home, repo, force=False, dry=False):
+def uninstall(agent, scope, home, repo, force=False, dry=False, profile="full"):
     """Removes only the four skill folders, and only when they are identical to the packaged copy (or with --force). RR-12: the folder is
     renamed aside under a descriptor-held parent and compared THERE, so what is compared is what is removed; a differing one is put back."""
     base = home if scope == "user" else repo
     done = []
-    for src, dst in plan(agent, scope, home, repo):
+    for src, dst in plan(agent, scope, home, repo, profile):
         if not os.path.lexists(dst):
             continue
         if os.path.islink(dst):
@@ -282,6 +422,16 @@ def uninstall(agent, scope, home, repo, force=False, dry=False):
     return done
 
 
+def readiness():
+    """What works now and what a missing piece limits. Looks only (shutil.which); installs and starts nothing."""
+    w = lambda n: bool(shutil.which(n))
+    return [("conversational audit (skill only)", True, "always available once a skill is installed: the host agent reads the code"),
+            ("alharazin-security CLI", w("alharazin-security"), "needed for recorded reports, coverage accounting and the orchestrator; needs Python 3.9+"),
+            ("Docker", w("docker"), "needed only to CONFIRM findings with an isolated reproduction and to run repairs isolated"),
+            ("scanners (semgrep, gitleaks, osv-scanner)", all(w(x) for x in ("semgrep", "gitleaks", "osv-scanner")), "optional: scanner coverage is absent without them"),
+            ("codex CLI", w("codex"), "optional: parallel independent reviewers launched by the orchestrator")]
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--agent", choices=tuple(HOSTS) + ("all",), required=True)
@@ -289,12 +439,25 @@ def main(argv=None):
     p.add_argument("--home", default=os.path.expanduser("~"))
     p.add_argument("--repo", default=os.getcwd())
     p.add_argument("--force", action="store_true"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--uninstall", action="store_true")
+    p.add_argument("--profile", choices=tuple(PROFILES), default="full")
+    p.add_argument("--update", action="store_true"); p.add_argument("--check", action="store_true")
     a = p.parse_args(argv)
+    if a.check:
+        for name, ok, why in readiness():
+            print(f"{'ready  ' if ok else 'missing'}  {name}: {why}")
+        return
     if a.uninstall:
-        for d in uninstall(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run):
+        for d in uninstall(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
             print(("would remove " if a.dry_run else "removed ") + d)
         return
-    for d in install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run):
+    if a.update:
+        done, kept = update(a.agent, a.scope, a.home, a.repo, a.profile, a.dry_run)
+        for d in done:
+            print(("would update " if a.dry_run else "updated ") + d)
+        for d in kept:
+            print("kept " + d)
+        return
+    for d in install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
         print(("would install " if a.dry_run else "installed ") + d)
 
 

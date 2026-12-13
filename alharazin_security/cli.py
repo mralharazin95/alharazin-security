@@ -347,6 +347,31 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ar.add_argument("--agent-network", default="none", help="docker network for the agent: 'none' or an INTERNAL network that only reaches your egress proxy")
     ar.add_argument("--protect", action="append", default=[], help="host path the agent must never see (evidence store, key file); repeatable")
     ar.add_argument("--key-file", help="evidence key: signs run-metadata.json so approvals can bind to its invocation records")
+    oc = sub.add_parser("orchestrate", help="deterministic unit-review orchestrator: plan units and review packets, estimate, run read-only reviewers in parallel "
+                        "(codex adapter) or hand packets to the host agent's own reviewers (dispatch/ingest), independent critic, advanced passes, report. "
+                        "Missing, failed or malformed reviewer output is never clean; agents never confirm")
+    oc.add_argument("action", choices=["plan", "estimate", "run", "dispatch", "ingest", "passes", "report", "drift"])
+    oc.add_argument("--repo", default=".")
+    oc.add_argument("--out", required=True, help="orchestration state directory (orchestration.json, dispatch/, REPORT.md)")
+    oc.add_argument("--profile", default="standard", choices=["quick", "standard", "comprehensive", "focused"])
+    oc.add_argument("--focus-class", action="append", default=[], help="focused: keep units of this attack class (repeatable)")
+    oc.add_argument("--focus-path", action="append", default=[], help="focused: keep units touching this path prefix (repeatable)")
+    oc.add_argument("--base", default="", help="differential: review only units affected by base..head (trusted git)")
+    oc.add_argument("--head", default="")
+    oc.add_argument("--role", default="reviewer", choices=["reviewer", "critic"])
+    oc.add_argument("--adapter", default="codex", help="agent preset launched by the orchestrator (run); host-dispatch uses dispatch/ingest")
+    oc.add_argument("--model", default="")
+    oc.add_argument("--agent-bin", default="", help="path to the agent CLI when it is not on PATH")
+    oc.add_argument("--parallel", type=int, default=4)
+    oc.add_argument("--max-invocations", type=int)
+    oc.add_argument("--timeout", type=int, default=900)
+    oc.add_argument("--pass", dest="passes", action="append", default=[], help="advanced pass to build (repeatable); default: the profile's passes")
+    oc.add_argument("--against", help="drift: another orchestration state directory (the earlier revision)")
+    oc.add_argument("--usd-per-mtok-in", type=float)
+    oc.add_argument("--usd-per-mtok-out", type=float)
+    sx = sub.add_parser("secrets", help="local secret detection with context (built-in formats; values redacted; never sent anywhere); --history scans added lines of the last N commits through the trusted git context")
+    sx.add_argument("--repo", default=".")
+    sx.add_argument("--history", type=int, default=0, help="also scan the last N commits (only when you ask)")
     v = sub.add_parser("validate", help="check a findings.json against the sdi-findings/1 schema")
     v.add_argument("file")
     for _p in (v, ):
@@ -568,6 +593,41 @@ def _main(argv: Optional[List[str]] = None) -> int:
         for r in res.incomplete_reasons:
             print("  incomplete: " + r)
         return 0 if res.run_status == "complete" else 3
+    if a.mode == "secrets":
+        from . import secretscan as SX
+        recs = SX.scan_tree(a.repo) + (SX.scan_history(a.repo, a.history) if a.history else [])
+        print(json.dumps({"records": recs, "count": len(recs), "note": "values are redacted; nothing was transmitted"}, indent=1))
+        return 0
+    if a.mode == "orchestrate":
+        from . import unitreview as UR
+        if a.action == "plan":
+            st = UR.plan(a.repo, a.out, a.profile, a.focus_class, a.focus_path, a.base, a.head)
+            print(json.dumps({"units": len(st["units"]), "selected": sum(1 for u in st["units"] if u["state"] != "not_selected"),
+                              "estimate": st["estimate"]}, indent=1))
+            return 0
+        st = UR.load(a.out)
+        if a.action == "estimate":
+            print(json.dumps(UR.estimate(st, a.parallel, usd_per_mtok_in=a.usd_per_mtok_in, usd_per_mtok_out=a.usd_per_mtok_out), indent=1))
+            return 0
+        if a.action == "run":
+            ad = UR.preset_adapter(a.adapter, a.model, a.agent_bin)
+            UR.execute(st, a.role, ad, a.parallel, a.max_invocations, a.timeout)
+        elif a.action == "dispatch":
+            ids = UR.dispatch(st, a.out, a.role)
+            print(f"{len(ids)} packet(s) written under {os.path.join(a.out, 'dispatch', a.role)}; save each reply as <unit>/reply.txt, then run ingest")
+        elif a.action == "ingest":
+            UR.ingest(st, a.out, a.role)
+        elif a.action == "passes":
+            print(f"{len(UR.build_passes(st, a.passes or None))} pass unit(s) added")
+        elif a.action == "drift":
+            print(json.dumps(UR.drift(UR.load(a.against), st), indent=1))
+            return 0
+        UR.save(st, a.out)
+        UR.write_output(a.out, "REPORT.md", UR.report(st))
+        acc = UR.account(st)
+        print(json.dumps({"coverage_status": acc["coverage_status"], "unit_counts": {k: v for k, v in acc["unit_counts"].items() if v},
+                          "candidate_groups": len(acc["candidate_groups"]), "report": os.path.join(a.out, "REPORT.md")}, indent=1))
+        return 0 if acc["coverage_status"] == "complete" else 3
     if a.mode in ("audit-submit", "audit-report"):
         from . import auditio as AIO
         try:

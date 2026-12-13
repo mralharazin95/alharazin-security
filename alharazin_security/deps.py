@@ -255,6 +255,236 @@ def npm_paths(lock_text: str, name: str, version: str, limit: int = 3) -> Option
     return found[:limit]
 
 
+def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
+    """"name@version" -> (version, child node keys, is_workspace_member) from poetry.lock or Cargo.lock (DP-01: nodes are versioned; an
+    edge names a version when the lockfile does, and an unqualified edge is resolved only when exactly one version of that name exists:
+    otherwise it is dropped and the key "_ambiguous" lists it, so no path is ever invented). A line reader (machine-written files), so it
+    works on Python 3.9/3.10 without tomllib."""
+    pkgs: List[Dict] = []
+    cur: Optional[Dict] = None
+    section, in_list = "", False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line == "[[package]]":
+            cur, section, in_list = {"deps": []}, "package", False
+            pkgs.append(cur)
+            continue
+        if line.startswith("[") and not in_list:
+            section = line.strip("[]")
+            continue
+        if cur is None:
+            continue
+        if in_list:
+            if line.startswith("]"):
+                in_list = False
+                continue
+            m = re.match(r'"([^"]*)"', line)
+            if m:
+                cur["deps"].append(m.group(1))
+            continue
+        m = re.match(r'([A-Za-z0-9_.\-"]+)[ \t]*=[ \t]*(.*)$', line)
+        if not m:
+            continue
+        key, val = m.group(1).strip('"'), m.group(2)
+        if section == "package":
+            if key in ("name", "version", "source"):
+                cur[key] = val.strip().strip('"') if key != "source" else val
+            elif key == "dependencies" and kind == "cargo":
+                v = val.strip()
+                if v.startswith("[") and v.endswith("]"):
+                    cur["deps"] += re.findall(r'"([^"]*)"', v)
+                elif v == "[":
+                    in_list = True
+        elif section == "package.dependencies" and kind == "poetry":
+            cur["deps"].append(key)
+    norm = (lambda n: _norm("pypi", n)) if kind == "poetry" else (lambda n: n.lower())
+    nodes = {}
+    by_name: Dict[str, List[str]] = {}
+    dup = set()
+    for p in pkgs:
+        if not p.get("name"):
+            continue
+        k = f"{norm(p['name'])}@{p.get('version', '')}"
+        if k in nodes:
+            dup.add(k)                                    # same name@version from two sources: identity is ambiguous (codex-orch2 DP-01)
+            continue
+        nodes[k] = p
+        by_name.setdefault(norm(p["name"]), []).append(k)
+    out: Dict[str, Tuple[str, List[str], bool]] = {}
+    amb = []
+    for k, p in nodes.items():
+        kids = []
+        for d in p["deps"]:
+            toks = d.split()
+            if not toks:
+                continue                                              # DP-03: an empty entry is skipped, never indexed
+            dn, dv = norm(toks[0]), (toks[1] if len(toks) > 1 else None)
+            if dv is not None:
+                ck = f"{dn}@{dv}"
+                if ck in dup:
+                    amb.append(f"{k}->{d} (same name and version from several sources)")
+                elif ck in nodes:
+                    kids.append(ck)
+                else:
+                    amb.append(f"{k}->{d}")
+            elif len(by_name.get(dn, [])) == 1:
+                kids.append(by_name[dn][0])
+            elif by_name.get(dn):
+                amb.append(f"{k}->{dn} (several versions)")
+        out[k] = (p.get("version", ""), kids, not p.get("source"))
+    if amb:
+        out["_ambiguous"] = ("", amb[:50], False)
+    return out
+
+
+def graph_paths(graph: Dict[str, Tuple[str, List[str], bool]], roots: List[str], name: str, version: str, limit: int = 3) -> List[List[str]]:
+    """Shortest paths root -> name@version over a versioned lockfile graph. Roots are node keys or plain names (all versions)."""
+    want = f"{name.lower()}@{version}" if version else None
+    keys = [k for k in graph if k != "_ambiguous"]
+    start = [k for r in roots for k in keys if k == r or k.split("@")[0] == r]
+    out = []
+    for r in sorted(set(start)):
+        prev, seen, q = {r: None}, {r}, [r]
+        while q and len(out) < limit:
+            nxt = []
+            for k in q:
+                for d in graph.get(k, ("", [], False))[1]:
+                    if d in seen or d not in graph:
+                        continue
+                    seen.add(d); prev[d] = k; nxt.append(d)
+                    if d == want or (want is None and d.split("@")[0] == name.lower()):
+                        p, c = [], d
+                        while c:
+                            p.append(c); c = prev[c]
+                        out.append(list(reversed(p)))
+            q = nxt
+    return sorted(out, key=len)[:limit]
+
+
+TREE_FILES = ("dependency-tree.txt",)
+_TREE_LINE = re.compile(r"([ \t|+\\`-]*)(.*)")
+_LOG_PREFIX = re.compile(r"^\[(?:INFO|WARNING|DEBUG)\][ \t]?")
+
+
+def _tree_node(content: str) -> Tuple[Optional[str], Optional[str], bool]:
+    """(group:artifact, resolved version, counts) for one resolver line. counts False for constraints, omitted/unresolved entries."""
+    c = content.strip()
+    if c.endswith(("(c)", "(n)")) or "FAILED" in c:
+        return None, None, False
+    if c.startswith("project "):
+        return c, "", False
+    coord = c.split()[0] if c else ""
+    parts = coord.split(":")
+    sub = re.search(r"->[ \t]*([\w.\-]+:[\w.\-]+(?::[\w.\-]+)?)", c)
+    if sub:                                              # gradle module substitution: the replacement coordinate is what resolved
+        rp = sub.group(1).split(":")
+        return (f"{rp[0]}:{rp[1]}", rp[2], True) if len(rp) == 3 else (None, None, False)
+    res = re.search(r"->[ \t]*([\w.\-]+)", c)
+    if len(parts) == 2 and res:                         # gradle g:a -> v
+        return f"{parts[0]}:{parts[1]}", res.group(1), True
+    if len(parts) == 3:                                  # gradle g:a:v [-> v2]
+        return f"{parts[0]}:{parts[1]}", (res.group(1) if res else parts[2]), True
+    if len(parts) >= 5:                                  # maven g:a:type[:classifier]:v:scope
+        return f"{parts[0]}:{parts[1]}", parts[-2], True
+    if len(parts) == 4:                                  # maven root g:a:type:v
+        return f"{parts[0]}:{parts[1]}", parts[3], True
+    return None, None, False
+
+
+def tree_paths(text: str, name: str, version: str, limit: int = 3) -> List[List[str]]:
+    """Paths from `mvn dependency:tree` or `gradle dependencies` output saved as dependency-tree.txt next to the manifest. Every tree
+    line, recognised or not, takes its place in the indentation stack (DP-02), so a child is never attributed to a sibling; constraints
+    and unresolved entries are never matched; a line without tree drawing starts a new section (a new configuration)."""
+    stack: List[Tuple[int, Optional[str]]] = []
+    out = []
+    for line in text.splitlines()[:200_000]:
+        if not line.strip():
+            continue
+        m = _TREE_LINE.match(_LOG_PREFIX.sub("", line[:2000], count=1))
+        prefix, content = m.group(1), m.group(2)
+        ga, ver, counts = _tree_node(content)
+        if not prefix.strip(" \t") and ga is None:
+            stack = []                                   # a header line ("runtimeClasspath - ...")
+            continue
+        ind = len(prefix)
+        while stack and stack[-1][0] >= ind:
+            stack.pop()
+        stack.append((ind, f"{ga}@{ver}" if ga and counts else (ga or "?")))
+        if counts and ga == name and (not version or ver == version) and len(stack) > 1:
+            out.append([x[1] for x in stack])
+            if len(out) >= limit:
+                break
+    return out
+
+
+def reachability(src: str, eco: str, name: str, max_files: int = 4000) -> Dict[str, object]:
+    """Import-level reachability for PyPI and npm packages: is the package imported by name anywhere outside tests and vendored code?
+    Being imported is NOT proof that the vulnerable function is reached; not being imported by this name is not proof either (a
+    distribution's import name can differ, for example PyYAML -> yaml). Other ecosystems: not_analysed."""
+    eco = (eco or "").lower()
+    if eco not in ("pypi", "npm"):
+        return {"reachability": "not_analysed", "reachability_basis": f"no import-level analysis for {eco or 'this ecosystem'}"}
+    mod = re.escape(name if eco == "npm" else re.sub(r"[-.]", "_", name).lower())
+    rx = re.compile(rf"""(?:require\(\s*['"]{mod}(?:/[^'"]*)?['"]|from\s+['"]{mod}(?:/[^'"]*)?['"]|import\s+['"]{mod}(?:/[^'"]*)?['"])""" if eco == "npm"
+                    else rf"^[ \t]*(?:import[ \t]+{mod}\b|from[ \t]+{mod}(?:\.[\w.]+)?[ \t]+import\b)", re.M | re.I)
+    exts = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx") if eco == "npm" else (".py",)
+    hits, n = [], 0
+    for dp, dns, fns in os.walk(src):
+        dns[:] = [d for d in dns if d not in ("node_modules", ".git", "vendor", "venv", ".venv", "tests", "test", "__pycache__", "dist", "build")]
+        for fn in fns:
+            if not fn.endswith(exts):
+                continue
+            n += 1
+            if n > max_files:
+                return {"reachability": "unknown", "reachability_basis": "file limit reached before the search finished"}
+            t = _read(os.path.join(dp, fn))
+            if t and rx.search(t):
+                hits.append(os.path.relpath(os.path.join(dp, fn), src))
+    if hits:
+        return {"reachability": "imported", "reachability_basis": "imported by name (the vulnerable function is not traced)", "imported_in": sorted(hits)[:10]}
+    return {"reachability": "not_imported_by_name", "reachability_basis": "no import of this name outside tests/vendor; the import name may differ from the package name"}
+
+
+def remediation(ev: Dict) -> Dict[str, str]:
+    """Advice only from what the ranges show (DP-04): `upgrade_to` is the lowest version outside EVERY advisory range; later versions are
+    not implied safe (a range can re-open). No upgrade_to but published fixes: the ranges need review. No fixes at all: blocked."""
+    up, rel = ev.get("upgrade_to"), ev.get("relationship")
+    unevaluable = any(r.get("type") not in ("ECOSYSTEM", "SEMVER") for o in ev.get("observations") or [] for r in o.get("affected_ranges") or [])
+    if up and unevaluable:                               # a range we cannot evaluate may still cover `up` (codex-orch2 DP-04)
+        return {"remediation": f"{up} is outside the evaluated ranges, but some advisory ranges could not be evaluated; check them before upgrading",
+                "remediation_feasibility": "needs-review"}
+    if not up:
+        if ev.get("fixed_versions"):
+            return {"remediation": f"fixed versions are published ({', '.join(map(str, ev['fixed_versions'][:5]))}) but none was shown to be "
+                                   "outside every advisory range; check the ranges before choosing one", "remediation_feasibility": "needs-review"}
+        return {"remediation": "no fixed version is published in the advisory data; consider removal, replacement or a compensating control",
+                "remediation_feasibility": "blocked"}
+    note = f"{up} is outside every advisory range in the data; a later version must be checked again"
+    if rel == "direct":
+        return {"remediation": f"set the declared version to {up} ({note})", "remediation_feasibility": "direct-upgrade"}
+    if rel == "transitive":
+        return {"remediation": f"upgrade a parent on the dependency path, or force {ev.get('package')} {up} with the ecosystem's override "
+                               f"(npm overrides, yarn resolutions, Poetry constraint, cargo update -p, Maven dependencyManagement, Gradle constraints); {note}",
+                "remediation_feasibility": "via-parent-or-override"}
+    return {"remediation": f"{note}; the dependency relationship is unknown", "remediation_feasibility": "unknown"}
+
+
+def advisory_units(records: List[dict]) -> List[Dict[str, str]]:
+    """Expand grouped dependency records back to advisory-level evaluation units (ecosystem, package, version, file, advisory id), one per
+    preserved observation. An evaluator scores these, never the groups, so grouping cannot change a count."""
+    out = []
+    for f in records:
+        ev = f.get("evidence") or {}
+        if f.get("category") != "dependencies" or not ev.get("package"):
+            continue
+        for o in ev.get("observations") or [{"ids": [f.get("rule_id")]}]:
+            ids = sorted({str(x) for x in (o.get("ids") or []) + (o.get("aliases") or []) if x}) or [str(f.get("rule_id"))]
+            canon = next((x for x in ids if x.startswith("GHSA-")), None) or next((x for x in ids if x.startswith("CVE-")), ids[0])
+            out.append({"ecosystem": ev.get("ecosystem", ""), "package": ev["package"], "version": ev.get("version", ""), "file": f.get("file", ""),
+                        "advisory": canon, "aliases": ids, "record": f.get("id", ""), "original_id": o.get("original_id", "")})   # one per observation (DP-05)
+    return out
+
+
 def relationship(src: str, f) -> Dict[str, object]:
     """Relationship, basis and paths for one dependency record (an NFinding or a dict with file/evidence)."""
     ev = f.evidence if hasattr(f, "evidence") else f.get("evidence", {})
@@ -299,6 +529,41 @@ def relationship(src: str, f) -> Dict[str, object]:
         via = pip_compile(text).get(_norm("pypi", name))
         out.update({"dependency_paths": [[p, f"{name}@{ver}"] for p in via[1]], "paths_status": "pip-compile `# via` (one level)"}
                    if via and via[1] else {"paths_status": "direct declaration" if out["relationship"] == "direct" else "no `# via` annotation"})
+    elif base in ("poetry.lock", "Cargo.lock"):
+        text = _read(os.path.join(src, rel))
+        kind = "poetry" if base == "poetry.lock" else "cargo"
+        g = _lock_graph(text, kind) if text else {}
+        names = {k.split("@")[0] for k in g if k != "_ambiguous"}
+        roots = sorted(k for k, v in g.items() if k != "_ambiguous" and v[2]) if kind == "cargo" else sorted(k for k in decl if k in names)
+        want = _norm("pypi", name) if kind == "poetry" else name.lower()
+        if out["relationship"] == "direct" and kind == "cargo" and g:
+            kids = {c for r in roots for c in g.get(r, ("", [], False))[1]}
+            if f"{want}@{ver}" not in kids:               # declared name, but THIS version is not a member's direct dependency
+                out.update({"relationship": "transitive",
+                            "relationship_basis": out["relationship_basis"] + f"; but {want}@{ver} is not a direct dependency of a workspace member in {base}"})
+        if out["relationship"] == "direct":
+            out["paths_status"] = "direct declaration"
+        else:
+            paths = graph_paths(g, roots, want, ver) if g and roots else []
+            amb = " (some edges were ambiguous and were not used)" if "_ambiguous" in g else ""
+            out.update({"dependency_paths": paths, "paths_status": f"from {base} graph{amb}"} if paths else
+                       {"paths_status": f"not found in the {base} graph from the declared roots (lockfile out of date, a root is unknown, or an edge is ambiguous){amb}"})
+    elif base in ("pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile"):
+        d = os.path.dirname(os.path.join(src, rel))
+        tf = next((os.path.join(d, t) for t in TREE_FILES if os.path.isfile(os.path.join(d, t)) and not os.path.islink(os.path.join(d, t))), None)
+        paths = tree_paths(_read(tf) or "", name, ver) if tf else []
+        if out["relationship"] == "direct" and not paths:
+            out["paths_status"] = "direct declaration"
+        elif paths:
+            out.update({"dependency_paths": paths, "paths_status": f"from user-supplied resolver output {os.path.relpath(tf, src)}"})
+            if out["relationship"] != "direct" and all(len(p) > 2 for p in paths):
+                out["relationship_basis"] += "; resolver output shows it only below another dependency"
+        else:
+            out["paths_status"] = ("not analysed: Maven/Gradle resolve the graph from remote repositories, which this tool never contacts; save "
+                                   "`mvn dependency:tree -DoutputFile=dependency-tree.txt` or `gradle dependencies > dependency-tree.txt` next to the manifest")
+    elif base in ("go.mod", "go.sum"):
+        out["paths_status"] = ("direct declaration" if out["relationship"] == "direct" else
+                               "not analysed: go.mod marks indirect requirements but holds no graph; `go mod graph` needs the Go toolchain and module downloads")
     elif out["relationship"] == "direct":
         out["paths_status"] = "direct declaration"
     else:
@@ -435,9 +700,14 @@ def enrich(findings: list, src: str) -> list:
             continue
         try:
             f.evidence.update(relationship(src, f))
-        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:   # a malformed manifest never aborts the scan
+        except Exception as e:   # a malformed manifest or lockfile never aborts the scan (DP-03)
             f.evidence.update({"relationship": "unknown", "relationship_basis": f"manifest could not be read: {type(e).__name__}",
                                "paths_status": "unknown"})
+        try:
+            f.evidence.update(reachability(src, f.evidence.get("ecosystem", ""), f.evidence["package"]))
+        except Exception as e:
+            f.evidence.update({"reachability": "unknown", "reachability_basis": f"search failed: {type(e).__name__}"})
+        f.evidence.update(remediation(f.evidence))
         for k, v in ASSESSMENT.items():
             f.evidence.setdefault(k, v)
     return findings

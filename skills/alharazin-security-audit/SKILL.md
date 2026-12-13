@@ -120,6 +120,27 @@ If an earlier audit exists (`OUT/audit/findings.json`, `coverage-ledger.json`), 
 with `alharazin-security revalidate <ledger> --repo . --architecture OUT/architecture.json`, treat every earlier finding whose code changed
 as new work, carry no earlier `confirmed` over without re-verification, and never let an earlier "covered" stand in for this run's coverage.
 
+## Orchestrated audit for larger projects (optional)
+When the project has many entry points, or the user asks for a thorough or parallel review, use the deterministic orchestrator instead
+of reviewing everything in one context. Each step is one plain command:
+1. `alharazin-security orchestrate plan --repo . --out sdi-drift-out/orch --profile standard` builds units and review packets and prints
+   an estimate (invocations, minutes, tokens). Tell the user the estimate in plain words and ask before spending; never start reviewers
+   without that yes. Profiles: quick, standard, comprehensive, focused (with --focus-class or --focus-path); --base and --head review only
+   what a change affects.
+2. Reviewers, either way:
+   - `alharazin-security orchestrate run --out sdi-drift-out/orch --adapter codex --parallel 4` when the Codex CLI is installed and the
+     user agreed to use it (read-only sandbox; the orchestrator launches it);
+   - or `alharazin-security orchestrate dispatch --out sdi-drift-out/orch` and then your own read-only subagents, one per packet folder
+     under dispatch/reviewer: each reads prompt.txt, reviews only context/, and saves its reply as reply.txt. Then
+     `alharazin-security orchestrate ingest --out sdi-drift-out/orch`.
+3. Independent critic: the same with `--role critic`, preferably with the other model family than the reviewers.
+4. `alharazin-security orchestrate passes --out sdi-drift-out/orch` adds entry-point, lifecycle, chain (and in comprehensive: cross-unit,
+   variant) units; review and criticise them the same way.
+5. `alharazin-security orchestrate report --out sdi-drift-out/orch` writes REPORT.md. Read it to the user in plain words: how many units
+   were reviewed, which are open (failed, timed out, malformed, not run: never clean), which candidates need validation.
+Every candidate stays needs_validation; chains are speculative unless every link has evidence, and never confirmed. A missing reply is
+not a clean result. Never edit the packets, replies or orchestration.json by hand.
+
 ## Phase 0 - Baseline coverage (optional but recommended)
 
 If alharazin-security is installed, run `alharazin-security scan <src>` first and read `asvs-coverage.json`.

@@ -1,0 +1,212 @@
+"""Framework presence and framework-default security controls (next-generation cycle). Deterministic, stdlib only, lexical.
+
+For each detected framework and each control (csrf, security-headers, hsts, rate-limit) the state is one of:
+  inherited     the framework turns the control on by default and nothing found in the project turns it off
+  present       the project wires the control in explicitly
+  overridden    the control is on, but the project exempts part of the application from it (exemption list, skip, ignore attribute)
+  disabled      the project turns the framework default off
+  ineffective   the project configures the control in a way that does not apply it (imported or registered but never enabled, or a
+                setting the framework ignores)
+  installed     a package for the control is declared, but nothing in code or configuration applies it (not protection)
+  no-default    the framework has no such default and nothing explicit was found: framework presence is NOT protection
+`basis` names the rule; `evidence` gives file:line. Defaults are stated from each framework's documented behaviour for its current major
+versions (see DEFAULTS notes); a project on an old major version can differ. Nothing here proves that a specific route is protected.
+"""
+import os
+import re
+from typing import Dict, List
+
+from .adapters import _read_manifest
+
+
+def _secret(rel: str) -> bool:
+    from .orchestrate import is_secret_path
+    return is_secret_path(rel)
+
+LEVEL = "lexical (regex over manifests, source and configuration); framework defaults as documented for current major versions"
+SKIP = {".git", "node_modules", "vendor", "dist", "build", "__pycache__", ".venv", "venv", "sdi-drift-out", "target", "bin", "obj"}
+EXTS = (".py", ".js", ".ts", ".mjs", ".cjs", ".tsx", ".java", ".kt", ".kts", ".rb", ".php", ".cs", ".csproj", ".go", ".yml", ".yaml",
+        ".properties", ".xml", ".json", ".toml", ".cfg", ".ini", ".txt", ".gradle")
+NAMES = ("Gemfile", "go.mod", "pom.xml", "composer.json", "package.json", "requirements.txt", "pyproject.toml", "Pipfile")
+CONTROLS = ("csrf", "security-headers", "hsts", "rate-limit")
+
+DETECT = {
+    "nextjs": r'"next"\s*:\s*"',
+    "express": r'"express"\s*:\s*"|require\(\s*[\'"]express[\'"]\s*\)|from\s+[\'"]express[\'"]',
+    "nestjs": r'"@nestjs/core"\s*:',
+    "fastapi": r'^[ \t]*fastapi\b|"fastapi[\s"<>=~]|\bfrom\s+fastapi\s+import\b',
+    "flask": r'^[ \t]*flask\b|"flask[\s"<>=~]|\bfrom\s+flask\s+import\b|^[ \t]*import\s+flask\b',
+    "django": r'^[ \t]*django\b|"django[\s"<>=~]|\bfrom\s+django[\.\s]',
+    "spring-boot": r'spring-boot-starter',
+    "aspnetcore": r'Microsoft\.AspNetCore|Microsoft\.NET\.Sdk\.Web|WebApplication\.CreateBuilder',
+    "gin": r'github\.com/gin-gonic/gin',
+    "echo": r'github\.com/labstack/echo',
+    "laravel": r'"laravel/framework"\s*:',
+    "symfony": r'"symfony/framework-bundle"\s*:',
+    "rails": r'^[ \t]*gem\s+[\'"]rails[\'"]|Rails\.application',
+}
+# framework -> control -> note when the framework turns the control on by default (absent key: no default)
+DEFAULTS = {
+    "django": {"csrf": "CsrfViewMiddleware in the default MIDDLEWARE of a new project (only if the project's MIDDLEWARE lists it)",
+               "security-headers": "SecurityMiddleware and XFrameOptionsMiddleware in the default MIDDLEWARE (only if listed)"},
+    "spring-boot": {"csrf": "spring-boot-starter-security enables CSRF protection for state-changing requests",
+                    "security-headers": "spring-boot-starter-security writes X-Content-Type-Options, X-Frame-Options and cache headers",
+                    "hsts": "spring-boot-starter-security writes Strict-Transport-Security on HTTPS responses"},
+    "rails": {"csrf": "ActionController::Base protects from forgery by default (Rails 5.2+); API-only controllers do not",
+              "security-headers": "action_dispatch.default_headers set X-Frame-Options, X-Content-Type-Options and related headers"},
+    "laravel": {"csrf": "the web middleware group verifies CSRF tokens by default", "rate-limit": "the api middleware group is throttled in the default skeleton"},
+    "symfony": {"csrf": "form CSRF protection is on by default when symfony/security-csrf is installed"},
+    "aspnetcore": {"csrf": "Razor Pages validate antiforgery tokens by default; MVC controllers and minimal APIs need it enabled"},
+    "nextjs": {"csrf": "Server Actions compare Origin and Host by default (Next.js 14+); API routes and route handlers have no CSRF default"},
+}
+# (framework or "*", control, state, regex, note). Order matters only for display; state precedence is applied in _decide.
+RULES = [
+    ("django", "csrf", "disabled", r"^[ \t]*#\s*['\"]django\.middleware\.csrf\.CsrfViewMiddleware", "CSRF middleware commented out"),
+    ("django", "csrf", "overridden", r"@csrf_exempt\b", "view exempted from CSRF"),
+    ("django", "csrf", "_listed", r"^(?![ \t]*#).*['\"]django\.middleware\.csrf\.CsrfViewMiddleware['\"]", "CSRF middleware listed"),
+    ("django", "security-headers", "_listed", r"^(?![ \t]*#).*['\"]django\.middleware\.(security\.SecurityMiddleware|clickjacking\.XFrameOptionsMiddleware)['\"]", "security middleware listed"),
+    ("django", "*", "ineffective", r"^[ \t]*MIDDLEWARE_CLASSES\s*=", "MIDDLEWARE_CLASSES is ignored by Django 2.0+ (only MIDDLEWARE is read)"),
+    ("django", "hsts", "present", r"SECURE_HSTS_SECONDS\s*=\s*[1-9]", "HSTS seconds set"),
+    ("django", "rate-limit", "present", r"django_ratelimit|@ratelimit\b|DEFAULT_THROTTLE_CLASSES", "rate limiting configured"),
+    ("flask", "csrf", "present", r"\bCSRFProtect\s*\(", "Flask-WTF CSRFProtect constructed"),
+    ("flask", "csrf", "_imported", r"\bimport\s+CSRFProtect\b|\bCSRFProtect\b(?!\s*\()", "CSRFProtect referenced"),
+    ("flask", "csrf", "disabled", r"WTF_CSRF_ENABLED['\"]?\]?\s*[=:]\s*False", "WTF_CSRF_ENABLED = False"),
+    ("flask", "csrf", "overridden", r"@csrf\.exempt\b", "view exempted from CSRF"),
+    ("flask", "security-headers", "present", r"\bTalisman\s*\(", "Flask-Talisman"),
+    ("flask", "hsts", "present", r"\bTalisman\s*\(", "Flask-Talisman (HSTS by default)"),
+    ("flask", "rate-limit", "present", r"\bLimiter\s*\(", "Flask-Limiter"),
+    ("fastapi", "rate-limit", "present", r"\bslowapi\b|fastapi[_-]limiter", "slowapi / fastapi-limiter"),
+    ("fastapi", "security-headers", "present", r"\bsecure\.Secure\(|SecureHeaders|secweb", "security-header middleware"),
+    ("fastapi", "csrf", "present", r"fastapi[_-]csrf[_-]protect|CsrfProtect\b|starlette[_-]csrf|CSRFMiddleware", "CSRF middleware"),
+    ("express", "security-headers", "present", r"\bhelmet\s*\(", "helmet()"),
+    ("express", "hsts", "present", r"\bhelmet\s*\(|\bhsts\s*\(", "helmet()/hsts()"),
+    ("express", "security-headers", "_imported", r"require\(\s*['\"]helmet['\"]\s*\)|from\s+['\"]helmet['\"]", "helmet imported"),
+    ("express", "csrf", "present", r"\b(csurf|lusca\.csrf|doubleCsrf|csrfSync)\s*\(", "CSRF middleware"),
+    ("express", "rate-limit", "present", r"\b(?:rateLimit|rateLimiter|slowDown)\s*\(", "rate limiter applied"),
+    ("express", "rate-limit", "_imported", r"express-rate-limit", "express-rate-limit referenced (declared or imported)"),
+    ("nestjs", "security-headers", "present", r"\bhelmet\s*\(", "helmet()"),
+    ("nestjs", "hsts", "present", r"\bhelmet\s*\(", "helmet()"),
+    ("nestjs", "rate-limit", "present", r"ThrottlerModule|ThrottlerGuard", "@nestjs/throttler"),
+    ("nestjs", "csrf", "present", r"\b(doubleCsrf|csrfSync|csurf)\s*\(", "CSRF middleware"),
+    ("nextjs", "security-headers", "present", r"async\s+headers\s*\(|Content-Security-Policy|X-Frame-Options", "headers() in next.config"),
+    ("nextjs", "csrf", "overridden", r"allowedOrigins\s*:", "serverActions.allowedOrigins widens the Origin check"),
+    ("spring-boot", "csrf", "disabled", r"csrf\(\)\s*\.\s*disable\(\)|csrf\(\s*(AbstractHttpConfigurer::disable|\w+\s*->\s*\w+\.disable\(\))\s*\)", "csrf().disable()"),
+    ("spring-boot", "csrf", "overridden", r"ignoringRequestMatchers|ignoringAntMatchers", "CSRF ignored for some paths"),
+    ("spring-boot", "security-headers", "disabled", r"headers\(\)\s*\.\s*disable\(\)|headers\(\s*(AbstractHttpConfigurer::disable|\w+\s*->\s*\w+\.disable\(\))\s*\)", "headers().disable()"),
+    ("spring-boot", "rate-limit", "present", r"bucket4j|resilience4j-ratelimiter|RateLimiter", "rate limiter"),
+    ("spring-boot", "*", "_starter_security", r"spring-boot-starter-security", "security starter"),
+    ("rails", "csrf", "disabled", r"allow_forgery_protection\s*=\s*false|protect_from_forgery\s+with:\s*:null_session", "forgery protection off / null_session"),
+    ("rails", "csrf", "overridden", r"skip_forgery_protection|skip_before_action\s+:verify_authenticity_token", "CSRF skipped for a controller"),
+    ("rails", "csrf", "_api_only", r"config\.api_only\s*=\s*true|<\s*ActionController::API\b", "API-only controllers have no CSRF default"),
+    ("rails", "csrf", "_base", r"<\s*ActionController::Base\b", "browser controllers (ActionController::Base)"),
+    ("rails", "hsts", "present", r"config\.force_ssl\s*=\s*true", "force_ssl (adds HSTS)"),
+    ("rails", "rate-limit", "present", r"rack-attack|Rack::Attack|rate_limit\s+to:", "rack-attack / rate_limit"),
+    ("laravel", "csrf", "overridden", r"protected\s+\$except\s*=\s*\[\s*['\"]|validateCsrfTokens\(\s*except:", "CSRF exemption list"),
+    ("laravel", "csrf", "disabled", r"withoutMiddleware\(\s*\[?\s*\\?\s*(App\\Http\\Middleware\\)?VerifyCsrfToken|withoutMiddleware\(\s*\[?\s*ValidateCsrfToken", "CSRF middleware removed"),
+    ("laravel", "rate-limit", "present", r"throttle:", "throttle middleware"),
+    ("symfony", "csrf", "disabled", r"csrf_protection\s*:\s*false|'csrf_protection'\s*=>\s*false", "csrf_protection: false"),
+    ("symfony", "csrf", "_needs_pkg", r'"symfony/security-csrf"\s*:', "security-csrf installed"),
+    ("symfony", "rate-limit", "present", r"symfony/rate-limiter|RateLimiterFactory", "rate limiter"),
+    ("aspnetcore", "csrf", "present", r"AutoValidateAntiforgeryToken|\[ValidateAntiForgeryToken\]|UseAntiforgery\(\)", "antiforgery validation enabled"),
+    ("aspnetcore", "csrf", "_registered", r"AddAntiforgery\s*\(", "antiforgery services registered"),
+    ("aspnetcore", "csrf", "overridden", r"\[IgnoreAntiforgeryToken|DisableAntiforgery\(\)", "antiforgery ignored for some endpoints"),
+    ("aspnetcore", "hsts", "present", r"\bUseHsts\s*\(", "UseHsts()"),
+    ("aspnetcore", "rate-limit", "present", r"AddRateLimiter\s*\(|UseRateLimiter\s*\(", "rate limiter"),
+    ("gin", "csrf", "present", r"gin-contrib/csrf|utrack/gin-csrf|gorilla/csrf", "CSRF middleware"),
+    ("gin", "security-headers", "present", r"unrolled/secure|gin-contrib/secure", "secure middleware"),
+    ("gin", "rate-limit", "present", r"x/time/rate|ulule/limiter|tollbooth", "rate limiter"),
+    ("echo", "csrf", "present", r"middleware\.CSRF(WithConfig)?\(", "Echo CSRF middleware"),
+    ("echo", "security-headers", "present", r"middleware\.Secure(WithConfig)?\(", "Echo Secure middleware"),
+    ("echo", "hsts", "present", r"HSTSMaxAge\s*:\s*[1-9]", "HSTSMaxAge set"),
+    ("echo", "rate-limit", "present", r"middleware\.RateLimiter\(", "Echo rate limiter"),
+]
+_DET = {k: re.compile(v, re.M | re.I) for k, v in DETECT.items()}
+_RULES = [(fw, c, st, re.compile(rx, re.M), note) for fw, c, st, rx, note in RULES]
+
+
+def _files(root: str, max_files: int = 5000):
+    n = 0
+    for dp, dns, fns in os.walk(root):
+        dns[:] = sorted(d for d in dns if d not in SKIP and not os.path.islink(os.path.join(dp, d)))
+        for fn in sorted(fns):
+            if fn.endswith(EXTS) or fn in NAMES:
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, root).replace(os.sep, "/")
+                if os.path.islink(p) or _secret(rel):      # OR-05: credential-like files are never read here
+                    continue
+                n += 1
+                if n > max_files:
+                    return
+                yield p, os.path.relpath(p, root).replace(os.sep, "/")
+
+
+def _hit(rel, text, m, note):
+    ln = text.count("\n", 0, m.start()) + 1
+    return {"file": rel, "line": ln, "note": note}       # no matched text is kept (it could carry a value)
+
+
+def scan(root: str) -> Dict:
+    found: Dict[str, List[Dict]] = {}
+    hits: Dict[tuple, List[Dict]] = {}
+    texts = []
+    for p, rel in _files(root):
+        text = _read_manifest(p)
+        if text:
+            texts.append((rel, text))
+    for rel, text in texts:
+        for fw, rx in _DET.items():
+            m = rx.search(text)
+            if m:
+                found.setdefault(fw, []).append(_hit(rel, text, m, "framework reference"))
+    for rel, text in texts:
+        for fw, c, st, rx, note in _RULES:
+            if fw not in found:
+                continue
+            for m in rx.finditer(text):
+                hits.setdefault((fw, c, st), []).append(_hit(rel, text, m, note))
+    matrix = {fw: {c: _decide(fw, c, hits) for c in CONTROLS} for fw in sorted(found)}
+    return {"frameworks": {fw: ev[:5] for fw, ev in sorted(found.items())}, "matrix": matrix, "level": LEVEL,
+            "note": "framework presence is not protection; 'inherited' is a documented default nothing in the project was seen to turn off"}
+
+
+def _is_manifest(rel: str) -> bool:
+    from .controls import _manifest
+    return _manifest(rel) or rel.rsplit("/", 1)[-1] in NAMES
+
+
+def _decide(fw: str, c: str, hits: Dict) -> Dict:
+    h = lambda st: hits.get((fw, c, st), []) + hits.get((fw, "*", st), [])
+    default = DEFAULTS.get(fw, {}).get(c)
+    ev = lambda *sts: [x for st in sts for x in h(st)][:5]
+    if fw == "spring-boot" and not h("_starter_security"):
+        default = None                                       # Spring Boot without the security starter has none of these defaults
+    if fw == "symfony" and c == "csrf" and not h("_needs_pkg"):
+        default = None
+    if fw == "rails" and c == "csrf" and h("_api_only") and not h("_base"):
+        default = None
+    if h("disabled"):
+        return {"state": "disabled", "basis": "project turns the control off", "evidence": ev("disabled")}
+    if fw == "django" and h("ineffective") and c in ("csrf", "security-headers"):
+        return {"state": "ineffective", "basis": "the setting that lists the middleware is ignored", "evidence": ev("ineffective")}
+    if fw == "django" and c in ("csrf", "security-headers"):
+        if not h("_listed"):
+            return {"state": "no-default", "basis": "Django is present but the middleware is not listed in MIDDLEWARE", "evidence": []}
+    if fw == "flask" and c == "csrf" and h("_imported") and not h("present"):
+        return {"state": "ineffective", "basis": "CSRFProtect is imported but never constructed or initialised", "evidence": ev("_imported")}
+    if c == "rate-limit" and h("_imported") and not h("present"):
+        return {"state": "installed", "basis": "the limiter package is declared or imported, but nothing applies it", "evidence": ev("_imported")}
+    if fw in ("express", "nestjs") and c == "security-headers" and h("_imported") and not h("present"):
+        return {"state": "ineffective", "basis": "helmet is imported but never applied", "evidence": ev("_imported")}
+    if fw == "aspnetcore" and c == "csrf" and h("_registered") and not h("present"):
+        return {"state": "ineffective", "basis": "antiforgery services are registered but validation is not enabled for MVC or minimal APIs", "evidence": ev("_registered")}
+    if h("overridden") and (default or h("present")):
+        return {"state": "overridden", "basis": "on, with exemptions", "evidence": ev("overridden"), "default": default or ""}
+    if h("present"):
+        code = [x for x in h("present") if not _is_manifest(x["file"])]
+        if code:
+            return {"state": "present", "basis": "explicit in the project's code or configuration", "evidence": code[:5]}
+        if not default:   # FW-01: a declared package is not an applied control
+            return {"state": "installed", "basis": "declared as a dependency, but nothing in code or configuration applies it", "evidence": ev("present")}
+    if default:
+        return {"state": "inherited", "basis": default, "evidence": ev("_listed", "_starter_security", "_needs_pkg")}
+    return {"state": "no-default", "basis": f"{fw} has no {c} default and nothing explicit was found", "evidence": []}

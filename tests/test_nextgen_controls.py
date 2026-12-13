@@ -43,6 +43,10 @@ class Detection(Base):
     def test_express_helmet_and_rate_limit(self):
         self.w("server.js", "const helmet = require('helmet');\napp.use(helmet());\nconst rateLimit = require('express-rate-limit');\n")
         c = CT.scan_controls(self.d)
+        self.assertEqual((c["security-headers"]["state"], c["rate-limit"]["state"]), ("present", "not-found"))   # an import is not protection
+        self.w("server.js", "const helmet = require('helmet');\napp.use(helmet());\nconst rateLimit = require('express-rate-limit');\n"
+                            "app.use(rateLimit({ windowMs: 60000 }));\n")
+        c = CT.scan_controls(self.d)
         self.assertEqual((c["security-headers"]["state"], c["rate-limit"]["state"]), ("present", "present"))
 
 

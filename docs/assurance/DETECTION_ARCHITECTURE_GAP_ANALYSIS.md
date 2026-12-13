@@ -81,3 +81,12 @@ Verified native remediation, independent repair verification, mutation checks an
 | Criterion 8 | evaluator v2 (negation-aware) with regression tests. Originals preserved; adjudication pending the owner's read |
 
 Evidence: `acceptance/nextgen/05-residuals/`, `acceptance/nextgen/07-criterion8/`.
+
+
+## Update, orchestrator cycle (2026-12-13 20:34 directive)
+Gaps from this document that now have code, tests and genuine execution (author fixtures only; not measured on unseen data):
+parallel unit reviewers with packets and a strict contract (unitreview.py), cross-unit / lifecycle / entry-point / chain / variant passes
+(passes.py), advise-before-spend estimator, framework-default verification for 12 frameworks (frameworks.py), dependency paths for
+Poetry and Cargo and from saved Maven/Gradle resolver output, import-level reachability, secrets context. Still open: second ranked pass,
+org-context, dependency-source fetch (by design no network), parser-misuse pass, structural analysis beyond Python, any measured quality.
+Row-by-row status: `nextgen/PARITY_MATRIX_UPDATE_ORCHESTRATOR.md`.

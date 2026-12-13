@@ -28,7 +28,7 @@ SIGNALS: Dict[str, List[tuple]] = {
         ("default", "laravel", r"VerifyCsrfToken"),
         ("explicit", "go", r"gorilla/csrf|csrf\.Protect\("),
         ("disabled", "spring-security", r"csrf\(\)\s*\.\s*disable\(\)|csrf\(\s*(AbstractHttpConfigurer::disable|c\s*->\s*c\.disable\(\))\s*\)"),
-        ("disabled", "django", r"^\s*#\s*['\"]django\.middleware\.csrf\.CsrfViewMiddleware"),
+        ("disabled", "django", r"^[ \t]*#[ \t]*['\"]django\.middleware\.csrf\.CsrfViewMiddleware"),
         ("exemption", "django", r"@csrf_exempt\b"),
         ("exemption", "rails", r"skip_forgery_protection|skip_before_action\s+:verify_authenticity_token"),
         ("exemption", "flask", r"@csrf\.exempt\b"),
@@ -42,7 +42,7 @@ SIGNALS: Dict[str, List[tuple]] = {
         ("disabled", "spring-security", r"headers\(\)\s*\.\s*disable\(\)|headers\(\s*(AbstractHttpConfigurer::disable|h\s*->\s*h\.disable\(\))\s*\)"),
     ],
     "rate-limit": [
-        ("explicit", "express", r"express-rate-limit|rateLimit\s*\("),
+        ("explicit", "express", r"\b(?:rateLimit|rateLimiter|slowDown)\s*\("),   # a call, not a package name or an import (codex-orch2 FW-01)
         ("explicit", "flask", r"\bLimiter\s*\("),
         ("explicit", "django", r"django_ratelimit|@ratelimit\b|DEFAULT_THROTTLE_CLASSES"),
         ("explicit", "fastapi", r"slowapi"),
@@ -79,12 +79,23 @@ def _files(root: str, max_files: int = 5000):
         for fn in sorted(fns):
             if fn.endswith(EXTS) or fn in ("pom.xml", "build.gradle", "Gemfile", "package.json", "settings.py"):
                 p = os.path.join(dp, fn)
-                if os.path.islink(p):
+                from .orchestrate import is_secret_path
+                if os.path.islink(p) or is_secret_path(os.path.relpath(p, root)):   # credential-like files are never read (codex-orch2 OR-05)
                     continue
                 n += 1
                 if n > max_files:
                     return
                 yield p, os.path.relpath(p, root).replace(os.sep, "/")
+
+
+_MANIFESTS = {"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "requirements.txt", "pyproject.toml", "poetry.lock", "Pipfile",
+              "Pipfile.lock", "composer.json", "composer.lock", "Gemfile", "Gemfile.lock", "go.mod", "go.sum", "pom.xml", "build.gradle",
+              "build.gradle.kts", "Cargo.toml", "Cargo.lock"}
+
+
+def _manifest(rel: str) -> bool:
+    b = rel.rsplit("/", 1)[-1]
+    return b in _MANIFESTS or b.endswith(".csproj")
 
 
 def scan_controls(root: str) -> Dict[str, Dict]:
@@ -103,6 +114,8 @@ def scan_controls(root: str) -> Dict[str, Dict]:
                     src = lines[ln - 1].strip() if ln - 1 < len(lines) else ""
                     if kind != "disabled" and src.startswith(("#", "//")):
                         continue                                               # a commented-out control is not a control
+                    if kind == "explicit" and _manifest(rel):
+                        continue                                               # a declared package is not an applied control (FW-01)
                     hits[c][kind].append({"file": rel, "line": ln, "framework": fw, "match": m.group(0)[:80]})
     out = {}
     for c, h in hits.items():

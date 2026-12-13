@@ -20,7 +20,7 @@ PROFILE_RULES = {  # what each profile derives; deeper profiles add units, never
 
 
 def unit_id(subsystem: str, entry_point: str, trust_boundary: str, attack_class: str) -> str:
-    h = hashlib.sha256("\x1f".join((subsystem, entry_point, trust_boundary, attack_class)).encode("utf-8")).hexdigest()
+    h = hashlib.sha256("\x1f".join((subsystem, entry_point, trust_boundary, attack_class)).encode("utf-8", "surrogateescape")).hexdigest()
     return "CU-" + h[:12]
 
 
