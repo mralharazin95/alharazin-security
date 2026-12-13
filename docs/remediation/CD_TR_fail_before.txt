@@ -1,0 +1,19 @@
+Fail-before record for the CD-1..4 / TR-1..6 hardening batch.
+Recorded on the pre-fix tip 0aaa2bc8853c71266506a2cdc41ae1f71c057ed8 on 2026-12-04.
+Command: python3 -W ignore -m unittest tests.test_cd_tr_hardening tests.test_audit_skill_contract
+Result: Ran 29 tests, FAILED (failures=13). The 13 failing tests are the fail-before evidence;
+the 16 passing tests are controls (they must keep passing after the fix).
+
+FAIL: test_crafted_name_cannot_mask_dirty (tests.test_cd_tr_hardening.CD1DirtyState)
+FAIL: test_denial_policy_has_no_staging_and_no_owner_workaround (tests.test_audit_skill_contract.SkillContract)
+FAIL: test_dotdot_scanner_path_is_flagged (tests.test_cd_tr_hardening.CD4TR1PathAttribution)
+FAIL: test_finding_path_through_symlink_is_flagged (tests.test_cd_tr_hardening.CD4TR1PathAttribution)
+FAIL: test_nested_output_dir_stays_in_scope (tests.test_cd_tr_hardening.CD2Exclusions)
+FAIL: test_newlines_in_fields_cannot_forge_report_lines (tests.test_cd_tr_hardening.TR5ReportInjection)
+FAIL: test_review_submission_is_bound_to_current_candidates (tests.test_cd_tr_hardening.TR3RunBoundReviews)
+FAIL: test_semgrepignore_is_recorded (tests.test_cd_tr_hardening.TR6ScannerIgnoreAccounting)
+FAIL: test_stale_reviews_are_refused (tests.test_cd_tr_hardening.TR3RunBoundReviews)
+FAIL: test_symlinked_dir_recorded (tests.test_cd_tr_hardening.CD3SymlinkRecording)
+FAIL: test_symlinked_file_recorded (tests.test_cd_tr_hardening.CD3SymlinkRecording)
+FAIL: test_tree_change_during_report_is_flagged_unstable (tests.test_cd_tr_hardening.TR2UnstableSnapshot)
+FAIL: test_untracked_file_with_quotes_and_newline_in_name_is_dirty (tests.test_cd_tr_hardening.CD1DirtyState)

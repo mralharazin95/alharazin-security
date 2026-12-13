@@ -1,0 +1,150 @@
+"""`verify-repair`: independent, read-only re-verification of a finished repair (`fix` or `fix-check`) before a human merges it.
+
+It answers one question: is the branch you are about to merge exactly the patch that passed the gates? Checks:
+- the ledger hash chain (and MAC, with a key), with its own stdlib implementation (it does not call repair.verify_ledger);
+- the report agrees with the ledger (entry hashes, verdicts, accepted-round count);
+- every accepted patch, recomputed from git, hashes to the `diff_sha256` the ledger recorded;
+- the branch has not moved since: no commits added, removed or rewritten after verification.
+It never runs project code, scanners or tests, never writes to the repository except temporary detached worktrees it removes."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import tempfile
+from typing import Dict, List, Optional
+
+
+def _git(repo: str, *args: str) -> str:
+    from .repair import no_repo_hooks
+    no_repo_hooks()
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
+
+
+def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
+    prev, out = "0" * 64, []
+    with open(path, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            e = json.loads(line)
+            body = {k: v for k, v in e.items() if k not in ("hash", "mac")}
+            if e.get("prev_hash") != prev:
+                return False, out, f"ledger line {n}: broken link"
+            if hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() != e.get("hash"):
+                return False, out, f"ledger line {n}: hash does not match content"
+            if key is not None and not (isinstance(e.get("mac"), str) and hmac.compare_digest(e["mac"], hmac.new(key, e["hash"].encode(), hashlib.sha256).hexdigest())):
+                return False, out, f"ledger line {n}: missing or wrong MAC"
+            prev = e["hash"]
+            out.append(e)
+    return True, out, f"{len(out)} entries, chain intact" + (", MAC verified" if key is not None else " (no key: hash chain only)")
+
+
+def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
+    """The diff the gates judged: the commit's tree on top of its parent, edits unstaged and added files untracked. version 2 (fix-check since
+    the maturity round) also binds added files; version 1 ledgers are still checked with the old digest."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = os.path.join(tmp, "wt")
+        _git(repo, "worktree", "add", "--detach", wt, parent)
+        try:
+            _git(wt, "checkout", "--no-overlay", commit, "--", ".")
+            _git(wt, "reset", "-q")
+            if version >= 2:
+                from .repair import patch_digest
+                return patch_digest(wt)
+            return hashlib.sha256(_git(wt, "diff", "HEAD").encode()).hexdigest()
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", wt], cwd=repo, capture_output=True)
+
+
+def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256: Optional[str] = None) -> Dict:
+    checks: List[Dict] = []
+
+    def add(name, ok, detail):
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+
+    repo = os.path.abspath(repo)
+    with open(report_path, encoding="utf-8") as fh:
+        rep = json.load(fh)
+    mode = rep.get("mode", "fix")
+    lp = rep.get("ledger") or os.path.join(os.path.dirname(os.path.abspath(report_path)), "ledger.jsonl")
+    if not os.path.isfile(lp):
+        # RR-13: an archived report (e.g. copied out of the trusted runner's temporary directory) keeps the ledger next to it; the chain and
+        # MAC checks below still decide whether that ledger is the right one
+        beside = os.path.join(os.path.dirname(os.path.abspath(report_path)), os.path.basename(lp))
+        if os.path.isfile(beside) and not os.path.islink(beside) and not os.path.islink(os.path.dirname(beside)):
+            add("ledger located beside the archived report", True, beside)
+            lp = beside
+    if not os.path.isfile(lp):
+        add("ledger present", False, f"not found: {lp}")
+        return {"ok": False, "mode": mode, "checks": checks}
+    ok, entries, why = _chain(lp, key)
+    add("ledger chain", ok, why)
+    if not ok:
+        return {"ok": False, "mode": mode, "checks": checks}
+
+    def resolve(rev):
+        try:
+            return _git(repo, "rev-parse", "--verify", "--end-of-options", rev + "^{commit}").strip()
+        except subprocess.CalledProcessError:
+            return None
+
+    if mode == "fix-check":
+        ev = [e for e in entries if e.get("event") == "fix_check"]
+        if len(ev) != 1:
+            add("ledger verdict entry", False, f"expected one fix_check entry, found {len(ev)}")
+            return {"ok": False, "mode": mode, "checks": checks}
+        e = ev[0]
+        add("report hash equals ledger entry", rep.get("hash") == e["hash"], e["hash"][:16])
+        starts = [x for x in entries if x.get("event") == "fix_check_start"]
+        if plan_sha256:
+            want = plan_sha256.lower()
+            add("graded under the authorized plan", rep.get("plan_sha256") == want and e.get("plan_sha256") == want
+                and len(starts) == 1 and starts[0].get("plan_sha256") == want,
+                f"authorized {want[:16]}, report {str(rep.get('plan_sha256'))[:16]}, ledger {str(e.get('plan_sha256'))[:16]}")
+        else:
+            add("plan fingerprint", True, "not supplied: the gate settings were NOT checked against a user authorization"
+                + (f" (report says plan {str(rep.get('plan_sha256'))[:16]})" if rep.get("plan_sha256") else " (no plan was used)"))
+        add("report verdict equals ledger", bool(rep.get("accepted")) == (e.get("verdict") == "accepted"), e.get("verdict"))
+        add("accepted", e.get("verdict") == "accepted", "; ".join(e.get("gate_failures") or []) or "all gates passed")
+        tip, base = rep.get("tip", ""), rep.get("base", "")
+        st = starts[0] if len(starts) == 1 else {}
+        # independent review (maturity): the report's commits must be the ones the ledger recorded at the start of the check
+        add("report commits equal the ledger start record", len(starts) == 1 and st.get("base") == base and st.get("tip") == tip
+            and st.get("branch") == rep.get("branch"), f"ledger {str(st.get('base'))[:12]}..{str(st.get('tip'))[:12]} {st.get('branch')}")
+        now = resolve(rep.get("branch", ""))
+        add("branch still points at the verified commit", now == tip, f"verified {tip[:12]}, now {(now or 'missing')[:12]}")
+        if resolve(tip) and resolve(base):
+            ver = int(e.get("diff_digest_version") or 1)
+            got = _diff_sha(repo, base, tip, ver)
+            add("patch recomputed from git matches the ledger", got == e.get("diff_sha256"),
+                got[:16] + ("" if ver >= 2 else " (digest v1: added files are not bound; re-run fix-check for a v2 digest)"))
+        else:
+            add("verified commits still exist", False, "base or tip no longer resolves")
+    else:
+        rounds = [e for e in entries if e.get("event") == "round"]
+        acc = [e for e in rounds if e.get("verdict") == "accepted"]
+        rep_hashes = [r.get("hash") for r in rep.get("rounds", [])]
+        add("report rounds equal ledger rounds", rep_hashes == [e["hash"] for e in rounds], f"{len(rounds)} round(s)")
+        add("accepted rounds", len(acc) == rep.get("accepted_rounds") and len(acc) > 0, f"{len(acc)} accepted")
+        base, branch = rep.get("base", ""), rep.get("branch", "")
+        head = resolve(branch)
+        if not head or not resolve(base):
+            add("verified commits still exist", False, f"branch {branch} or base no longer resolves")
+        else:
+            commits = _git(repo, "rev-list", "--reverse", f"{base}..{head}").split()
+            add("branch has exactly one commit per accepted round", len(commits) == len(acc),
+                f"{len(commits)} commit(s) on {branch} since base, {len(acc)} accepted round(s)")
+            parent = base
+            for e, c in zip(acc, commits):
+                got = _diff_sha(repo, parent, c)
+                add(f"round {e.get('round')} patch matches the ledger", got == e.get("diff_sha256"), f"{c[:12]} {got[:16]}")
+                parent = c
+    return {"ok": all(c["ok"] for c in checks), "mode": mode, "checks": checks}
+
+
+def render_text(res: Dict) -> str:
+    out = [f"verify-repair ({res['mode']}): {'VERIFIED' if res['ok'] else 'NOT VERIFIED'}"]
+    out += [f"  [{'ok' if c['ok'] else 'FAIL'}] {c['check']}: {c['detail']}" for c in res["checks"]]
+    out.append("This checks that the branch is the patch that passed the gates. It does not re-run tests or scanners, and it is not a security review.")
+    return "\n".join(out) + "\n"

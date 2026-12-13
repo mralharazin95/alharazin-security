@@ -1,8 +1,9 @@
 import json, os, subprocess, sys, tempfile, textwrap, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.cli import main
-from sdi_drift.repair import verify_ledger
+from alharazin_security import _io
+from alharazin_security.cli import main
+from alharazin_security.repair import verify_ledger
 
 SCANNER = textwrap.dedent('''
     import sys, os, json
@@ -45,22 +46,22 @@ class FixTests(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
         self.repo = os.path.join(self.t, "repo"); os.makedirs(os.path.join(self.repo, "tests"))
-        open(os.path.join(self.repo, "app.py"), "w").write(APP)
-        open(os.path.join(self.repo, "tests", "check.py"), "w").write(TEST)
-        self.scanner = os.path.join(self.t, "scanner.py"); open(self.scanner, "w").write(SCANNER)
+        _io.owrite(APP, os.path.join(self.repo, "app.py"), "w")
+        _io.owrite(TEST, os.path.join(self.repo, "tests", "check.py"), "w")
+        self.scanner = os.path.join(self.t, "scanner.py"); _io.owrite(SCANNER, self.scanner, "w")
         for a in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "."], ["commit", "-qm", "init"]):
             subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
         self.out = os.path.join(self.t, "out")
 
     def agent(self, name):
-        p = os.path.join(self.t, f"agent_{name}.py"); open(p, "w").write("import sys, os\n" + AGENTS[name] + "\n"); return p
+        p = os.path.join(self.t, f"agent_{name}.py"); _io.owrite("import sys, os\n" + AGENTS[name] + "\n", p, "w"); return p
 
     def run_fix(self, name, rounds=1):
         py = sys.executable
         rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}",
                    "--test-cmd", f"{py} tests/check.py", "--agent-cmd", f"{py} {self.agent(name)} {{src}}",
                    "--max-rounds", str(rounds), "--sandbox", "off", "--out", self.out])
-        return rc, json.load(open(os.path.join(self.out, "fix-report.json")))
+        return rc, _io.jload(os.path.join(self.out, "fix-report.json"))
 
     def branch_has_commit(self, res):
         r = subprocess.run(["git", "log", "--oneline", f"main..{res['branch']}"], cwd=self.repo, capture_output=True, text=True)
@@ -74,7 +75,7 @@ class FixTests(unittest.TestCase):
         self.assertLess(res["score_after"], res["score_before"])
         self.assertIn("os.environ", subprocess.run(["git", "show", f"{res['branch']}:app.py"], cwd=self.repo, capture_output=True, text=True).stdout)
         # the user's own tree is untouched and still clean
-        self.assertIn("hunter2", open(os.path.join(self.repo, "app.py")).read())
+        self.assertIn("hunter2", _io.oread(os.path.join(self.repo, "app.py")))
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True).stdout.replace("sdi-drift-out/", "").strip(), "")
         self.assertTrue(os.path.exists(os.path.join(self.out, "report.html")))
 
@@ -99,17 +100,17 @@ class FixTests(unittest.TestCase):
 
     def test_ledger_tamper_detected(self):
         self.run_fix("good")
-        p = os.path.join(self.out, "ledger.jsonl"); txt = open(p).read()
+        p = os.path.join(self.out, "ledger.jsonl"); txt = _io.oread(p)
         self.assertTrue(verify_ledger(p))
-        open(p, "w").write(txt.replace('"accepted"', '"rejected"'))
+        _io.owrite(txt.replace('"accepted"', '"rejected"'), p, "w")
         self.assertFalse(verify_ledger(p))
 
     def test_dirty_tree_refused(self):
-        open(os.path.join(self.repo, "app.py"), "a").write("# edit\n")
+        _io.owrite("# edit\n", os.path.join(self.repo, "app.py"), "a")
         self.assertEqual(main(["fix", "--repo", self.repo, "--scan-cmd", "x", "--test-cmd", "x", "--agent-cmd", "x", "--out", self.out]), 2)
 
     def test_red_baseline_refused(self):
-        open(os.path.join(self.repo, "tests", "check.py"), "w").write("assert False\n")
+        _io.owrite("assert False\n", os.path.join(self.repo, "tests", "check.py"), "w")
         subprocess.run(["git", "commit", "-qam", "red"], cwd=self.repo, check=True, capture_output=True)
         self.assertEqual(self.run_fix_rc("good"), 2)
 
@@ -118,11 +119,11 @@ class FixTests(unittest.TestCase):
         return main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}", "--test-cmd", f"{py} tests/check.py",
                      "--agent-cmd", f"{py} {self.agent(name)} {{src}}", "--sandbox", "off", "--out", self.out])
 
-    SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\nassert app.PASSWORD != 'hunter2'\n"
+    SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\nif app.PASSWORD == 'hunter2':\n    print('SDI-EVIDENCE-OUTCOME {\"fingerprint\": \"t1\", \"outcome\": \"boundary_violated\"}')\n    sys.exit(1)\n"
 
     def run_sec(self, name, extra=None, body=None):
         py = sys.executable
-        open(os.path.join(self.repo, "tests", "sec.py"), "w").write(self.SEC)
+        _io.owrite(self.SEC, os.path.join(self.repo, "tests", "sec.py"), "w")
         subprocess.run(["git", "add", "."], cwd=self.repo, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-qm", "sec test"], cwd=self.repo, check=True, capture_output=True)
         pb = os.path.join(self.t, "pr.md")
@@ -130,12 +131,12 @@ class FixTests(unittest.TestCase):
                    "--agent-cmd", f"{py} {self.agent(name)} {{src}}", "--max-rounds", "1", "--sandbox", "off", "--out", self.out,
                    "--security-test-cmd", extra or f"{py} tests/sec.py", "--pr-body", pb])
         rp = os.path.join(self.out, "fix-report.json")
-        return rc, (json.load(open(rp)) if os.path.exists(rp) else {}), pb
+        return rc, (_io.jload(rp) if os.path.exists(rp) else {}), pb
 
     def test_security_test_backs_good_fix_and_pr_body(self):
         rc, res, pb = self.run_sec("good")
         self.assertEqual(rc, 0, res); self.assertTrue(res["test_backed"])
-        txt = open(pb).read()
+        txt = _io.oread(pb)
         self.assertIn("mutation-checked", txt); self.assertIn("Reviewer checklist", txt); self.assertIn("CWE-798", txt)
         self.assertIn("does not prove", txt); self.assertNotIn("hunter2", txt)
 
@@ -143,7 +144,7 @@ class FixTests(unittest.TestCase):
         rc, res, pb = self.run_sec("hide")
         self.assertEqual(rc, 1, res); self.assertEqual(res["accepted_rounds"], 0)
         self.assertIn("security test still fails", " ".join(res["rounds"][0]["gate_failures"]))
-        self.assertIn("NOT FIXED", open(pb).read())
+        self.assertIn("NOT FIXED", _io.oread(pb))
 
     def test_security_test_must_fail_on_baseline(self):
         rc, res, pb = self.run_sec("good", extra=f"{sys.executable} -c pass")
@@ -153,7 +154,7 @@ class FixTests(unittest.TestCase):
         py = sys.executable; pb = os.path.join(self.t, "pr.md")
         rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}", "--test-cmd", f"{py} tests/check.py",
                    "--agent-cmd", f"{py} {self.agent('good')} {{src}}", "--max-rounds", "1", "--sandbox", "off", "--out", self.out, "--pr-body", pb])
-        self.assertEqual(rc, 0); self.assertIn("scanner-only", open(pb).read())
+        self.assertEqual(rc, 0); self.assertIn("scanner-only", _io.oread(pb))
 
 if __name__ == "__main__":
     unittest.main()

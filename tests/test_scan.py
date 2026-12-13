@@ -6,10 +6,11 @@ import sys
 import tempfile
 import unittest
 
-from sdi_drift import findings as F
-from sdi_drift import standards, asvs
-from sdi_drift.adapters import Semgrep, Bandit, Gitleaks, OsvScanner, PipAudit, NpmAudit
-from sdi_drift.scan import scan, write_outputs, render_report
+from alharazin_security import findings as F
+from alharazin_security import standards, asvs
+from alharazin_security.adapters import Semgrep, Bandit, Gitleaks, OsvScanner, PipAudit, NpmAudit
+from alharazin_security.scan import scan, write_outputs, render_report
+from alharazin_security import _io
 
 FX = os.path.join(os.path.dirname(__file__), "fixtures", "tools")
 APP = os.path.join(os.path.dirname(__file__), "..", "examples", "vulnerable_app")
@@ -28,7 +29,7 @@ class Paths(unittest.TestCase):
         self.assertEqual(F.normalize_path("src/deadbeef.py"), "src/deadbeef.py")  # no separator, not a build hash
 
     def test_semgrep_fingerprint_ignores_rebuilt_name(self):
-        from sdi_drift.sarif import _rel
+        from alharazin_security.sarif import _rel
         self.assertEqual(_rel("dist/main.aaaaaaaaaaaa.js", None), _rel("dist/main.bbbbbbbbbbbb.js", None))
 
 
@@ -103,7 +104,7 @@ class Doc(unittest.TestCase):
         fs = []
         for ad, name in ((Semgrep(), "semgrep.sarif"), (Bandit(), "bandit.json"), (Gitleaks(), "gitleaks.json")):
             r, _ = ad.parse(fx(name), APP)
-            from sdi_drift.adapters import _finish
+            from alharazin_security.adapters import _finish
             fs += [_finish(x) for x in r]
         F.corroborate(fs)
         return fs
@@ -155,7 +156,7 @@ class FailClosed(unittest.TestCase):
     def test_cli_exit_3_when_required_tool_missing(self):
         env = dict(os.environ, PATH=tempfile.mkdtemp())
         out = tempfile.mkdtemp()
-        p = subprocess.run([sys.executable, "-m", "sdi_drift", "scan", APP, "--tools", "gitleaks", "--require", "gitleaks", "--out", out],
+        p = subprocess.run([sys.executable, "-m", "alharazin_security", "scan", APP, "--tools", "gitleaks", "--require", "gitleaks", "--out", out],
                            capture_output=True, text=True, env=env, cwd=os.path.join(os.path.dirname(__file__), ".."))
         self.assertEqual(p.returncode, 3, p.stderr)
         self.assertIn("required tool", p.stderr)
@@ -203,7 +204,7 @@ class Live(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = write_outputs(doc, d)
             self.assertTrue(os.path.exists(p["report"]))
-            self.assertNotIn("x8Kd93jfLq0Z", open(p["findings"]).read())
+            self.assertNotIn("x8Kd93jfLq0Z", _io.oread(p["findings"]))
             self.assertNotRegex(render_report(doc, asvs.coverage(doc)).lower(), r"\b(is|are) (secure|compliant|certified)")
 
 
@@ -213,7 +214,7 @@ if __name__ == "__main__":
 
 class DriftBridge(unittest.TestCase):
     def test_findings_json_feeds_drift(self):
-        from sdi_drift.cli import main
+        from alharazin_security.cli import main
         old = os.environ["PATH"]
         d = tempfile.mkdtemp()
         os.environ["PATH"] = tempfile.mkdtemp()
@@ -228,10 +229,10 @@ class DriftBridge(unittest.TestCase):
         b["findings"].append({"id": "n1", "tool": "gitleaks", "category": "secrets", "rule_id": "x", "cwe": "CWE-798", "severity": "HIGH", "file": "a.py", "line": 1,
                               "message": "m", "verdict": "needs_validation", "corroborated_by": [], "owasp_top10_2021": [], "cwe_top25_2025": False, "evidence": {}, "triage_reason": ""})
         pa, pb = os.path.join(d, "a.json"), os.path.join(d, "b.json")
-        json.dump(a, open(pa, "w"))
-        json.dump(b, open(pb, "w"))
+        _io.jdump(a, pa, "w")
+        _io.jdump(b, pb, "w")
         js = os.path.join(d, "r.json")
         rc = main(["run", pa, pb, "--json", js])
         self.assertEqual(rc, 0)
-        r = json.load(open(js))
+        r = _io.jload(js)
         self.assertGreater(r["steps"][0]["sdi"], 0)

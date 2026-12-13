@@ -3,9 +3,10 @@ import json, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
+from alharazin_security import _io
 from test_fix import SCANNER
-from sdi_drift.cli import main
-from sdi_drift.playbooks import PLAYBOOKS, for_cwe, forbidden_for
+from alharazin_security.cli import main
+from alharazin_security.playbooks import PLAYBOOKS, for_cwe, forbidden_for
 
 APP = """import os, sqlite3
 
@@ -37,14 +38,14 @@ class PlaybookTests(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
         self.repo = os.path.join(self.t, "repo"); os.makedirs(os.path.join(self.repo, "tests"))
-        open(os.path.join(self.repo, "app.py"), "w").write(APP)
-        open(os.path.join(self.repo, "tests", "check.py"), "w").write(TEST)
-        self.scanner = os.path.join(self.t, "scanner.py"); open(self.scanner, "w").write(SCANNER)
+        _io.owrite(APP, os.path.join(self.repo, "app.py"), "w")
+        _io.owrite(TEST, os.path.join(self.repo, "tests", "check.py"), "w")
+        self.scanner = os.path.join(self.t, "scanner.py"); _io.owrite(SCANNER, self.scanner, "w")
         for a in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "."], ["commit", "-qm", "init"]):
             subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
 
     def agent(self, name):
-        p = os.path.join(self.t, f"agent_{name}.py"); open(p, "w").write("import sys, os\n" + AGENTS[name] + "\n"); return p
+        p = os.path.join(self.t, f"agent_{name}.py"); _io.owrite("import sys, os\n" + AGENTS[name] + "\n", p, "w"); return p
 
     def run_fix(self, name, extra=()):
         py = sys.executable; out = os.path.join(self.t, "out")
@@ -52,11 +53,11 @@ class PlaybookTests(unittest.TestCase):
                    "--test-cmd", f"{py} tests/check.py", "--agent-cmd", f"{py} {self.agent(name)} {{src}}",
                    "--max-rounds", "1", "--sandbox", "off", "--out", out, *extra])
         rp = os.path.join(out, "fix-report.json")
-        return rc, (json.load(open(rp)) if os.path.exists(rp) else {})
+        return rc, (_io.jload(rp) if os.path.exists(rp) else {})
 
     def test_playbook_in_brief(self):
         self.run_fix("params")
-        brief = json.load(open(os.path.join(self.t, "out", "brief-round1.json")))
+        brief = _io.jload(os.path.join(self.t, "out", "brief-round1.json"))
         f = [x for x in brief["findings"] if x["rule"] == "sqli"][0]
         self.assertEqual(f["fix_playbook"]["name"], "SQL injection")
         self.assertIn("parameterized", f["fix_playbook"]["how"])

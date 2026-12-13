@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased (rebrand: Alharazin Security, formerly SDI-Drift)
+- Product renamed to **Alharazin Security** (الحرازين للأمن السيبراني). Distribution and CLI `alharazin-security`, module `alharazin_security`, plugin `alharazin-security`, skills `alharazin-security` (entry), `alharazin-security-audit`, `alharazin-security-workflows`, `alharazin-security-engine`. The Security Drift Index (SDI) remains the methodology name.
+- Backward compatibility: `sdi-drift` stays as a deprecated CLI alias (one stderr note), `sdi_drift` as a deprecated import shim (same module objects). `doctor` reports skills installed under the former names as `legacy`; audit scope still excludes them.
+- Unchanged on purpose: schema ids, `run.sdi_drift`, the `sdi-drift-audit` tool id, evidence/attestation identifiers, `sdi-drift-out/`, fix-branch names. See `PROJECT_IDENTITY.md`. Entries below keep the former name.
+
+## Unreleased (Stage 4, standards, SARIF, adapters)
+- Versioned standards registry with official URLs and retrieval date (`sdi-drift standards`); OWASP Top 10:2025 CWE mapping added as `owasp_top10_2025` next to the unchanged 2021 key. ASVS 5.0.0 is NOT mapped yet (code still maps 4.0.3).
+- `sdi_drift/assessment.py`, `assess-check`: requirement statuses (not_assessed ... not_applicable_with_justification); scanner rules and CWE tags never count as passed; no compliance percentages.
+- `sarif-export`: SARIF 2.1.0 out; failed or missing tools become unsuccessful invocations, never zero findings. No CVSS computed.
+- Experimental Hadolint and Trivy adapters (synthetic fixtures only, never run against the real tools). New finding category `iac`. Not done: CodeQL, Checkov, CVSS 4.0 calculation. ADR 0005.
+
+## Unreleased (Stage 3b, orchestration)
+- `sdi-drift audit-run`, `sdi_drift/orchestrate.py`: adapter-based multi-agent audit (hunters, independent validators, critic, final verification), budget reserves, run metadata and REPORT.md. Agents cannot confirm. Tested with a test double and a stub program only. ADR 0004.
+
+## Unreleased (Stage 3, partial)
+- `sdi_drift/audit.py`, commands `recon`, `coverage`, `audit-plan`; 23 hunting playbooks; coverage ledger validator and critic; profiles and budget gate; candidate validation rules. No agent orchestration yet (plans say prompts-only). ADR 0003.
+
+## Unreleased (Stage 2, execution profiles)
+- `sdi_drift/execprofile.py`: profiles source-only / sandboxed / strict, docker command lint, live sandbox probe, env sanitizing, safe artifact export. Evidence runner uses them; verifier re-checks. See `docs/adr/0002-execution-profiles.md`.
+
+## Unreleased (Stage 1, evidence integrity; not released)
+- SECURITY: `confirmed` can no longer come from self-reported `reproducing_test` / `reproduced_in`. New `sdi_drift/evidence.py`, `sdi-drift evidence-run` (Docker runner, fails closed) and `sdi-drift verify-evidence`; `emit_findings.py --evidence-dir --run-id [--repo] [--key-file] [--strict]`. Legacy claims are labelled `legacy_unverified`. See `docs/adr/0001-trusted-evidence.md`.
+- BREAKING (intentional): `findings.validate` rejects `confirmed` without a verified evidence record. The old test that asserted the insecure behavior was replaced.
+- Docs: `docs/architecture/` gap analysis, parity matrix, roadmap.
+
 ## 0.4.0
 - `fix`: optional Docker sandbox for the test commands (`--sandbox auto|docker|off`, `--sandbox-image`): no network, capabilities dropped, read-only root. `auto` labels evidence "unsandboxed" when Docker is missing; only explicit `docker` fails closed. `scripts/verify_docker.sh` checks a local setup.
 - `fix --also-scan`: second-opinion scanners must also clear the targeted findings (differential gate).

@@ -1,4 +1,4 @@
-"""Self-contained demo of `sdi-drift fix` with a toy scanner and a scripted 'agent'.
+"""Self-contained demo of `alharazin-security fix` with a toy scanner and a scripted 'agent'.
 
 Round 1 the fake agent makes a bad patch (adds a SQL concatenation), round 2 it fixes the
 hardcoded secret properly. Run: python examples/run_demo.py  (writes ./demo-out/report.html)
@@ -7,7 +7,7 @@ import os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tests"))
 from test_fix import SCANNER, APP, TEST
-from sdi_drift.cli import main
+from alharazin_security.cli import main
 
 t = tempfile.mkdtemp(); repo = os.path.join(t, "repo"); os.makedirs(os.path.join(repo, "tests"))
 open(os.path.join(repo, "app.py"), "w").write(APP); open(os.path.join(repo, "tests", "check.py"), "w").write(TEST)

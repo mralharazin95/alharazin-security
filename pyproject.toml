@@ -3,21 +3,23 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sdi-drift"
+name = "alharazin-security"
 version = "0.4.0"
-description = "Track security drift across iterations of AI-assisted code edits, from SARIF scans."
+description = "Alharazin Security (formerly SDI-Drift): AI-Native Security for Modern Software. Audit. Fix. Verify. Protect."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Mahmoud J. M. Alharazin" }]
 requires-python = ">=3.9"
 dependencies = []
-keywords = ["security", "sarif", "ai-coding-agents", "semgrep", "sast", "security-drift", "agent-skill"]
+keywords = ["alharazin-security", "security", "sarif", "ai-coding-agents", "semgrep", "sast", "security-drift", "agent-skill"]
 
 [project.scripts]
-sdi-drift = "sdi_drift.cli:main"
+alharazin-security = "alharazin_security.cli:main"
+# Deprecated alias (former name). Same program; prints one deprecation note on stderr.
+sdi-drift = "alharazin_security.cli:legacy_main"
 
 [tool.setuptools]
-packages = ["sdi_drift"]
+packages = ["alharazin_security", "alharazin_security.interop", "alharazin_security.lang", "sdi_drift"]
 
 [tool.setuptools.package-data]
-sdi_drift = ["data/*.json"]
+alharazin_security = ["data/*.json"]

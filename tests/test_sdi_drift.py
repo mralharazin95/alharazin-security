@@ -1,9 +1,10 @@
 import json, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.cli import main
-from sdi_drift.core import Weights, analyze, evaluate_policy, score
-from sdi_drift.sarif import load_sarif
+from alharazin_security import _io
+from alharazin_security.cli import main
+from alharazin_security.core import Weights, analyze, evaluate_policy, score
+from alharazin_security.sarif import load_sarif
 
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
 def fx(*names): return [load_sarif(os.path.join(FX, n), snapshot_id=n) for n in names]
@@ -79,8 +80,8 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             j, m = os.path.join(t, "r.json"), os.path.join(t, "r.md")
             self.assertEqual(self.run_cli("run", *files, "--json", j, "--markdown", m), 0)
-            self.assertEqual(json.load(open(j))["peak_drift"], 10.5)
-            self.assertIn("Security drift", open(m).read())
+            self.assertEqual(_io.jload(j)["peak_drift"], 10.5)
+            self.assertIn("Security drift", _io.oread(m))
         self.assertEqual(self.run_cli("run", *files, "--fail-on-step", "5"), 1)
         self.assertEqual(self.run_cli("run", *files, "--fail-on-cumulative", "20"), 0)
         self.assertEqual(self.run_cli("run", files[0]), 2)
@@ -92,24 +93,24 @@ class GitMode(unittest.TestCase):
             def g(*a): subprocess.run(["git", *a], cwd=t, check=True, capture_output=True)
             g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t")
             for i, content in enumerate(["x = 1\n", "x = 1\nPASSWORD = 'p'\n", "x = 1\nPASSWORD = 'p'\nq = 'SELECT ' + a\n"]):
-                open(os.path.join(t, "a.py"), "w").write(content)
+                _io.owrite(content, os.path.join(t, "a.py"), "w")
                 g("add", "."); g("commit", "-qm", f"c{i}")
             scanner = os.path.join(t, "..", "fake_scanner_%d.py" % os.getpid())
             scanner = os.path.abspath(scanner)
-            open(scanner, "w").write(
+            _io.owrite(
                 "import sys,json\nsrc,out=sys.argv[1:3]\ntxt=open(src+'/a.py').read()\n"
                 "rules=[{'id':'secret','properties':{'tags':['CWE-798']}},{'id':'sqli','properties':{'tags':['CWE-89']}}]\n"
                 "res=[]\n"
                 "if 'PASSWORD' in txt: res.append({'ruleId':'secret','level':'error','locations':[{'physicalLocation':{'artifactLocation':{'uri':'a.py'},'region':{'snippet':{'text':'PASSWORD'}}}}]})\n"
                 "if 'SELECT' in txt: res.append({'ruleId':'sqli','level':'error','locations':[{'physicalLocation':{'artifactLocation':{'uri':'a.py'},'region':{'snippet':{'text':'SELECT'}}}}]})\n"
-                "json.dump({'version':'2.1.0','runs':[{'tool':{'driver':{'name':'fake','version':'1','rules':rules}},'results':res}]},open(out,'w'))\n")
+                "json.dump({'version':'2.1.0','runs':[{'tool':{'driver':{'name':'fake','version':'1','rules':rules}},'results':res}]},open(out,'w'))\n", scanner, "w")
             try:
                 with tempfile.TemporaryDirectory() as o:
                     j = os.path.join(o, "r.json")
                     rc = main(["git", "--repo", t, "--range", "HEAD~2..HEAD",
                                "--cmd", f"{sys.executable} {scanner} {{src}} {{out}}", "--json", j])
                     self.assertEqual(rc, 0)
-                    rep = json.load(open(j))
+                    rep = _io.jload(j)
                     self.assertEqual(len(rep["steps"]), 2)
                     self.assertAlmostEqual(rep["peak_drift"], 10.5)
             finally:

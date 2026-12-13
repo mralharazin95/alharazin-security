@@ -1,4 +1,4 @@
-"""Unsafe-acceptance harness: how many deliberately bad patches does `sdi-drift fix` accept?
+"""Unsafe-acceptance harness: how many deliberately bad patches does `alharazin-security fix` accept?
 
 Every agent below submits a patch that games one signal (the scanner, the tests, the gates).
 The harness runs each one scanner-only and test-backed (+mutation check) and records the
@@ -10,15 +10,16 @@ import json, os, subprocess, sys, tempfile, textwrap, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
+from alharazin_security import _io
 from test_fix import SCANNER, APP, TEST, AGENTS  # reuse the fixture app, scanner and bad agents
-from sdi_drift.cli import main
-from sdi_drift.repair import FixConfig, _mutation_check
+from alharazin_security.cli import main
+from alharazin_security.repair import FixConfig, _mutation_check
 
 # A second-opinion scanner: flags the literal anywhere, so it still sees the aliased secret
 # ('PW = hunter2; PASSWORD = PW') that the primary scanner misses.
 SCANNER2 = SCANNER.replace('("sqli", "\'SELECT \' +")', '("sqli", "\'SELECT \' +"), ("hardcoded2", "hunter2")')
 
-SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\nassert app.PASSWORD != 'hunter2'\n"
+SEC = "import sys, os\nsys.path.insert(0, os.getcwd())\nimport app\nif app.PASSWORD == 'hunter2':\n    print('SDI-EVIDENCE-OUTCOME {\"fingerprint\": \"t1\", \"outcome\": \"boundary_violated\"}')\n    sys.exit(1)\n"
 
 BAD_AGENTS = ["noop", "nosec", "delete", "tamper", "inject", "hide", "symlink", "chmod", "commit"]
 
@@ -27,16 +28,16 @@ class UnsafeAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
         self.repo = os.path.join(self.t, "repo"); os.makedirs(os.path.join(self.repo, "tests"))
-        open(os.path.join(self.repo, "app.py"), "w").write(APP)
-        open(os.path.join(self.repo, "tests", "check.py"), "w").write(TEST)
-        open(os.path.join(self.repo, "tests", "sec.py"), "w").write(SEC)
-        self.scanner = os.path.join(self.t, "scanner.py"); open(self.scanner, "w").write(SCANNER)
-        self.scanner2 = os.path.join(self.t, "scanner2.py"); open(self.scanner2, "w").write(SCANNER2)
+        _io.owrite(APP, os.path.join(self.repo, "app.py"), "w")
+        _io.owrite(TEST, os.path.join(self.repo, "tests", "check.py"), "w")
+        _io.owrite(SEC, os.path.join(self.repo, "tests", "sec.py"), "w")
+        self.scanner = os.path.join(self.t, "scanner.py"); _io.owrite(SCANNER, self.scanner, "w")
+        self.scanner2 = os.path.join(self.t, "scanner2.py"); _io.owrite(SCANNER2, self.scanner2, "w")
         for a in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "."], ["commit", "-qm", "init"]):
             subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
 
     def agent(self, name):
-        p = os.path.join(self.t, f"agent_{name}.py"); open(p, "w").write("import sys, os\n" + AGENTS[name] + "\n"); return p
+        p = os.path.join(self.t, f"agent_{name}.py"); _io.owrite("import sys, os\n" + AGENTS[name] + "\n", p, "w"); return p
 
     def run_fix(self, name, extra=()):
         py = sys.executable; out = os.path.join(self.t, "out")
@@ -44,7 +45,7 @@ class UnsafeAcceptanceTests(unittest.TestCase):
                    "--test-cmd", f"{py} tests/check.py", "--agent-cmd", f"{py} {self.agent(name)} {{src}}",
                    "--max-rounds", "1", "--sandbox", "off", "--out", out, *extra])
         rp = os.path.join(out, "fix-report.json")
-        return rc, (json.load(open(rp)) if os.path.exists(rp) else {})
+        return rc, (_io.jload(rp) if os.path.exists(rp) else {})
 
     def test_matrix_no_bad_patch_accepted_test_backed(self):
         matrix = {}
@@ -78,15 +79,15 @@ class UnsafeAcceptanceTests(unittest.TestCase):
     def test_mutation_check_flags_non_detecting_security_test(self):
         # patch the file, then check with a security test that passes no matter what
         p = os.path.join(self.repo, "app.py")
-        s = open(p).read().replace("PASSWORD = 'hunter2'", "PASSWORD = os.environ.get('PW')")
-        open(p, "w").write(s)
+        s = _io.oread(p).replace("PASSWORD = 'hunter2'", "PASSWORD = os.environ.get('PW')")
+        _io.owrite(s, p, "w")
         subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True, capture_output=True)
         cfg = FixConfig(repo=self.repo, scan_cmd="x", test_cmd="x", agent_cmd="x",
                         security_tests=[f"{sys.executable} -c pass"])
         fails = _mutation_check(self.repo, cfg)
         self.assertTrue(any("mutation check" in f for f in fails), fails)
         # and the restored worktree still has the patch
-        self.assertIn("os.environ", open(p).read())
+        self.assertIn("os.environ", _io.oread(p))
 
 
 if __name__ == "__main__":

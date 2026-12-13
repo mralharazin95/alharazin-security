@@ -1,6 +1,6 @@
-name: sdi-drift scan
+name: Alharazin Security scan
 description: >-
-  Run the sdi-drift scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit) on this
+  Run the Alharazin Security (formerly SDI-Drift) scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit) on this
   repository and write the normalized findings.json, REPORT.md and the ASVS coverage status.
   Fail-closed on missing tools; no "secure/compliant" claims - findings are needs_validation
   until a human or a reproducing test says otherwise.
@@ -31,26 +31,38 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install sdi-drift and scanners
+    - name: Install Alharazin Security and scanners
       shell: bash
-      run: |
-        python -m pip install --upgrade pip
-        pip install "${GITHUB_ACTION_PATH}" semgrep bandit pip-audit gitleaks osv-scanner || \
-          pip install "${GITHUB_ACTION_PATH}" semgrep bandit pip-audit
+      # Supply chain: pinned versions only, isolated interpreter (-I: the scanned checkout cannot shadow pip or its imports). gitleaks and
+      # osv-scanner are NOT installed from PyPI (packages with those names are not published by the tools' maintainers); provide verified
+      # binaries on PATH if you request them.
+      run: python -I -m pip install "${GITHUB_ACTION_PATH}" semgrep==1.189.0 bandit==1.9.4 pip-audit==2.10.1
     - name: Scan
       id: scan
       shell: bash
+      # inputs arrive through the environment, never interpolated into the script (no expression injection), and are validated
+      env:
+        IN_SRC: ${{ inputs.src }}
+        IN_OUT: ${{ inputs.out }}
+        IN_TOOLS: ${{ inputs.tools }}
+        IN_SEMGREP_CONFIG: ${{ inputs.semgrep-config }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        args=(scan "${{ inputs.src }}" --out "${{ inputs.out }}")
-        [ -n "${{ inputs.tools }}" ] && args+=(--tools "${{ inputs.tools }}")
-        for cfg in ${{ inputs.semgrep-config }}; do args+=(--semgrep-config "$cfg"); done
-        [ -n "${{ inputs.fail-on }}" ] && args+=(--fail-on "${{ inputs.fail-on }}")
-        sdi-drift "${args[@]}"
-        echo "findings=${{ inputs.out }}/findings.json" >> "$GITHUB_OUTPUT"
+        case "$IN_OUT" in ""|.|./|-*|/*|*..*|*[!A-Za-z0-9._/-]*) echo "::error::out must be a relative sub-directory of letters, digits, . _ / -"; exit 2;; esac
+        echo "out=$IN_OUT" >> "$GITHUB_OUTPUT"
+        case "$IN_TOOLS" in *[!a-z0-9,-]*) echo "::error::tools must be a comma-separated list of tool names"; exit 2;; esac
+        case "$IN_FAIL_ON" in ""|critical|high|medium|low) ;; *) echo "::error::fail-on must be critical, high, medium or low"; exit 2;; esac
+        args=(scan --out "$IN_OUT" --require "${IN_TOOLS:-semgrep}")
+        [ -n "$IN_TOOLS" ] && args+=(--tools "$IN_TOOLS")
+        read -r -a cfgs <<< "$IN_SEMGREP_CONFIG"
+        for cfg in "${cfgs[@]}"; do args+=(--semgrep-config "$cfg"); done
+        [ -n "$IN_FAIL_ON" ] && args+=(--fail-on "$IN_FAIL_ON")
+        alharazin-security "${args[@]}" -- "$IN_SRC"
+        echo "findings=$IN_OUT/findings.json" >> "$GITHUB_OUTPUT"
     - name: Upload findings
-      if: always()
-      uses: actions/upload-artifact@v4
+      if: always() && steps.scan.outputs.out != ''      # only a validated output directory is ever uploaded (re-review)
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: sdi-drift-findings
-        path: ${{ inputs.out }}/
+        name: alharazin-security-findings
+        path: ${{ steps.scan.outputs.out }}/
         retention-days: 30

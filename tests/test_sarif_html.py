@@ -1,12 +1,13 @@
 import json, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sdi_drift.cli import main
-from sdi_drift.core import Weights, analyze
-from sdi_drift.html import render_html
-from sdi_drift.repair import build_brief, brief_markdown
-from sdi_drift.sarif import MAX_SARIF_BYTES, load_sarif
-import sdi_drift.sarif as sarif_mod
+from alharazin_security import _io
+from alharazin_security.cli import main
+from alharazin_security.core import Weights, analyze
+from alharazin_security.html import render_html
+from alharazin_security.repair import build_brief, brief_markdown
+from alharazin_security.sarif import MAX_SARIF_BYTES, load_sarif
+import alharazin_security.sarif as sarif_mod
 
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -129,7 +130,7 @@ class BriefSafety(unittest.TestCase):
 class LiveSemgrep(unittest.TestCase):
     def test_live_scan_loads(self):
         with tempfile.TemporaryDirectory() as t:
-            open(os.path.join(t, "a.py"), "w").write("import subprocess\nsubprocess.call(input(), shell=True)\n")
+            _io.owrite("import subprocess\nsubprocess.call(input(), shell=True)\n", os.path.join(t, "a.py"), "w")
             out = os.path.join(t, "o.sarif")
             subprocess.run(["semgrep", "scan", "--config", "auto", "--sarif", "-o", out, t], capture_output=True)
             s = load_sarif(out, root=t)

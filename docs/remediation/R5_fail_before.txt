@@ -1,0 +1,20 @@
+R5 fail-before: tests/test_round5_repair_boundaries.py run against Round 4 code (commit 1055a6f), unmodified production code
+Executed: 2026-12-04T12:37:44Z
+
+ERROR: test_proven_test_is_accepted_and_fingerprint_recorded (tests.test_round5_repair_boundaries.BaselineProofTests)
+ERROR: test_review_pin_mismatch_rejected_and_match_accepted (tests.test_round5_repair_boundaries.BaselineProofTests)
+ERROR: test_review_record_without_reviewer_rejected (tests.test_round5_repair_boundaries.BaselineProofTests)
+ERROR: test_agent_is_boxed_worktree_rw_brief_ro_no_network (tests.test_round5_repair_boundaries.FakeDockerTests)
+ERROR: test_agent_network_bridge_only_when_asked (tests.test_round5_repair_boundaries.FakeDockerTests)
+ERROR: test_sandbox_scope_and_network_flags_are_validated (tests.test_round5_repair_boundaries.FakeDockerTests)
+ERROR: test_scanner_is_boxed_source_readonly_out_rw_no_network (tests.test_round5_repair_boundaries.FakeDockerTests)
+FAIL: test_import_error_is_rejected (tests.test_round5_repair_boundaries.BaselineProofTests)
+FAIL: test_mutation_check_requires_same_fingerprint_on_revert (tests.test_round5_repair_boundaries.BaselineProofTests)
+FAIL: test_syntax_error_is_not_accepted_as_baseline_failure (tests.test_round5_repair_boundaries.BaselineProofTests)
+FAIL: test_unrelated_assertion_is_rejected (tests.test_round5_repair_boundaries.BaselineProofTests)
+FAIL: test_fix_engine_run_is_resourcewarning_free (tests.test_round5_repair_boundaries.ResourceWarningGuard)
+FAIL: test_package_import_and_io_helpers_leak_nothing (tests.test_round5_repair_boundaries.ResourceWarningGuard)
+Ran 15 tests in 2.091s
+FAILED (failures=6, errors=7)
+
+Reading: 13 of 15 new tests fail on Round 4 code (6 failures + 7 errors); the other 2 pass on both (exit-0-with-violation-line and unboxed-direct-run are regression guards). After the Round 5 code the same file passes 15/15.

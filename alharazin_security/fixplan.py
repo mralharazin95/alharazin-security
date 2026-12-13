@@ -1,0 +1,286 @@
+"""Frozen repair plan for native (host-agent) remediation.
+
+Why this exists: in native mode the host coding agent both writes the patch AND types the `fix-check` command. Without a plan the
+agent could weaken its own grading (`--no-revert-check`, `--allow '*'`, `--test-cmd true`, an edited rule file). The plan freezes,
+BEFORE any patch is written and before the user authorizes the repair:
+- the base commit and the branch the patch must live on;
+- the scanner command, the test command, the security tests (with the sha256 of each security test file at the base);
+- the sha256 of every scanner config / rule file;
+- the exact findings in scope (from a scan of the base), so the user authorizes concrete findings;
+- the gate settings, always strict (mutation check, fresh checkout, noise check, CWE playbook, no extra allowed files);
+- a fingerprint of the verifier itself (this package's source files, and the wheel RECORD when installed).
+The plan's sha256 is shown to the user, who authorizes THAT plan. `fix-check --plan` takes every setting from the plan and refuses
+any change; `verify-repair --plan-sha256` checks the report was produced under the authorized plan.
+
+Honest limit (native mode): the host agent runs with the user's permissions, so it could still edit files outside git. The plan does
+not prevent that; it makes it detectable (hash mismatch -> refusal), and the human compares the plan fingerprint they authorized."""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+from typing import Dict, List, Optional
+
+from . import _io
+
+SCHEMA = "alharazin-fix-plan/1"
+PLAN_DIR = "fix-plan"
+HOST_IDENTITY = ["-c", "user.name=host-agent (via alharazin-security fix-commit)", "-c", "user.email=host-agent@alharazin-security.invalid"]
+
+
+def _git(repo: str, *args: str, check: bool = True) -> str:
+    r = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def _sha_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _sha_file(p: str) -> str:
+    with open(p, "rb") as fh:
+        return _sha_bytes(fh.read())
+
+
+def _rel_out(repo: str, out_dir: str) -> Optional[str]:
+    rel = os.path.relpath(os.path.abspath(out_dir), repo)
+    return None if rel.startswith("..") else rel.replace(os.sep, "/")
+
+
+def _dirty(repo: str, out_rel: Optional[str]) -> List[str]:
+    paths = []
+    for ln in _git(repo, "status", "--porcelain", "--untracked-files=all").splitlines():
+        p = ln[3:].strip().strip('"')
+        if out_rel and (p == out_rel or p.startswith(out_rel.rstrip("/") + "/")):
+            continue
+        paths.append(p)
+    return paths
+
+
+def self_integrity() -> Dict:
+    """Fingerprint of the verifier: sha256 of every source file of this package, and whether the installed wheel RECORD agrees."""
+    pkg = os.path.dirname(os.path.abspath(__file__))
+    files = {}
+    for root, dirs, names in os.walk(pkg):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        for n in sorted(names):
+            if n.endswith((".py", ".json")):
+                p = os.path.join(root, n)
+                files[os.path.relpath(p, pkg).replace(os.sep, "/")] = _sha_file(p)
+    agg = _sha_bytes(json.dumps(files, sort_keys=True).encode())
+    record = "not installed from a wheel (source checkout): only the file fingerprint applies"
+    try:
+        from importlib import metadata
+        dist = metadata.distribution("alharazin-security")
+        bad, seen = [], 0
+        for f in dist.files or []:
+            if not str(f).startswith("alharazin_security/") or not f.hash or f.hash.mode != "sha256":
+                continue
+            loc = os.path.abspath(str(f.locate()))
+            if os.path.dirname(os.path.dirname(loc)) != os.path.dirname(pkg) and not loc.startswith(pkg + os.sep):
+                continue  # RECORD of a different copy than the one running
+            seen += 1
+            import base64
+            want = base64.urlsafe_b64decode(f.hash.value + "=" * (-len(f.hash.value) % 4)).hex()
+            if not os.path.exists(loc) or _sha_file(loc) != want:
+                bad.append(str(f))
+        if seen:
+            record = "RECORD matches" if not bad else "RECORD MISMATCH: " + ", ".join(bad[:5])
+    except Exception:  # noqa: BLE001 - metadata absent or unreadable: say so, never guess
+        pass
+    return {"package_sha256": agg, "files": len(files), "record": record}
+
+
+def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift-out", security_tests: Optional[List[str]] = None,
+              security_test_files: Optional[List[str]] = None, config_files: Optional[List[str]] = None, targets: Optional[List[str]] = None,
+              max_lines: int = 200, timeout: int = 900, sandbox: str = "auto", sandbox_scope: str = "tests", sandbox_image: str = "python:3.12-slim",
+              scanner_image: str = "", pass_env: Optional[List[str]] = None, protect: Optional[List[str]] = None,
+              create_branch: bool = False) -> Dict:
+    from .repair import FixConfig, scan  # local import: repair imports nothing from here
+    from . import sandbox as sbx
+    repo = os.path.abspath(repo)
+    if not os.path.isdir(os.path.join(repo, ".git")) and not _git(repo, "rev-parse", "--git-dir", check=False).strip():
+        raise RuntimeError("not a git repository: " + repo)
+    out_rel = _rel_out(repo, out_dir)
+    dirty = _dirty(repo, out_rel)
+    if dirty:
+        raise RuntimeError("the working tree has uncommitted changes; commit or stash them first so the baseline is frozen: " + ", ".join(dirty[:5]))
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    start = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    stf = {}
+    for p in security_test_files or []:
+        r = subprocess.run(["git", "show", f"{base}:{p}"], cwd=repo, capture_output=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"security test file is not committed at the base: {p}")
+        stf[p] = _sha_bytes(r.stdout)
+    cfh = {}
+    for p in config_files or []:
+        ap = os.path.abspath(p)
+        if not os.path.isfile(ap):
+            raise RuntimeError("scanner config / rule file not found: " + p)
+        cfh[ap] = _sha_file(ap)
+    if sandbox_scope not in ("tests", "all"):
+        raise ValueError("sandbox_scope must be 'tests' or 'all'")
+    sb = sbx.resolve(sandbox, sandbox_image)
+    if scanner_image:
+        import dataclasses as _dc
+        sb = _dc.replace(sb, role_images={"scanner": scanner_image})
+    ssb = sb if (sandbox_scope == "all" and sb.effective == "docker") else None
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = os.path.join(tmp, "wt")
+        _git(repo, "worktree", "add", "--detach", wt, base)
+        try:
+            snap = scan(scan_cmd, wt, os.path.join(tmp, "base.sarif"), timeout, pass_env or [], base[:10], list(cfh), sb=ssb)
+        finally:
+            _git(repo, "worktree", "remove", "--force", wt, check=False)
+    if not snap.provenance.executed_ok:
+        raise RuntimeError("the baseline scan failed, so there is no frozen baseline to plan against. " + getattr(snap, "diag", ""))
+    found = snap.findings
+    if targets:
+        unknown = sorted(set(targets) - set(found))
+        if unknown:
+            raise RuntimeError("target finding id(s) not present in the baseline scan: " + ", ".join(unknown))
+    chosen = {i: f for i, f in found.items() if not targets or i in targets}
+    branch = f"alharazin-security/fix-{base[:8]}-{secrets.token_hex(2)}"
+    plan = {
+        "schema": SCHEMA,
+        "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repo": repo, "base": base, "start_branch": start, "branch": branch, "out_dir": os.path.abspath(out_dir),
+        "scan_cmd": scan_cmd, "test_cmd": test_cmd, "security_tests": list(security_tests or []), "security_test_files": stf,
+        "config_files": cfh, "pass_env": list(pass_env or []), "protect": list(protect or []),
+        "max_lines": max_lines, "timeout": timeout,
+        "sandbox": {"mode": sandbox, "scope": sandbox_scope, "image": sandbox_image, "scanner_image": scanner_image, "effective_at_plan": sb.effective},
+        "gates": {"noise_check": True, "clean_verify": True, "revert_check": True, "playbook_gate": True, "allow": []},
+        "scanner": f"{snap.provenance.tool} {snap.provenance.version} ruleset {snap.provenance.ruleset_hash or 'n/a'}",
+        "targets": [{"id": i, "rule": f.rule_id, "cwe": f.cwe, "severity": f.severity, "file": f.uri, "line": f.line}
+                    for i, f in sorted(chosen.items(), key=lambda kv: (kv[1].uri, kv[1].line, kv[1].rule_id))],
+        "verifier": self_integrity(),
+        "agent_isolation": "native: the host agent is NOT isolated; this plan makes weakening detectable, it does not prevent it",
+    }
+    pdir = os.path.join(os.path.abspath(out_dir), PLAN_DIR)
+    os.makedirs(pdir, exist_ok=True)
+    path = os.path.join(pdir, "plan.json")
+    data = (json.dumps(plan, indent=1, sort_keys=True) + "\n").encode()
+    _io.owrite(data, path, "wb")
+    plan_sha = _sha_bytes(data)
+    if create_branch and chosen:
+        _git(repo, "switch", "-q", "-c", branch, base)
+    return {"plan": plan, "path": path, "sha256": plan_sha, "branch_created": bool(create_branch and chosen)}
+
+
+def load_plan(path: str, expect_sha: Optional[str] = None) -> (Dict, str):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    got = _sha_bytes(data)
+    if expect_sha and got != expect_sha.lower():
+        raise RuntimeError(f"plan fingerprint mismatch: the authorized plan was {expect_sha[:16]}, this file is {got[:16]} (the plan was changed)")
+    plan = json.loads(data)
+    if plan.get("schema") != SCHEMA:
+        raise RuntimeError("not an Alharazin Security fix plan: " + path)
+    return plan, got
+
+
+def config_rel(plan: Dict, path: str) -> Optional[str]:
+    """Repository-relative form of a plan config file that lives inside the plan's repository, else None (RR-1)."""
+    root = os.path.realpath(plan.get("repo") or "")
+    ap = os.path.realpath(path)
+    if root and (ap == root or ap.startswith(root + os.sep)):
+        return os.path.relpath(ap, root).replace(os.sep, "/")
+    return None
+
+
+def integrity_problems(plan: Dict, repo: str) -> List[str]:
+    """Everything the plan froze that has changed since. Any entry means: refuse to grade."""
+    probs = []
+    for p, want in plan.get("config_files", {}).items():
+        rel = config_rel(plan, p)
+        if rel is not None:
+            # RR-1: a config file inside the repository is judged by its COMMITTED content at the base (what the scanner worktrees use),
+            # in the repository being evaluated - never by the mutable workspace copy and never by a path in another checkout
+            r = subprocess.run(["git", "show", f"{plan['base']}:{rel}"], cwd=repo, capture_output=True)
+            if r.returncode != 0:
+                probs.append(f"scanner config / rule file is not committed at the base: {rel}")
+            elif _sha_bytes(r.stdout) != want:
+                probs.append(f"scanner config / rule file at the base no longer matches the plan: {rel}")
+        elif not os.path.isfile(p):
+            probs.append(f"scanner config / rule file is gone: {p}")
+        elif _sha_file(p) != want:
+            probs.append(f"scanner config / rule file changed since the plan: {p}")
+    for p, want in plan.get("security_test_files", {}).items():
+        r = subprocess.run(["git", "show", f"{plan['base']}:{p}"], cwd=repo, capture_output=True)
+        if r.returncode != 0 or _sha_bytes(r.stdout) != want:
+            probs.append(f"security test file at the base no longer matches the plan: {p}")
+    now = self_integrity()
+    if now["package_sha256"] != plan.get("verifier", {}).get("package_sha256"):
+        probs.append("the Alharazin Security verifier itself changed since the plan (package fingerprint differs)")
+    if now["record"].startswith("RECORD MISMATCH"):
+        probs.append("installed Alharazin Security files do not match their wheel RECORD: " + now["record"])
+    try:
+        resolved = _git(repo, "rev-parse", "--verify", "--end-of-options", plan["base"] + "^{commit}").strip()
+        if resolved != plan["base"]:
+            probs.append("plan base does not resolve to the recorded commit")
+    except RuntimeError:
+        probs.append("plan base commit no longer exists")
+    return probs
+
+
+def fix_start(plan_path: str, expect_sha: str) -> Dict:
+    """After the user authorized THIS plan (by fingerprint): create and check out the repair branch at the plan base. Nothing else."""
+    if not expect_sha:
+        raise RuntimeError("the authorized plan fingerprint is required (--plan-sha256): a repair branch is only opened for a plan the user approved")
+    plan, psha = load_plan(plan_path, expect_sha)
+    repo = plan["repo"]
+    if not plan["targets"]:
+        raise RuntimeError("the plan has no findings in scope; nothing to repair")
+    probs = integrity_problems(plan, repo)
+    if probs:
+        raise RuntimeError("the plan no longer holds: " + "; ".join(probs))
+    dirty = _dirty(repo, _rel_out(repo, plan["out_dir"]))
+    if dirty:
+        raise RuntimeError("the working tree has uncommitted changes: " + ", ".join(dirty[:5]))
+    if _git(repo, "rev-parse", "--verify", "-q", "refs/heads/" + plan["branch"], check=False).strip():
+        raise RuntimeError("the repair branch already exists: " + plan["branch"])
+    if _git(repo, "rev-parse", "HEAD").strip() != plan["base"]:
+        raise RuntimeError("HEAD moved since the plan was made; make a new plan")
+    _git(repo, "switch", "-q", "-c", plan["branch"], plan["base"])
+    return {"branch": plan["branch"], "base": plan["base"], "plan_sha256": psha}
+
+
+def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -> Dict:
+    """Commit the host agent's edits on the plan branch only. Never touches other branches, never pushes. The output dir is excluded."""
+    plan, psha = load_plan(plan_path, expect_sha)
+    repo = plan["repo"]
+    cur = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if cur != plan["branch"]:
+        raise RuntimeError(f"refusing to commit: the current branch is {cur!r}, the plan's repair branch is {plan['branch']!r}")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", plan["base"], "HEAD"], cwd=repo, capture_output=True).returncode != 0:
+        raise RuntimeError("refusing to commit: the plan base is not an ancestor of the repair branch (history was rewritten)")
+    out_rel = _rel_out(repo, plan["out_dir"])
+    _git(repo, "add", "-A", "--", ".")  # an ignored output dir is simply not added; an unignored one is unstaged below
+    if out_rel:
+        _git(repo, "reset", "-q", "--", out_rel, check=False)
+    if not _git(repo, "diff", "--cached", "--name-only").strip():
+        raise RuntimeError("nothing to commit: no changes outside the output directory")
+    msg = (message.strip() or "host-agent patch") + f"\n\nAlharazin-Security-Plan: {psha}\n"
+    _git(repo, *HOST_IDENTITY, "commit", "-q", "-m", msg)
+    return {"commit": _git(repo, "rev-parse", "HEAD").strip(), "branch": cur, "plan_sha256": psha}
+
+
+def render_plan(res: Dict) -> str:
+    p = res["plan"]
+    out = [f"repair plan: {res['path']}", f"plan fingerprint (authorize THIS): {res['sha256']}",
+           f"base commit: {p['base']}  (from branch {p['start_branch']})", f"repair branch: {p['branch']}" + (" (created and checked out)" if res.get("branch_created") else ""),
+           f"scanner: {p['scanner']}", f"tests: {p['test_cmd']}", f"security tests: {len(p['security_tests'])}",
+           f"findings in scope: {len(p['targets'])}"]
+    out += [f"  - {t['severity']} {t['cwe']} {t['rule']} at {t['file']}:{t['line']}  [{t['id']}]" for t in p["targets"]]
+    out += ["gates (fixed, cannot be relaxed by fix-check): mutation check, fresh checkout, noise check, CWE playbook, protected files, suppression/removed-check/concealment",
+            f"verifier: {p['verifier']['record']}", "agent: " + p["agent_isolation"]]
+    if not p["targets"]:
+        out.append("nothing to repair: the baseline scan found no findings in scope")
+    return "\n".join(out) + "\n"
