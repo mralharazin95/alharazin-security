@@ -140,7 +140,7 @@ All corrections have fail-before / pass-after records in `acceptance/closure/01-
 | ID | Sev | Risk | Status |
 |---|---|---|---|
 | R17 | High | isolation environment not independently reviewed by a human; production Docker/VM design never run | **Open** — package: `R17_HUMAN_REVIEW_PACKAGE.md` |
-| BENCH-T | High (claim) | detection targets (P/R/F1 >= 0.95) not met on any untouched set so far (bench5: P 0.836 / R 0.933 / F1 0.882; code-track P 0.652) | Open — `SOURCE_CODE_PRECISION.md`, `BENCH6_PROTOCOL_DRAFT.md` (bench6 not run: needs owner-approved thresholds and an independent author) |
+| BENCH-T | High (claim) | detection targets (P/R/F1 >= 0.95) not met on any untouched set so far (bench5: P 0.836 / R 0.933 / F1 0.882; bench6: P 0.330 / R 0.907 / F1 0.484, without dependency 0.859 / 0.878) | Open — `BENCH6_RESULTS.md` (transitive-dependency scope, sink-line reporting, hardening on existing controls) |
 | BENCH-S1 | Med | bench3's pre-registered scorer truncated paths containing `/repo/` | Documented; corrected rescoring post-hoc; bench4 scorer fixed before its runs |
 | PLAT-1 | Med | only Claude Code and Codex verified end to end; OpenCode blocked by provider limit/payment; Antigravity blocked by account verification; others not installed | Open |
 | SC-3 | Med | transitive dependencies not hash-locked; apt unpinned; no Sigstore | Open |
