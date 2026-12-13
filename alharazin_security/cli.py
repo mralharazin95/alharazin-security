@@ -429,7 +429,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
             from . import evidence as _E
             key = _E.load_key(a.key_file) if a.key_file else None
             res = verify_repair(a.repo, a.report, key, plan_sha256=a.plan_sha256)
-        except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as e:
             print(f"alharazin-security: error: {e}", file=sys.stderr)
             return 2
         sys.stdout.write(json.dumps(res, indent=1) + "\n" if a.json else vr_text(res))

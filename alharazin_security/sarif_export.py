@@ -13,6 +13,11 @@ _LEVEL = {"CRITICAL": "error", "HIGH": "error", "MEDIUM": "warning", "LOW": "not
 _SECSEV = {"CRITICAL": "9.5", "HIGH": "8.0", "MEDIUM": "5.5", "LOW": "3.0", "INFO": "0.5"}  # GitHub 'security-severity' bucket midpoints, NOT CVSS scores
 
 
+
+def _kind(f) -> str:
+    ev = f.get("evidence")
+    return ev.get("kind", "vulnerability") if isinstance(ev, dict) else "vulnerability"
+
 def _location(f: dict):
     """Source location without invention: a missing/zero line yields a file-level location with NO region (a line is never
     fabricated); a missing file yields no location at all."""
@@ -53,7 +58,8 @@ def to_sarif(doc: Dict) -> Dict:
                    "properties": {"sdi_location_precision": _location(f)[1], "sdi_verdict": f["verdict"], "cwe": f["cwe"], "severity_label": f["severity"],
                                   "security-severity": _SECSEV.get(f["severity"], "5.5"),
                                   "owasp_top10_2025": f.get("owasp_top10_2025", []), "owasp_top10_2021": f.get("owasp_top10_2021", []),
-                                  "corroborated_by": f.get("corroborated_by", [])}}
+                                  "corroborated_by": f.get("corroborated_by", []),
+                                  "kind": _kind(f)}}
             if f["verdict"] == "rejected":
                 res["suppressions"] = [{"kind": "external", "status": "accepted", "justification": f.get("triage_reason", "")}]
             results.append(res)
@@ -77,5 +83,6 @@ def to_sarif(doc: Dict) -> Dict:
                          "results": [{"ruleId": f["rule_id"], "level": _LEVEL.get(f["severity"], "warning"), "message": {"text": f["message"]},
                                       "partialFingerprints": {"sdiFindingId/v1": f["id"]},
                                       "locations": _location(f)[0],
-                                      "properties": {"sdi_verdict": f["verdict"], "cwe": f["cwe"], "sdi_location_precision": _location(f)[1]}} for f in fs]})
+                                      "properties": {"sdi_verdict": f["verdict"], "cwe": f["cwe"], "sdi_location_precision": _location(f)[1],
+                                                     "kind": _kind(f)}} for f in fs]})
     return {"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": runs}

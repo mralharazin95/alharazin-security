@@ -1,4 +1,4 @@
-# Human security review — preparation (maturity round)
+# Human security review — preparation (maturity round, updated at closure)
 
 Nothing in this repository has had a human security review. Claude–Codex cross-review and CI are inputs to that review, not a substitute.
 Each section: what to read, how to reproduce, a checklist, and the **decisions that need a human** (an AI must not make them).
@@ -24,14 +24,14 @@ Read `hooks/hooks.json`, `hooks/routing.md`, `tests/test_routing_hook_audit.py`;
 **Decisions:** whether a SessionStart note is acceptable for users at all (it is added to every session of a plugin user).
 
 ## 4. Evidence integrity
-Read `alharazin_security/evidence.py`, `alharazin_security/repairverify.py` (ledger chain, MAC, patch digest v2 binding added files, report
-commits bound to the ledger start record), `tests/test_verify_binding.py`.
+Read `alharazin_security/evidence.py`, `alharazin_security/repairverify.py` (ledger chain, MAC, patch digest — v5 at closure: exact bytes
+and modes per path, independent of diff rendering — report commits bound to the ledger start record), `tests/test_verify_binding.py`.
 **Decisions:** whether v1 ledgers (digest without added files) may still be accepted with a note (current: accepted, flagged); whether an
 unsigned archived report may ever be trusted without the runner's signed manifest (current: verify-repair checks chain/MAC only).
 
 ## 5. Execution boundaries
 Read `alharazin_security/sandbox.py`, `alharazin_security/execprofile.py` (strict docker argv policy), `alharazin_security/repair.py`
-(`run_argv`, `DOCKER_CLIENT_ENV`, `no_repo_hooks`). Checklist: no Docker socket in containers; `--network none`; caps dropped; read-only
+(`run_argv`, `DOCKER_CLIENT_ENV`, and at closure `run_git` / `_shadow_common` / `_git_dirs` / `trust_repo`: the trusted git context). Checklist: no Docker socket in containers; `--network none`; caps dropped; read-only
 root; digest-pinned images; host-side Docker client variables never forwarded into containers.
 **Decisions:** whether host execution (`--sandbox off`) should remain available to users at all.
 
@@ -47,5 +47,22 @@ Read `docs/security/CI_SUPPLY_CHAIN.md`, `.github/workflows/ci.yml`, `action.yml
 Read `BENCHMARK_METHODOLOGY.md`, `BENCH3_FAILURE_ANALYSIS.md`, the bench4 failure analysis and bench5 results.
 **Decisions:** adjudicate the "flagged by both tools" locations (possible ground-truth omissions); whether any comparison with Cloudflare may
 be published (current: no superiority claim).
+
+## 9. Closure: exact invariants that need a human sign-off
+Each line is a property the code is meant to enforce. AI review rounds and tests are evidence for it, not approval of it. A reviewer marks
+each one **holds / does not hold / accepted with residual**, with name and date. No line is pre-filled.
+
+| # | Invariant | Where enforced | Evidence to start from | Sign-off |
+|---|---|---|---|---|
+| I1 | During fix, fix-check, verify-repair, fix-plan and fix-commit, no program chosen by the repository or the agent (git config, hooks, filters, fsmonitor, signing, diff drivers, `.git` pointer) runs on the host | `repair.run_git` (trusted git context) | `tests/test_verify_binding.py` ClosureRound8TrustedGit (fail-before / pass-after), closure review round 8/9 | |
+| I2 | Gates and the patch digest see the true content: tracked diff with `--text`, added files with mode and content (digest v4), submodule pointer changes rejected, ignored additions rejected | `repair.diff_gates`, `patch_digest`, `gitlink_changes`, `ignored_additions` | review rounds 2-8 tests | |
+| I3 | Nothing becomes `confirmed` without a verified trusted evidence record; a candidate, an agent or a reviewer cannot self-confirm; a hardening note can never be confirmed | `evidence.py`, `auditemit.check_evidence`, `auditio` kind rule | bench3/4/5: 0 unsupported confirmed; `test_finding_kind.py` | |
+| I4 | verify-repair binds the report to the ledger start record (branch, base), round commits to an unbroken parent chain, and each round's digest to its version | `repairverify.verify` | CodexRound2..7 tests | |
+| I5 | Containers: `--network none`, capabilities dropped, read-only root, digest-pinned images, no Docker socket; run-tagged cleanup fails closed | `sandbox.py`, `execprofile.py`, `runner.py` | test_rr4_containers (real Docker), runner review | |
+| I6 | R17 agents reach the network only through the egress proxy and within budget | `r17/` | `R17_HUMAN_REVIEW_PACKAGE.md`, Linux CI isolation job | |
+| I7 | A patch cannot weaken tests, scanner configuration or rule files (protected inputs) or touch files outside the plan | `diff_gates` scope and protection rules, `fixplan.integrity_problems` | test_fix, test_rr1_config_paths | |
+| I8 | Untrusted inputs (scanner output, SARIF, agent submissions, imported upstream reports) are parsed with size caps and never executed or followed through symlinks | `auditio`, `adapters`, `interop/cloudflare.py`, `_io` | RR-2, RR-6, RR-12 tests | |
+| I9 | The installer writes only the documented host skill paths and removal removes exactly what it installed | `skills/install.py` | test_platform_install; RR-12 residual (§6) | |
+| I10 | CI cannot leak secrets or run unpinned actions; a skipped mandatory test fails the job | `.github/workflows/ci.yml`, `r17/ci_gate.sh` | test_ci_supply_chain, CI runs | |
 
 Record each decision with the reviewer's name and date in `RISK_REGISTER.md`. Release stays NO-GO until sections 1, 2, 4 and 5 are signed off.

@@ -191,11 +191,18 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
         out.append(f"- {cat} {owasp_name(cat)}: {m['owasp_top10_2021'][cat]}")
     if not m["owasp_top10_2021"]:
         out.append("- no tagged findings")
-    out += ["", "## Findings", ""]
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    for f in sorted([f for f in doc["findings"] if f["verdict"] != "rejected"], key=lambda x: (order[x["severity"]], x["file"], x["line"]))[:100]:
-        also = f" (also {', '.join(f['corroborated_by'])})" if f["corroborated_by"] else ""
-        out.append(f"- [{_line(f['severity'])}] {_line(f['cwe'])} `{_line(f['file'])}:{f['line']}` {_line(f['tool'])}/{_line(f['rule_id'].split('.')[-1])}{_line(also)}: {_line(f['message'][:110])}")
+    live = sorted([f for f in doc["findings"] if f["verdict"] != "rejected"], key=lambda x: (order[x["severity"]], x["file"], x["line"]))
+    hard = [f for f in live if (f.get("evidence") or {}).get("kind") == "hardening"]
+    for title, group in (("## Findings", [f for f in live if f not in hard]),
+                         (f"## Hardening notes, not vulnerabilities ({len(hard)})", hard)):
+        if group or title == "## Findings":
+            out += ["", title, ""]
+        if group is hard and hard:
+            out += ["A missing recommended control the auditor classified as hardening. Kept and listed; never confirmed as a vulnerability.", ""]
+        for f in group[:100]:
+            also = f" (also {', '.join(f['corroborated_by'])})" if f["corroborated_by"] else ""
+            out.append(f"- [{_line(f['severity'])}] {_line(f['cwe'])} `{_line(f['file'])}:{f['line']}` {_line(f['tool'])}/{_line(f['rule_id'].split('.')[-1])}{_line(also)}: {_line(f['message'][:110])}")
     raw = doc.get("raw_signals") or []
     if raw:
         out += ["", f"## Raw scanner signals not promoted to findings ({len(raw)})", "",

@@ -1,24 +1,39 @@
-# Release readiness — maturity round (2026-12-13)
+# Release readiness — closure round (2026-12-13)
 
-**Decision: NO-GO.** Only the owner can change it, after the human review below.
+**Decision: NO-GO.** Only the owner can change it, after the human review below. Reference checkpoint: `main` 8a51c7f (not modified).
 
 ## Blocking (each one alone blocks a release)
 | # | Blocker | Where it stands | What clears it |
 |---|---|---|---|
-| B1 | No human security review | prepared: `HUMAN_REVIEW_PREP.md`, `R17_HUMAN_REVIEW_PACKAGE.md` | a named reviewer signs off sections 1, 2, 4 and 5 |
-| B2 | Detection targets not met (P/R/F1 ≥ 0.95) | bench5 (held-out): P 0.836, R 0.933, F1 0.882; code-track precision 0.652 (`BENCH5_RESULTS.md`) | a new held-out set that meets the targets, after improvements made without seeing it |
+| B1 | No human security review | package ready: `HUMAN_REVIEW_PREP.md` §1-9 (10 invariants with an empty sign-off column), `R17_HUMAN_REVIEW_PACKAGE.md` | a named reviewer signs I1-I10 and sections 1, 2, 4, 5 |
+| B2 | Detection targets not met (aggregate P/R/F1 >= 0.95) | bench5 (exposed now): P 0.836, R 0.933, F1 0.882; code-track P 0.652 with 0 code FN. Diagnosis in `SOURCE_CODE_PRECISION.md`; MC-1 (`kind`) implemented, effect unmeasured | owner approves the proposed source-code thresholds; bench6 run per `BENCH6_PROTOCOL_DRAFT.md` with an independent author |
 | B3 | R17 production isolation design not run | prototype only, Linux CI evidence | the Docker/VM design run and reviewed |
-| B4 | Owner decisions pending | RUN-F1 (container disk quota), RR-12 installer race, v1 ledger acceptance, host execution mode, hash-locked transitive CI deps | owner decisions recorded in `RISK_REGISTER.md` |
-| B5 | Repair-verification path still yielding new AI-review findings | 7 Codex rounds this round; see `SECURITY_REVIEW.md` | human review of fix / fix-check / verify-repair (possibly a redesign: verify in a fresh configuration-free clone) |
+| B4 | Owner decisions pending | source-code thresholds; RUN-F1; RR-12 installer race; MR2-5 rest; severity on `needs_validation` (parity row 10); host execution mode (`--sandbox off`); hash-locked transitive CI deps; single-writer assumption for repair (MR10-1); the criterion-8 human read of the Claude trials | decisions recorded in `RISK_REGISTER.md` |
+| B5 | Repair-verification path | redesigned at closure as a trusted git context (no repository config, hooks, info/ or attributes; digest v5 over bytes and modes; one commit per round bound to the graded tree before the ledger). Six AI review rounds (R8-R13; R12-R13 narrow) each closed the previous items and found narrower ones; open after them: MR9-1 rest (fix-plan path), MR9-3 rest (unknown `.git` registration), MR10-1, MR10-2, MR13-1 | human review of the whole design, not of individual patches |
+
+## Assurance reconciliation (closure brief, step 6)
+| Area | State at this candidate | Evidence | Open | Needs a human decision |
+|---|---|---|---|---|
+| R17 isolation / egress proxy | prototype; budgets and proxy gate in CI | Linux CI isolation job; `R17_HUMAN_REVIEW_PACKAGE.md` | production design never run (R17) | yes (§1) |
+| Container isolation (`sandbox.py`, `execprofile.py`) | `--network none`, caps dropped, read-only root, digest-pinned images, run-tagged cleanup failing closed | test_rr4_containers (real Docker), runner review | RUN-F1 (no disk quota) | yes (§2, §5) |
+| Trusted runner | plan binding, private clone, spool fd handling, signed evidence | `EXTERNAL_RUNNER_SECURITY_REVIEW.md`, runner E2E | RUN-F1 | yes (§2) |
+| Evidence integrity | `confirmed` only with a verified trusted record; hardening never confirmed (also in merged documents) | 0 unsupported confirmed in bench3/4/5; test_finding_kind | — | yes (I3) |
+| Repair / verification | trusted git context; digest v5; refusals for submodules and nested repositories | review rounds R8-R12 with fail-before/pass-after; 3 genuine Claude trials | B5 items | yes (I1, I2, I4) |
+| Routing hook | SessionStart note only | acceptance/hardening/03-routing (50/50) | — | yes (§3) |
+| Native remediation (fix-plan / fix-start / fix-commit / fix-check) | host agent, not isolated, labelled `host-agent`; fix-plan/fix-commit now use the trusted git context | genuine Claude trials (closure) | MR9-1 rest | yes (§5) |
+| Protected inputs (tests, scanner config, rule files) | scope and protection gates, plan integrity | test_fix, test_rr1_config_paths | — | yes (I7) |
+| Installer / update | documented host paths only | test_platform_install | RR-12 installer race | yes (§6) |
+| CI supply chain | actions pinned by SHA, no secrets in PR workflows, skipped mandatory tests fail the job | test_ci_supply_chain, CI runs | SC-3 (transitive deps not hash-locked, no Sigstore) | yes (§7) |
+| Untrusted input (scanner output, SARIF, submissions, upstream imports) | size caps, O_NOFOLLOW reads, schema validation, never executed | RR-2/RR-6/RR-12 tests | — | yes (I8) |
 
 ## Not blocking, stated plainly
-- Platforms: Claude Code and Codex functionally verified; OpenCode and Antigravity blocked by account/plan (no purchase made); others not
-  installed (`PLATFORM_COMPATIBILITY_MATRIX.md`). No universal compatibility claim.
-- Cloudflare: parity per capability in `CLOUDFLARE_PARITY_MATRIX.md`; no superiority claim.
+- Platforms: Claude Code and Codex verified; OpenCode and Antigravity blocked (account/plan; nothing bought); others experimental
+  (installer path only) — `PLATFORM_COMPATIBILITY_MATRIX.md`. The first release covers Claude Code and Codex only.
+- Cloudflare: consolidated capability parity in `CLOUDFLARE_PARITY_MATRIX.md` (21 rows, mandatory/optional per row); no parity or
+  superiority claim from metrics.
 - Visual work: postponed by the owner.
 
 ## Evidence for this candidate
-- Tests: 1105 (24 skipped on macOS) pass locally; Linux CI on the pushed review branch: see the maturity report for the final run.
-- Reviews: `SECURITY_REVIEW.md` (AI cross-reviews only; wording: "absent under <scanner>, tests passing, human review required").
-- Evidence manifest summary: `EVIDENCE_MANIFEST.json` (claims → file hashes; 0 claims without evidence).
-- Nothing published: no main push, no merge, no release, no package, no marketplace entry.
+See the closure report (`acceptance/CLOSURE_REPORT.md`) for the exact commit, test counts, CI run, wheel hashes and trial results.
+Wording in reports: "absent under <scanner>, tests passing, human review required". Nothing published: no main push, no merge, no
+release, no package, no marketplace entry.

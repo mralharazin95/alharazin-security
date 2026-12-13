@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (closure)
+- Repair and verification (`fix`, `fix-check`, `verify-repair`, `fix-plan`, `fix-commit`) run every git command in a trusted git context:
+  an allowlisted environment, no system or global git configuration, the repository's own configuration, hooks and `info/` files are
+  never read (a shadow common directory with our own config links to the real objects and refs), and linked worktrees are resolved from
+  the repository's records, never from the worktree's `.git` pointer. Repository-configured hooks (including git 2.54 config hooks),
+  filters, fsmonitor, signing and diff programs therefore cannot run, and cannot change what the gates see.
+- Patch digest v4: the tracked diff is rendered with `--text`, so a binary or `-diff` attribute no longer hides content from the gates and
+  the digest; the size gate counts the text of binary-flagged paths. Ledgers record the digest version; v1-v3 ledgers are still
+  recomputed with their own encoding (migration: none needed; new runs record v4).
+- Native audit path: candidates carry `kind: vulnerability | hardening` (the rule the orchestrated path already had). Hardening notes are
+  kept, listed in their own report section and can never be confirmed. Submissions without `kind` default to `vulnerability`.
+- The repair path creates `worktrees/`, `logs/` and an empty `packed-refs` in the repository's `.git` if they are missing (link targets
+  for the shadow directory); the setup writes nothing else there (git itself still writes objects, refs and worktree records as before).
+
 ## Unreleased (rebrand: Alharazin Security, formerly SDI-Drift)
 - Product renamed to **Alharazin Security** (الحرازين للأمن السيبراني). Distribution and CLI `alharazin-security`, module `alharazin_security`, plugin `alharazin-security`, skills `alharazin-security` (entry), `alharazin-security-audit`, `alharazin-security-workflows`, `alharazin-security-engine`. The Security Drift Index (SDI) remains the methodology name.
 - Backward compatibility: `sdi-drift` stays as a deprecated CLI alias (one stderr note), `sdi_drift` as a deprecated import shim (same module objects). `doctor` reports skills installed under the former names as `legacy`; audit scope still excludes them.

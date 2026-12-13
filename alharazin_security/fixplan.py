@@ -21,7 +21,6 @@ import hashlib
 import json
 import os
 import secrets
-import subprocess
 from typing import Dict, List, Optional
 
 from . import _io
@@ -31,8 +30,16 @@ PLAN_DIR = "fix-plan"
 HOST_IDENTITY = ["-c", "user.name=host-agent (via alharazin-security fix-commit)", "-c", "user.email=host-agent@alharazin-security.invalid"]
 
 
+def _run(args, repo):
+    from .repair import run_git, trust_repo
+    trust_repo(repo)
+    return run_git(args, repo, text=False)
+
+
 def _git(repo: str, *args: str, check: bool = True) -> str:
-    r = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    from .repair import run_git, trust_repo
+    trust_repo(repo)
+    r = run_git(list(args), repo)                      # trusted git context (closure review): repository config, hooks and info/ unread
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()[:300]}")
     return r.stdout
@@ -114,7 +121,7 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
     start = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
     stf = {}
     for p in security_test_files or []:
-        r = subprocess.run(["git", "show", f"{base}:{p}"], cwd=repo, capture_output=True)
+        r = _run(["show", f"{base}:{p}"], repo)
         if r.returncode != 0:
             raise RuntimeError(f"security test file is not committed at the base: {p}")
         stf[p] = _sha_bytes(r.stdout)
@@ -203,7 +210,7 @@ def integrity_problems(plan: Dict, repo: str) -> List[str]:
         if rel is not None:
             # RR-1: a config file inside the repository is judged by its COMMITTED content at the base (what the scanner worktrees use),
             # in the repository being evaluated - never by the mutable workspace copy and never by a path in another checkout
-            r = subprocess.run(["git", "show", f"{plan['base']}:{rel}"], cwd=repo, capture_output=True)
+            r = _run(["show", f"{plan['base']}:{rel}"], repo)
             if r.returncode != 0:
                 probs.append(f"scanner config / rule file is not committed at the base: {rel}")
             elif _sha_bytes(r.stdout) != want:
@@ -213,7 +220,7 @@ def integrity_problems(plan: Dict, repo: str) -> List[str]:
         elif _sha_file(p) != want:
             probs.append(f"scanner config / rule file changed since the plan: {p}")
     for p, want in plan.get("security_test_files", {}).items():
-        r = subprocess.run(["git", "show", f"{plan['base']}:{p}"], cwd=repo, capture_output=True)
+        r = _run(["show", f"{plan['base']}:{p}"], repo)
         if r.returncode != 0 or _sha_bytes(r.stdout) != want:
             probs.append(f"security test file at the base no longer matches the plan: {p}")
     now = self_integrity()
@@ -259,7 +266,7 @@ def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -
     cur = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
     if cur != plan["branch"]:
         raise RuntimeError(f"refusing to commit: the current branch is {cur!r}, the plan's repair branch is {plan['branch']!r}")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", plan["base"], "HEAD"], cwd=repo, capture_output=True).returncode != 0:
+    if _run(["merge-base", "--is-ancestor", plan["base"], "HEAD"], repo).returncode != 0:
         raise RuntimeError("refusing to commit: the plan base is not an ancestor of the repair branch (history was rewritten)")
     out_rel = _rel_out(repo, plan["out_dir"])
     _git(repo, "add", "-A", "--", ".")  # an ignored output dir is simply not added; an unignored one is unstaged below

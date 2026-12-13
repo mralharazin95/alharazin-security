@@ -8,6 +8,7 @@ tests passing, and no gaming signals. It does not mean "secure".
 """
 from __future__ import annotations
 
+import atexit
 import fnmatch
 import hashlib
 import stat
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -85,18 +87,162 @@ def sha(data) -> str:
 
 
 def safe_git_args(args: List[str]) -> List[str]:
-    """Every `git diff` runs with --no-ext-diff --no-textconv: a repository-configured diff.external or textconv driver would run a host
-    command and could also return an empty or forged diff to the gates and the digest (independent review, round 7)."""
+    """Every `git diff` runs with --no-ext-diff --no-textconv --no-color: a diff program or textconv driver would run a host command and
+    could return an empty or forged diff to the gates and the digest (independent review, round 7); colour would change the line prefixes
+    the gates parse (closure review)."""
     i = 0
     while i < len(args) and args[i] == "-c":
         i += 2
     if i < len(args) and args[i] == "diff":
-        return args[:i + 1] + ["--no-ext-diff", "--no-textconv"] + args[i + 1:]
+        return args[:i + 1] + ["--no-ext-diff", "--no-textconv", "--no-color"] + args[i + 1:]
     return list(args)
 
 
+# ---------------------------------------------------------------- trusted git context (closure review, round 8)
+# Repair and verification never let git read the repository's own configuration, hooks or info/ files: every git subprocess runs with
+#   - an environment built from an allowlist (nothing GIT_* is inherited), no system or global configuration;
+#   - GIT_DIR = the host-known git dir of that checkout (never discovered through the worktree's `.git`, which the agent can rewrite);
+#   - GIT_COMMON_DIR = a shadow directory WE create: our own config file, links to the real objects/refs/logs/worktrees/packed-refs,
+#     and no hooks/, no info/ (attributes, excludes), no config.worktree.
+# So config-defined hooks, filters (clean/smudge/process), core.fsmonitor, signing programs, diff drivers and colour settings of the
+# repository cannot run or change what the gates see: they are never read. A denylist of keys could not be complete (round 7 showed
+# git 2.54 config hooks bypass core.hooksPath); not reading the file is.
+_GIT_ENV_KEEP = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT")
+_TRUSTED_GIT_CONFIG = (("core.hooksPath", os.devnull), ("core.fsmonitor", "false"), ("core.untrackedCache", "false"),
+                       ("core.attributesFile", os.devnull), ("core.excludesFile", os.devnull), ("core.pager", "cat"), ("diff.external", ""), ("diff.ignoreSubmodules", "none"),
+                       ("color.ui", "false"), ("commit.gpgSign", "false"), ("tag.gpgSign", "false"), ("gc.auto", "0"),
+                       ("maintenance.auto", "false"))
+_SHADOWS: Dict[str, str] = {}
+_KNOWN_COMMON: Set[str] = set()
+
+
+_EMPTY_TREE = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+               "sha256": "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
+_GIT_MIN = (2, 42)                                     # GIT_ATTR_SOURCE (attributes off), GIT_CONFIG_GLOBAL, env config, fsmonitor=false
+_GIT_VERSION_OK: List[bool] = []
+
+
+def _check_git_version(env: Dict[str, str]) -> None:
+    if _GIT_VERSION_OK:
+        return
+    out = subprocess.run(["git", "--version"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    m = re.search(r"(\d+)\.(\d+)", out)
+    if not m or (int(m.group(1)), int(m.group(2))) < _GIT_MIN:
+        raise RuntimeError(f"git >= {_GIT_MIN[0]}.{_GIT_MIN[1]} is required for repair and verification (found: {out.strip() or 'none'})")
+    _GIT_VERSION_OK.append(True)
+
+
+def _trusted_env() -> Dict[str, str]:
+    env = {k: os.environ[k] for k in _GIT_ENV_KEEP if k in os.environ}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0",
+               GIT_ATTR_NOSYSTEM="1", GIT_CONFIG_COUNT=str(len(_TRUSTED_GIT_CONFIG)))
+    for i, (k, v) in enumerate(_TRUSTED_GIT_CONFIG):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = k, v
+    return env
+
+
+def _owned(path: str) -> bool:
+    return not hasattr(os, "getuid") or os.stat(path).st_uid == os.getuid()   # like git's safe.directory, which explicit GIT_DIR skips
+
+
+def trust_repo(repo: str) -> str:
+    """Register the repository the user named: its common git dir becomes host-known. Returns the top level. The user's own checkout may
+    be a main worktree (`.git` directory) or a linked worktree (`.git` file): the user named it, so its pointer is read once, here."""
+    p = os.path.realpath(repo)
+    while True:
+        dg = os.path.join(p, ".git")
+        if os.path.isdir(dg) and not os.path.islink(dg) and _owned(dg):
+            _KNOWN_COMMON.add(dg)
+            return p
+        if os.path.isfile(dg) and not os.path.islink(dg):
+            ptr = (_read_nofollow(dg) or "").strip()
+            if ptr.startswith("gitdir:"):
+                gd = os.path.realpath(os.path.join(p, ptr[len("gitdir:"):].strip()))
+                cd = (_read_nofollow(os.path.join(gd, "commondir")) or "").strip()
+                common = os.path.realpath(os.path.join(gd, cd)) if cd else ""
+                back = (_read_nofollow(os.path.join(gd, "gitdir")) or "").strip()      # the record must point back at this checkout
+                back_ok = bool(back) and os.path.realpath(os.path.dirname(os.path.join(gd, back))) == p
+                if common and back_ok and os.path.isdir(os.path.join(common, "objects")) and _owned(common) and _owned(gd):
+                    _KNOWN_COMMON.add(common)
+                    return p
+        if os.path.dirname(p) == p:
+            raise RuntimeError(f"{repo} is not inside a git repository with a .git directory")
+        p = os.path.dirname(p)
+
+
+def _shadow_common(common: str) -> str:
+    s = _SHADOWS.get(common)
+    if s and os.path.isdir(s):
+        return s
+    for d in ("worktrees", "logs"):
+        os.makedirs(os.path.join(common, d), exist_ok=True)       # link targets must exist, or git would create them inside the shadow
+    if not os.path.lexists(os.path.join(common, "packed-refs")):
+        open(os.path.join(common, "packed-refs"), "a").close()
+    ext = []
+    for k in ("objectformat", "refstorage"):                       # data-format declarations only; nothing that can run a program
+        r = subprocess.run(["git", "config", "--file", os.path.join(common, "config"), "--no-includes", "--get", "extensions." + k],
+                           env=_trusted_env(), capture_output=True, text=True)
+        v = r.stdout.strip()
+        if r.returncode == 0 and v:
+            if not re.fullmatch(r"[a-z0-9]{1,16}", v):
+                raise RuntimeError(f"unexpected repository extension value extensions.{k}")
+            ext.append(f"\t{k} = {v}\n")
+    s = tempfile.mkdtemp(prefix="alh-gitshadow-")
+    atexit.register(shutil.rmtree, s, True)
+    for x in ("objects", "refs", "logs", "worktrees", "packed-refs", "reftable", "shallow"):
+        if os.path.lexists(os.path.join(common, x)):
+            os.symlink(os.path.join(common, x), os.path.join(s, x))
+    with open(os.path.join(s, "config"), "w") as fh:
+        fh.write(f"[core]\n\trepositoryformatversion = {1 if ext else 0}\n\tbare = false\n" + ("[extensions]\n" + "".join(ext) if ext else ""))
+    _SHADOWS[common] = s
+    return s
+
+
+def _git_dirs(cwd: str):
+    """(git dir, common dir, work tree) for a checkout, from host-known metadata only. A linked worktree is found through the common dir's
+    worktrees/*/gitdir records, never through the worktree's own `.git` file or directory."""
+    real = os.path.realpath(cwd)
+    chain = [real]
+    while os.path.dirname(chain[-1]) != chain[-1]:
+        chain.append(os.path.dirname(chain[-1]))
+    for p in chain:                                    # every ancestor against host-known records first: an agent-made `.git` below a
+        hits = []                                      # known checkout never wins
+        for common in sorted(_KNOWN_COMMON):
+            wdir = os.path.join(common, "worktrees")
+            for wid in (sorted(os.listdir(wdir)) if os.path.isdir(wdir) else []):
+                rec = os.path.join(wdir, wid)
+                gd = (_read_nofollow(os.path.join(rec, "gitdir")) or "").strip()
+                if gd and os.path.realpath(os.path.dirname(os.path.join(rec, gd))) == p:   # records may be relative (worktree.useRelativePaths)
+                    hits.append((rec, common))
+            if os.path.dirname(common) == p:
+                hits.append((common, common))
+        if len(hits) > 1:
+            raise RuntimeError(f"{p} matches more than one worktree record; refusing to guess which repository it belongs to")
+        if hits:
+            return hits[0][0], hits[0][1], p
+    for p in chain:
+        dg = os.path.join(p, ".git")
+        if os.path.isdir(dg) and not os.path.islink(dg) and _owned(dg):   # the main worktree of a repository the caller named
+            _KNOWN_COMMON.add(dg)
+            return dg, dg, p
+    raise RuntimeError(f"{cwd} is not a checkout of a repository this run was given or created")
+
+
+def run_git(args: List[str], cwd: str, text: bool = True) -> subprocess.CompletedProcess:
+    gd, common, top = _git_dirs(cwd)
+    env = _trusted_env()
+    _check_git_version(env)
+    shadow = _shadow_common(common)
+    fmt = "sha256" if "objectformat = sha256" in (_read_nofollow(os.path.join(shadow, "config")) or "") else "sha1"
+    # GIT_ATTR_SOURCE = the empty tree: no attribute applies at all (no filter, ident, eol, encoding, binary or diff driver), so git reads
+    # and writes the exact bytes and the gates see them (closure review, round 9).
+    env.update(GIT_DIR=gd, GIT_COMMON_DIR=shadow, GIT_WORK_TREE=top, GIT_ATTR_SOURCE=_EMPTY_TREE[fmt])
+    kw = {"encoding": "utf-8", "errors": "surrogateescape"} if text else {}
+    return subprocess.run(["git"] + safe_git_args(args), cwd=cwd, env=env, capture_output=True, stdin=subprocess.DEVNULL, **kw)
+
+
 def git(args: List[str], cwd: str, check: bool = True) -> str:
-    r = subprocess.run(["git"] + safe_git_args(args), cwd=cwd, capture_output=True, text=True)
+    r = run_git(args, cwd)
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()[:300]}")
     return r.stdout
@@ -104,7 +250,7 @@ def git(args: List[str], cwd: str, check: bool = True) -> str:
 
 def gitz(args: List[str], cwd: str) -> List[str]:
     """NUL-separated git output as names, bytes-exact: text mode would turn a CR in a filename into LF (independent review, round 4)."""
-    r = subprocess.run(["git"] + safe_git_args(args), cwd=cwd, capture_output=True)
+    r = run_git(args, cwd, text=False)
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
     return [p for p in r.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
@@ -294,12 +440,55 @@ def brief_markdown(b: dict) -> str:
 
 
 # ---------------------------------------------------------------- gates
-def patch_digest(wt: str, diff: Optional[str] = None, version: int = 3) -> str:
+DIGEST_VERSION = 5
+
+
+def _content_entry(wt: str, path: str) -> bytes:
+    """Mode and sha256 of the exact bytes at `path` in the worktree (never through a symlink); b'deleted' if absent."""
+    full = os.path.join(wt, path)
+    if os.path.realpath(os.path.dirname(full)) != os.path.join(os.path.realpath(wt), os.path.dirname(path)).rstrip(os.sep):
+        return b"behind-symlinked-directory"             # never read through a symlinked ancestor (closure review, round 10)
+    if not os.path.lexists(full):
+        return b"deleted"
+    if os.path.islink(full):
+        return b"120000 " + hashlib.sha256(os.fsencode(os.readlink(full))).hexdigest().encode()
+    try:
+        with os.fdopen(os.open(full, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return b"special"
+            return (b"100755 " if st.st_mode & 0o100 else b"100644 ") + hashlib.sha256(fh.read()).hexdigest().encode()   # git's rule
+    except IsADirectoryError:
+        return b"special"
+
+
+def content_digest(wt: str) -> str:
+    """Digest v5 (closure review, round 9): binds bytes and modes, not a rendered diff. One entry per changed path relative to HEAD:
+    the base mode and blob id from git, and the mode and sha256 of the exact worktree bytes. Tracked edits, staged or not, and untracked
+    additions are the same kind of entry, so staging never changes the digest."""
+    recs = gitz(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD"], wt)
+    ents: Dict[str, bytes] = {}
+    for meta, path in zip(recs[0::2], recs[1::2]):
+        old_mode, _new_mode, old_id = meta.lstrip(":").split()[:3]
+        ents[path] = b"new" if set(old_mode) == {"0"} else f"{old_mode} {old_id}".encode()   # staged addition == untracked addition
+    for path in gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt):
+        ents.setdefault(path, b"new")
+    h = hashlib.sha256(b"alharazin-digest-v5\0")
+    for path in sorted(ents):
+        h.update(os.fsencode(path) + b"\0" + ents[path] + b"\0" + _content_entry(wt, path) + b"\n")
+    return h.hexdigest()
+
+
+def patch_digest(wt: str, diff: Optional[str] = None, version: int = DIGEST_VERSION) -> str:
+    if version >= 5:
+        return content_digest(wt)
     """Digest of the judged patch: the tracked diff against HEAD plus every untracked added file. v2 (maturity round 1) added the files'
     path and content hash; v3 (round 3) also types each entry with git's mode (100644/100755/120000) so the exec bit is bound and a file can
-    never collide with a symlink. Ledgers record the version; older ones are recomputed with their own encoding."""
+    never collide with a symlink; v4 (closure) renders the tracked diff with --text, so a binary or `-diff` attribute cannot replace the
+    content with "Binary files differ" (two different patches had the same v3 digest). Ledgers record the version; older ones are
+    recomputed with their own encoding."""
     h = hashlib.sha256()
-    h.update((git(["diff", "HEAD"], wt) if diff is None else diff).encode())
+    h.update((git(["diff"] + (["--text"] if version >= 4 else []) + ["HEAD"], wt) if diff is None else diff).encode("utf-8", "surrogateescape"))
     for path in sorted(gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)):
         full = os.path.join(wt, path)
         if os.path.islink(full):                       # an added symlink is bound by its target text, never followed (dangling is fine)
@@ -315,11 +504,20 @@ def patch_digest(wt: str, diff: Optional[str] = None, version: int = 3) -> str:
     return h.hexdigest()
 
 
+def refuse_submodules(cwd: str, *revs: str) -> None:
+    """Repair and verification refuse repositories with submodules: git starts a separate git inside a populated submodule, which reads
+    that submodule's own configuration outside the trusted context (closure review, round 9)."""
+    for rev in revs:
+        for ent in gitz(["ls-tree", "-r", "-z", "--full-tree", rev], cwd):
+            if ent.startswith("160000 "):
+                raise RuntimeError(f"{rev[:12]} contains a submodule ({ent.split(chr(9), 1)[-1]}); repair and verification do not support submodules")
+
+
 def gitlink_changes(repo: str, base: str, tip: str) -> List[str]:
     """Submodule pointers (mode 160000) the range adds, changes or removes. An unpopulated submodule shows no worktree change after
     checkout + reset, so such a change would escape the gates and the digest (independent review, round 5): it is rejected instead."""
     out = []
-    raw = subprocess.run(["git"] + safe_git_args(["diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", base, tip]), cwd=repo, capture_output=True)
+    raw = run_git(["diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", base, tip], repo, text=False)
     if raw.returncode != 0:
         raise RuntimeError("git diff --raw failed")
     parts = raw.stdout.decode("utf-8", "surrogateescape").split("\0")
@@ -338,13 +536,30 @@ def ignored_additions(wt: str, base: str, tip: str) -> List[str]:
     return sorted(added - set(gitz(["ls-files", "-z", "--others", "--exclude-standard"], wt)))
 
 
+def _text_counts(wt: str, path: str) -> tuple:
+    added = removed = 0
+    body = False
+    for line in git(["diff", "--text", "HEAD", "--", path], wt).split("\n"):
+        if line.startswith("@@"):
+            body = True
+        elif body and line.startswith("+"):
+            added += 1
+        elif body and line.startswith("-"):
+            removed += 1
+        elif line.startswith("diff --git "):
+            body = False
+    return added, removed
+
+
 def _numstat(wt: str) -> Dict[str, tuple]:
     out = {}
-    recs = gitz(["diff", "--numstat", "-z", "--no-renames", "HEAD"], wt)
+    recs = gitz(["diff", "--numstat", "--text", "-z", "--no-renames", "HEAD"], wt)
     for rec in recs:                                   # -z: "added\tdeleted\tpath", no C-quoting (independent review, round 3)
         if rec.count("\t") >= 2:
             a, d, path = rec.split("\t", 2)
-            out[path] = (int(a) if a.isdigit() else 0, int(d) if d.isdigit() else 0)
+            if a == "-" or d == "-":                   # git counts nothing for a binary or `-diff` path even with --text: count the text
+                a, d = _text_counts(wt, path)          # diff instead, so the size gate cannot be dodged with an attribute (closure review)
+            out[path] = (int(a), int(d))
     for path in _untracked(wt):
         out[path] = (len((_read_nofollow(os.path.join(wt, path)) or "").splitlines()), 0)
     return out
@@ -368,6 +583,13 @@ def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List
     fails = []
     if git(["rev-parse", "HEAD"], wt).strip() != head_before:
         fails.append("agent changed git history (HEAD moved); only the tool commits")
+    # before any diff or status: a staged submodule or a nested repository would make git start a child git with that repository's
+    # own configuration, outside the trusted context (closure review, round 10). Nothing else is evaluated.
+    gl = [e.split("\t", 1)[-1] for e in gitz(["ls-files", "-s", "-z"], wt) if e.startswith("160000 ")]
+    nested = [p for p in _untracked(wt) if p.endswith("/") or os.path.isdir(os.path.join(wt, p))]
+    if gl or nested:
+        return fails + [f"submodule pointer change: {p}" for p in gl] + \
+            [f"patch adds a nested git repository (it would become a submodule): {p}" for p in nested]
     stat = _numstat(wt)
     total = 0
     for path, (a, d) in stat.items():
@@ -391,7 +613,9 @@ def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List
     for path in _untracked(wt):
         if os.path.islink(os.path.join(wt, path)):
             fails.append("new symlink: " + path)
-    diff = git(["-c", "core.quotePath=false", "diff", "HEAD"], wt)   # unquoted non-ASCII names, so removed checks are attributed
+        elif path.endswith("/") or os.path.isdir(os.path.join(wt, path)):
+            fails.append("patch adds a nested git repository (it would become a submodule): " + path)
+    diff = git(["-c", "core.quotePath=false", "diff", "--text", "HEAD"], wt)   # unquoted non-ASCII names, so removed checks are attributed
     removed = _removed_checks(diff)  # tracked files only: untracked content below has no file headers and no removals
     for path in _untracked(wt):
         diff += "\n" + "".join("+" + ln + "\n" for ln in (_read_nofollow(os.path.join(wt, path)) or "").splitlines())
@@ -547,10 +771,16 @@ def _extra_targets(base: Snapshot, targets: Dict[str, Finding]) -> Set[str]:
 def fix(cfg: FixConfig) -> dict:
     no_repo_hooks()                                    # the target repository's git configuration is never trusted
     repo = os.path.abspath(cfg.repo)
+    trust_repo(repo)                                   # every git call below runs in the trusted git context
+    head = git(["rev-parse", "HEAD"], repo).strip()
+    refuse_submodules(repo, head)                      # before any status/diff: git would start a child git inside a submodule
+    if any(e.startswith("160000 ") for e in gitz(["ls-files", "-s", "-z"], repo)):
+        raise RuntimeError("the index contains a submodule; repair and verification do not support submodules")
     if git(["status", "--porcelain"], repo).strip():
         raise RuntimeError("working tree is not clean; commit or stash first (the tool never touches your tree, but the baseline must be a commit)")
-    head = git(["rev-parse", "HEAD"], repo).strip()
-    since = git(["rev-parse", cfg.since], repo).strip() if cfg.since else None
+    since = git(["rev-parse", "--verify", "--end-of-options", cfg.since + "^{commit}"], repo).strip() if cfg.since else None
+    if since:
+        refuse_submodules(repo, since)
     w = cfg.weights or Weights()
     out_dir = os.path.abspath(cfg.out_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -681,8 +911,8 @@ def fix(cfg: FixConfig) -> dict:
                 allowed = {f.uri for f in targets.values()}
                 forbidden = forbidden_for({f.cwe for f in targets.values()}) if cfg.playbook_gate else None
                 fails += diff_gates(wt, head_before, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
-                diff = git(["diff", "HEAD"], wt)
-                diff_digest = patch_digest(wt, diff)           # v3, before staging: added files are still untracked here (as in fix-check)
+                diff = git(["diff", "--text", "HEAD"], wt)
+                diff_digest = patch_digest(wt)                 # v5: bytes and modes, independent of staging and of diff rendering
                 diff_lines = sum(a + d for a, d in _numstat(wt).values())
                 new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, f"r{rnd}.sarif"), cfg.timeout, cfg.pass_env, f"round{rnd}", cfg.config_files, sb=ssb)
                 fails += scan_gates(cur_base, new_scan, set(targets))
@@ -699,8 +929,13 @@ def fix(cfg: FixConfig) -> dict:
                     if still_x:
                         fails.append(f"{len(still_x)} targeted finding(s) still present under the second scanner ({xs.provenance.tool})")
                 mutation_ok = None
-                if not any("changed git history" in x for x in fails):
+                staged_tree = None
+                if not any(("changed git history" in x or "nested git repository" in x or "submodule pointer" in x) for x in fails):
                     git(["add", "-A"], wt)  # stage the patch so the post-test clean only removes test byproducts
+                    staged_tree = git(["write-tree"], wt).strip()   # this snapshot, and nothing restaged later, is what gets committed
+                    if patch_digest(wt) != diff_digest:
+                        fails.append("the patch changed after it was graded (before staging); not committed")
+                if staged_tree is not None and not fails:      # a known mismatch or a rejected gate never reaches the tests (round 11)
                     rct, _ = run_argv(cfg.test_cmd, {"src": wt}, wt, cfg.timeout, cfg.pass_env, sb=sb)
                     if rct != 0:
                         fails.append("tests fail after the patch")
@@ -717,16 +952,24 @@ def fix(cfg: FixConfig) -> dict:
                         fails += mut
                         mutation_ok = not mut
                 git(["clean", "-fdq"], wt)
+                if not fails and patch_digest(wt) != diff_digest:  # graded bytes are the committed bytes: tests or another writer must not
+                    fails.append("the patch changed after it was graded (tests or another process modified files); not committed")   # alter it
+                if not fails:
+                    git(["add", "-A"], wt)                     # the mutation check may have reset the index; restage, then require the
+                    if git(["write-tree"], wt).strip() != staged_tree:   # exact tree that was snapshotted when the digest still matched
+                        fails.append("the staged tree is not the graded snapshot; not committed")
                 committed, clean_ok = False, None
-                if not fails and cfg.clean_verify:
-                    git(["add", "-A"], wt)
-                    git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-qm",
-                         f"alharazin-security: round {rnd}"], wt)
+                if not fails:                                  # the only commit of the round, bound to the graded tree BEFORE the ledger entry
+                    git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-qm",   # (closure review, rounds 11-12)
+                         f"alharazin-security: round {rnd}: {len(targets)} finding(s) absent under {result['scanner']}"], wt)
                     committed = True
-                    vf = _verify_fresh(repo, wt, cfg, tmp, rnd, cur_base, set(targets), sb=sb, ssb=ssb)
-                    clean_ok = not vf
-                    if vf:
+                    if git(["rev-parse", "HEAD^{tree}"], wt).strip() != staged_tree:
+                        fails.append("the committed tree is not the graded snapshot; not accepted")
+                    elif cfg.clean_verify:
+                        vf = _verify_fresh(repo, wt, cfg, tmp, rnd, cur_base, set(targets), sb=sb, ssb=ssb)
+                        clean_ok = not vf
                         fails += ["fresh-checkout verification: " + x for x in vf]
+                    if fails:
                         git(["reset", "-q", "--hard", head_before], wt)
                         committed = False
                 introduced = set(new_scan.findings) - set(cur_base.findings)
@@ -734,7 +977,7 @@ def fix(cfg: FixConfig) -> dict:
                 verdict = "accepted" if not fails else "rejected"
                 entry = ledger.add({
                     "event": "round", "round": rnd, "verdict": verdict, "gate_failures": fails,
-                    "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": diff_digest, "diff_digest_version": 3,
+                    "brief_sha256": sha(json.dumps(brief, sort_keys=True)), "diff_sha256": diff_digest, "diff_digest_version": DIGEST_VERSION,
                     "scan_sha256": sha(json.dumps(sorted(new_scan.findings))), "agent_cmd": cfg.agent_cmd,
                     "targets_before": len(targets), "targets_after": len(set(targets) & set(new_scan.findings)),
                     "score_after": round(score(new_scan, w), 4), "security_tests": len(cfg.security_tests),
@@ -742,18 +985,11 @@ def fix(cfg: FixConfig) -> dict:
                 })
                 result["rounds"].append({"round": rnd, "verdict": verdict, "gate_failures": fails,
                                          "diff_lines": diff_lines, "score_after": round(score(new_scan, w), 4),
-                                         "diff": diff[:20000], "hash": entry["hash"], "clean_checkout": clean_ok,
+                                         "diff": diff[:20000].encode("utf-8", "replace").decode("utf-8"), "hash": entry["hash"], "clean_checkout": clean_ok,
                                          "mutation_check": mutation_ok})
                 if not fails:
                     if mutation_ok:
                         mutation_checked_any = True
-                    if not committed:
-                        git(["add", "-A"], wt)
-                        git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-qm",
-                             f"alharazin-security: round {rnd}: {len(targets)} finding(s) absent under {result['scanner']}"], wt)
-                    else:
-                        git(["-c", "user.name=sdi-drift", "-c", "user.email=sdi-drift@localhost", "commit", "-q", "--amend", "-m",
-                             f"alharazin-security: round {rnd}: {len(targets)} finding(s) absent under {result['scanner']}"], wt)
                     result["accepted_rounds"] += 1
                     cur_base = new_scan
                     targets = {i: f for i, f in targets.items() if i in new_scan.findings}
@@ -947,6 +1183,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
     `host-agent` and the report records that the agent was not isolated by this tool (SKILL_FIRST_ARCHITECTURE.md section 4)."""
     no_repo_hooks()
     repo = os.path.abspath(cfg.repo)
+    trust_repo(repo)
     if plan is not None:
         from .fixplan import integrity_problems
         probs = integrity_problems(plan, repo)
@@ -958,11 +1195,12 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
         if not only:
             raise RuntimeError("the plan has no findings in scope; nothing to check")
     base_sha = git(["rev-parse", "--verify", "--end-of-options", base + "^{commit}"], repo).strip()
-    bref = branch if (branch.startswith("refs/") or re.fullmatch(r"[0-9a-f]{40}", branch)) else "refs/heads/" + branch
+    bref = branch if (branch.startswith("refs/") or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", branch)) else "refs/heads/" + branch
     tip = git(["rev-parse", "--verify", "--end-of-options", bref + "^{commit}"], repo).strip()   # never a same-named tag
+    refuse_submodules(repo, base_sha, tip)
     if base_sha == tip:
         raise RuntimeError("the branch has no commits on top of the base; nothing to check")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", base_sha, tip], cwd=repo, capture_output=True).returncode != 0:
+    if run_git(["merge-base", "--is-ancestor", base_sha, tip], repo).returncode != 0:
         raise RuntimeError("the base is not an ancestor of the branch; refusing to evaluate a rewritten or unrelated history")
     w = cfg.weights or Weights()
     out_dir = os.path.join(os.path.abspath(cfg.out_dir), "fix-check")
@@ -1039,8 +1277,8 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             fails = diff_gates(wt, base_sha, allowed, protect, cfg.allow, cfg.max_lines, forbidden=forbidden)
             fails += [f"patch adds a file that matches an ignore rule (hidden from the scope gates): {n}" for n in ignored_additions(wt, base_sha, tip)]
             fails += [f"patch changes a submodule pointer (not judged by the gates): {n}" for n in gitlink_changes(wt, base_sha, tip)]
-            diff = git(["diff", "HEAD"], wt)
-            diff_digest = patch_digest(wt, diff)                   # before `git add -A`: added files are still untracked here
+            diff = git(["diff", "--text", "HEAD"], wt)
+            diff_digest = patch_digest(wt)                         # v5: bytes and modes
             new_scan = scan(cfg.scan_cmd, wt, os.path.join(tmp, "patched.sarif"), cfg.timeout, cfg.pass_env, tip[:10], cfg.config_files, sb=ssb)
             fails += scan_gates(base_scan, new_scan, set(targets))
             git(["add", "-A"], wt)  # as in `fix`: stage the patch so the post-test clean only removes test byproducts
@@ -1070,7 +1308,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             accepted = not fails
             entry = ledger.add({"event": "fix_check", "verdict": "accepted" if accepted else "rejected", "gate_failures": fails,
                                 "plan_sha256": plan_sha256 if plan is not None else None,
-                                "diff_sha256": diff_digest, "diff_digest_version": 3, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
+                                "diff_sha256": diff_digest, "diff_digest_version": DIGEST_VERSION, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
                                 "targets_before": len(targets), "targets_after": len(remaining), "score_after": round(score(new_scan, w), 4),
                                 "security_tests": len(cfg.security_tests), "mutation_check": mutation_ok, "clean_checkout": clean_ok,
                                 "sandbox": sb.label(), "boxed": scope, "agent_isolation": HOST_AGENT_ISOLATION})

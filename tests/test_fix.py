@@ -68,6 +68,82 @@ class FixTests(unittest.TestCase):
         r = subprocess.run(["git", "log", "--oneline", f"main..{res['branch']}"], cwd=self.repo, capture_output=True, text=True)
         return bool(r.stdout.strip())
 
+
+    # closure review, round 11: a known mismatch never reaches the tests, and nothing is recorded before the committed tree is bound
+    def test_mismatch_before_staging_skips_the_tests(self):
+        from unittest import mock
+        from alharazin_security import repair as RP
+        mark = os.path.join(self.t, "TESTS_RAN"); py = sys.executable
+        probe = os.path.join(self.t, "probe.py")                                   # marks only a test run on the PATCHED tree (not the baseline)
+        _io.owrite(f"if 'environ.get' in open('app.py').read():\n    open({mark!r}, 'w').write('x')\n", probe, "w")
+        real = RP.patch_digest; calls = []
+        def fake(wt, *a, **k):
+            calls.append(1)
+            return real(wt, *a, **k) if len(calls) != 2 else "tampered"        # 2nd call = right after staging
+        with mock.patch.object(RP, "patch_digest", side_effect=fake):
+            main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}",
+                  "--test-cmd", f"{py} {probe}", "--agent-cmd", f"{py} {self.agent('good')} {{src}}",
+                  "--max-rounds", "1", "--sandbox", "off", "--out", self.out])
+        res = _io.jload(os.path.join(self.out, "fix-report.json"))
+        self.assertEqual(res["accepted_rounds"], 0)
+        self.assertFalse(os.path.exists(mark), "tests ran on a patch already known not to be the graded one")
+
+    def test_tree_mismatch_is_rejected_before_the_ledger_records_anything(self):
+        from unittest import mock
+        from alharazin_security import repair as RP
+        real = RP.git
+        def fake(args, cwd, check=True):
+            return "0" * 40 + "\n" if args == ["rev-parse", "HEAD^{tree}"] else real(args, cwd, check)
+        with mock.patch.object(RP, "git", side_effect=fake):
+            rc, res = self.run_fix("good", extra=("--no-clean-verify",))
+        self.assertEqual(res["accepted_rounds"], 0, res["rounds"])
+        led = [json.loads(l) for l in open(os.path.join(self.out, "ledger.jsonl")) if l.strip()]
+        self.assertEqual([e.get("verdict") for e in led if e.get("event") == "round"], ["rejected"])
+        self.assertFalse(self.branch_has_commit(res))
+
+    # closure review, round 9: what is committed is what was graded; submodules are refused; nested repositories are rejected
+    def test_round_rejected_when_tests_change_the_patch(self):
+        py = sys.executable
+        rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}",
+                   "--test-cmd", f"{py} -c \"open('app.py','a').write('X = 1\\n')\"", "--agent-cmd", f"{py} {self.agent('good')} {{src}}",
+                   "--max-rounds", "1", "--sandbox", "off", "--out", self.out])
+        res = _io.jload(os.path.join(self.out, "fix-report.json"))
+        self.assertEqual(res["accepted_rounds"], 0, res["rounds"])
+        self.assertFalse(self.branch_has_commit(res))
+
+    def test_repository_with_a_submodule_is_refused(self):
+        mark = os.path.join(self.t, "RAN"); sub = os.path.join(self.repo, "vendor")
+        subprocess.run(["git", "init", "-q", sub], check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "s"], cwd=sub, check=True, capture_output=True)
+        prog = os.path.join(self.t, "prog.sh"); _io.owrite(f"#!/bin/sh\ntouch {mark}\n", prog, "w"); os.chmod(prog, 0o755)
+        subprocess.run(["git", "config", "core.fsmonitor", prog], cwd=sub, check=True)   # the submodule's OWN configuration
+        subprocess.run(["git", "add", "vendor"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "add submodule"], cwd=self.repo, check=True, capture_output=True, stdin=subprocess.DEVNULL)
+        if os.path.exists(mark):
+            os.remove(mark)
+        subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertTrue(os.path.exists(mark), "positive control: plain git status runs the submodule's own fsmonitor")
+        os.remove(mark)
+        py = sys.executable
+        rc = main(["fix", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}", "--test-cmd", f"{py} tests/check.py",
+                   "--agent-cmd", f"{py} {self.agent('good')} {{src}}", "--max-rounds", "1", "--sandbox", "off", "--out", self.out])
+        self.assertNotEqual(rc, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "fix-report.json")))      # refused before any round
+        self.assertFalse(os.path.exists(mark), "a submodule's own git configuration ran a host program")
+
+    def test_agent_adding_a_nested_repository_is_rejected(self):
+        AGENTS["nested"] = ("p=sys.argv[1]+'/app.py'; s=open(p).read().replace(\"PASSWORD = 'hunter2'\",\"PASSWORD = os.environ.get('PW')\"); open(p,'w').write(s);"
+                            " import subprocess; d=sys.argv[1]+'/vend'; subprocess.run(['git','init','-q',d]); open(d+'/x.py','w').write('X = 1\\n');"
+                            " subprocess.run(['git','-c','user.name=x','-c','user.email=x@x','-C',d,'add','-A']);"
+                            " subprocess.run(['git','-c','user.name=x','-c','user.email=x@x','-C',d,'commit','-qm','n']);"
+                            f" subprocess.run(['git','-C',d,'config','core.fsmonitor',{os.path.join(self.t, 'nprog.sh')!r}])")
+        mark = os.path.join(self.t, "NESTED_RAN"); _io.owrite(f"#!/bin/sh\ntouch {mark}\n", os.path.join(self.t, "nprog.sh"), "w")
+        os.chmod(os.path.join(self.t, "nprog.sh"), 0o755)
+        rc, res = self.run_fix("nested", extra=("--allow", "vend*"))
+        self.assertEqual(res["accepted_rounds"], 0, res["rounds"])
+        self.assertIn("nested git repository", " ".join(res["rounds"][0]["gate_failures"]))
+        self.assertFalse(os.path.exists(mark), "the nested repository's own git configuration ran a host program")
+
     def test_good_fix_accepted(self):
         rc, res = self.run_fix("good")
         self.assertEqual(rc, 0, res)

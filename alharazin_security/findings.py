@@ -238,6 +238,8 @@ def validate(doc: dict) -> List[str]:
             # A self-reported reproducing_test alone is legacy and is never accepted as confirmed.
             if ev.get("evidence_status") != "verified" or not ev.get("evidence_id"):
                 errs.append(f"{w}: confirmed needs a verified evidence record (evidence.evidence_status == 'verified' and evidence.evidence_id); self-reported reproducing_test is legacy and not accepted")
+            if ev.get("kind") == "hardening":
+                errs.append(f"{w}: a hardening note cannot be confirmed as a vulnerability")
     return errs
 
 

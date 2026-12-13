@@ -326,8 +326,9 @@ def triage(doc: Dict, repo: str, scan_doc: Optional[Dict] = None) -> List[str]:
     deduped: List[Dict] = []
     order = {id(f): i for i, f in enumerate(keep)}
     for f in sorted(keep, key=lambda x: (x.get("tool") in SCANNERS, order[id(x)])):
-        if f.get("tool") in DEDUP_TOOLS and f.get("verdict") not in ("confirmed", "rejected") and isinstance(f.get("line"), int) and f["line"] > 0:
-            twin = next((s for s in seen if s.get("file") == f.get("file") and s.get("cwe") == f.get("cwe") and s.get("line") == f.get("line")
+        if (f.get("tool") in DEDUP_TOOLS and f.get("verdict") not in ("confirmed", "rejected") and isinstance(f.get("line"), int) and f["line"] > 0
+                and _ev(f).get("kind") != "hardening"):     # a hardening note never absorbs, or is absorbed by, a finding (closure review)
+            twin = next((s for s in seen if _ev(s).get("kind") != "hardening" and s.get("file") == f.get("file") and s.get("cwe") == f.get("cwe") and s.get("line") == f.get("line")
                          and (s.get("rule_id") == f.get("rule_id") or (s.get("tool") in SCANNERS) != (f.get("tool") in SCANNERS))), None)
             if twin is not None:
                 twin["corroborated_by"] = list(twin.get("corroborated_by") or []) + [f"{f.get('tool')}:{f.get('rule_id')}@{f.get('line')}"]

@@ -35,7 +35,8 @@ VERDICTS = ("confirmed", "needs_validation", "rejected")
 SUBMISSION_SCHEMA = "sdi-audit-candidates/1"
 REVIEW_SCHEMA = "sdi-audit-reviews/1"
 CAND_KEYS = {"file", "line", "cwe", "severity", "severity_reviewed", "severity_reason", "rule_id", "title", "message", "evidence", "verifier",
-             "owasp_top10_2021", "owasp_top10_2025", "discovered_by"}
+             "owasp_top10_2021", "owasp_top10_2025", "discovered_by", "kind"}
+KINDS = ("vulnerability", "hardening")          # same rule as the orchestrated path (audit.validate_candidate): a missing recommended control is hardening
 AUDIT_KEYS = {"target", "source_ref", "started_at", "validation_environment", "hunted_cwes"}
 REVIEW_KEYS = {"id", "severity", "severity_reason", "message", "evidence", "verifier"}
 MAX_REVIEWS = 500
@@ -138,6 +139,10 @@ def validate_candidates(raw) -> Dict:
             raise AuditIOError(f"{w}.verifier.verdict: one of {', '.join(VERDICTS)}")
         if ver.get("verdict") == "rejected" and not str(ver.get("reject_reason", "")).strip():
             raise AuditIOError(f"{w}: rejected candidate needs verifier.reject_reason")
+        if c.get("kind", "vulnerability") not in KINDS:
+            raise AuditIOError(f"{w}.kind: one of {', '.join(KINDS)} (a missing recommended control is hardening, not a vulnerability)")
+        if c.get("kind") == "hardening" and ver.get("verdict") == "confirmed":
+            raise AuditIOError(f"{w}: a hardening recommendation cannot be confirmed as a vulnerability")
         for k in ("notes", "reject_reason", "reviewer_id"):
             if k in ver:
                 _str(ver[k], f"{w}.verifier.{k}", empty_ok=True)

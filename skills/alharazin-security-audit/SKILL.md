@@ -42,6 +42,10 @@ Do not change any project file yourself until `alharazin-security fix-plan` has 
   nothing is thrown away: it stays `needs_validation`.
 - Tag every candidate with its CWE, and its OWASP Top 10 (2021) category when you know it.
   The emit script fills both from the standards data when the package is installed.
+- Give every candidate a `kind`: `vulnerability` when you can name the attacker, the path and the impact in this code;
+  `hardening` when the point is a missing recommended control or defence in depth with no demonstrated exploit path here.
+  Hardening notes are kept and listed in their own report section; they are never confirmed as vulnerabilities.
+  Classify by that rule, not by CWE number, and never use `hardening` to soften a vulnerability you can show.
 
 ## Authorization and artifacts (read before you start)
 
@@ -238,6 +242,7 @@ file: app/routes.py
 line: 42
 cwe: CWE-862
 severity: HIGH
+kind: vulnerability
 rule-id: missing-authz-check
 title: Order export has no ownership check
 message: GET /orders/ID/export returns any order to any logged-in user.

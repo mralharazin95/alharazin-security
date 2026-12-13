@@ -143,6 +143,12 @@ def main(argv):
                 fail(f"{w}: missing '{k}'")
         ev = dict(c.get("evidence") or {})
         verdict = (c.get("verifier") or {}).get("verdict", "needs_validation")
+        kind = c.get("kind", "vulnerability")
+        if kind not in ("vulnerability", "hardening"):
+            fail(f"{w}: kind must be 'vulnerability' or 'hardening'")
+        if kind == "hardening" and verdict == "confirmed":
+            fail(f"{w}: a hardening recommendation cannot be confirmed as a vulnerability")
+        ev["kind"] = kind                                # kept in evidence: merge and SARIF carry evidence unchanged
         reason = (c.get("verifier") or {}).get("reject_reason", "")
         if verdict == "rejected":
             if not str(reason).strip():

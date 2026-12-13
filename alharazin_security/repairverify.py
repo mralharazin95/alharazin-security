@@ -19,9 +19,12 @@ from typing import Dict, List, Optional
 
 
 def _git(repo: str, *args: str) -> str:
-    from .repair import no_repo_hooks, safe_git_args
+    from .repair import no_repo_hooks, run_git
     no_repo_hooks()
-    return subprocess.run(["git", *safe_git_args(list(args))], cwd=repo, check=True, capture_output=True, text=True).stdout
+    r = run_git(list(args), repo)                      # trusted git context: the repository's config, hooks and info/ are never read
+    if r.returncode != 0:
+        raise subprocess.CalledProcessError(r.returncode, ["git", *args], r.stdout, r.stderr)
+    return r.stdout
 
 
 def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
@@ -44,6 +47,8 @@ def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
 def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
     """The diff the gates judged: the commit's tree on top of its parent, edits unstaged and added files untracked. version 2 (fix-check since
     the maturity round) also binds added files; version 1 ledgers are still checked with the old digest."""
+    from .repair import refuse_submodules
+    refuse_submodules(repo, parent, commit)            # before any checkout or diff (closure review, round 10)
     with tempfile.TemporaryDirectory() as tmp:
         wt = os.path.join(tmp, "wt")
         _git(repo, "worktree", "add", "--detach", wt, parent)
@@ -54,9 +59,10 @@ def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
             hidden = ignored_additions(wt, parent, commit)   # judged in this worktree, whatever the verifier's own checkout ignores
             if version >= 2:
                 return patch_digest(wt, version=version), hidden
-            return hashlib.sha256(_git(wt, "diff", "HEAD").encode()).hexdigest(), hidden
+            return hashlib.sha256(_git(wt, "diff", "HEAD").encode("utf-8", "surrogateescape")).hexdigest(), hidden   # v1: its own encoding
         finally:
-            subprocess.run(["git", "worktree", "remove", "--force", wt], cwd=repo, capture_output=True)
+            from .repair import run_git
+            run_git(["worktree", "remove", "--force", wt], repo)
 
 
 def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256: Optional[str] = None) -> Dict:
@@ -66,6 +72,11 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
         checks.append({"check": name, "ok": bool(ok), "detail": detail})
 
     repo = os.path.abspath(repo)
+    from .repair import trust_repo
+    try:
+        trust_repo(repo)                                # a main or linked checkout the user named; ledger-only checks need no repository
+    except RuntimeError:
+        pass
     with open(report_path, encoding="utf-8") as fh:
         rep = json.load(fh)
     mode = rep.get("mode", "fix")
@@ -89,7 +100,7 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
         return {"ok": False, "mode": mode, "checks": checks}
 
     def resolve(rev, branch=False):
-        if branch and rev and not re.fullmatch(r"[0-9a-f]{40}", rev):
+        if branch and rev and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", rev):
             ref = rev if rev.startswith("refs/") else "refs/heads/" + rev   # never a same-named tag, never rev-parse's ref fallback
             try:
                 return _git(repo, "show-ref", "--verify", "--hash", ref).strip() or None

@@ -1,4 +1,4 @@
-# Risk register — consolidated (maturity round, 2026-12-13). Release: NO-GO.
+# Risk register — consolidated (closure round, 2026-12-13). Release: NO-GO.
 
 Historical registers are kept unchanged (`acceptance/RISK_REGISTER.md`, `acceptance/hardening/RISK_REGISTER_HARDENING.md`). IDs are stable.
 Implementer: Claude Code (Opus 5.5). Reviewers: Codex (gpt-6.3-astra, read-only), independent Claude subagents (fresh context). "Corrected"
@@ -101,7 +101,33 @@ means a fix with fail-before/pass-after evidence; it is **not** closed until a h
 ## Found by the independent review, round 7 (Codex, maturity; fail-before/pass-after)
 | ID | Sev | Finding | Correction | Status |
 |---|---|---|---|---|
-| MR7-1 | High | a repository-configured `diff.external` (or textconv driver) ran a host command during `git diff` and could feed an empty or forged diff to the gates and the digest | every `git diff` of fix, fix-check and verify runs with `--no-ext-diff --no-textconv`; `GIT_EXTERNAL_DIFF` dropped | Corrected; **not independently re-confirmed** (review loop stopped here; human review) |
+| MR7-1 | High | a repository-configured `diff.external` (or textconv driver) ran a host command during `git diff` and could feed an empty or forged diff to the gates and the digest | every `git diff` of fix, fix-check and verify runs with `--no-ext-diff --no-textconv`; `GIT_EXTERNAL_DIFF` dropped | Corrected; re-reviewed at closure (Codex round 8): closed for the diff paths; the class continued as MR8-1 |
+
+## Closure: independent review of the round-7 correction (Codex round 8) and of its fixes (Codex rounds 9-10)
+All corrections have fail-before / pass-after records in `acceptance/closure/01-r7-review/` (r8-*, r9-*).
+| ID | Sev | Finding | Correction | Status |
+|---|---|---|---|---|
+| MR7-1 | High | (round 7) diff.external / textconv ran a host command | `--no-ext-diff --no-textconv` (9e22cea) | Specific defect closed (round 8); the CLASS was open, see MR8-1 |
+| MR8-1 | High | repository config filters, core.fsmonitor, git 2.54 config-defined hooks and signing programs still ran host programs during fix / fix-check / verify-repair | trusted git context: allowlisted environment, no system/global config, shadow common dir with our own config (no hooks/, no info/), host-known git dirs (7f9a8b8) | Corrected; re-reviewed in rounds 9-11 |
+| MR8-2 | High | binary / `-diff` attributes and colour changed gate input; two patches could share a v3 digest | `--text --no-color`; size gate counts text of binary-flagged paths; digest v4 (7f9a8b8) | Superseded by MR9-2 |
+| MR8-3 | Med | ambient GIT_* environment inherited; process-global env mutation | per-call allowlisted environment (7f9a8b8) | Corrected |
+| MR8-4 | Med | the worktree's `.git` pointer was followed (agent could redirect git to its own git dir) | linked worktrees resolved from the common dir's records (7f9a8b8), unique match (c7ffef3) | Corrected |
+| MR6-2 rest | Med | legacy `info/grafts` not neutralised | shadow has no `info/` (7f9a8b8) | Corrected (test_legacy_grafts_are_not_read) |
+| MR9-1 | High | git starts a separate git inside a populated submodule, which reads that submodule's own config | refused before any status or diff (HEAD, index, `--since`, base/tip, every verified round), nested repositories rejected before any diff (c7ffef3, 6d10ee0) | **Partial (round 11)**: a staged gitlink is detected by the gate first, but the fix-plan/fix-commit host path has no equivalent refusal; no exploit was demonstrated because child git inherits the env overrides — human review |
+| MR9-2 | High | digest v4 measured attribute-converted content (ident, eol, encoding) | no attribute applies at all (`GIT_ATTR_SOURCE` = empty tree); digest v5 binds exact bytes and modes per path (c7ffef3); git's exec-bit rule (6d10ee0) | Closed (round 10) |
+| MR9-3 | High | checkout identity: first matching record, unregistered `.git` fallback, no ownership check | ancestors matched against host-known records first; more than one matching record refused; relative records; owner uid; reciprocal record for a linked user checkout (c7ffef3, 6d10ee0) | **Partial (round 11)**: an unknown `.git` directory outside every known checkout is still registered on first use; record selection has no per-record ownership check — human review (single-user host assumption) |
+| MR9-4 | High | files changed by tests (or another process) after grading were committed | the index snapshot taken when the digest still matched is what gets committed; the committed tree is checked before the ledger entry; a mismatch never reaches tests (c7ffef3, 6d10ee0, c976486) | Corrected: rounds 11-12 regressions fixed (c976486, eb6140e: one commit per round, made and bound to the graded tree before the ledger entry); **round 13 (narrow): CLOSED**. Residual: the pre-staging comparison uses the worktree digest (MR10-2) |
+| MR9-5 | High | a hardening note absorbed a matching HIGH scanner finding in triage | hardening records never act as duplicate twins (c7ffef3) | Corrected |
+| MR9-6 | Med | merged documents could carry a confirmed hardening note; SARIF dropped `kind` | `validate` rejects it; SARIF `properties.kind` (c7ffef3) | Corrected |
+| MR9-7 | Med | UnicodeDecodeError on non-UTF-8 text diffs; SHA-256 commit ids not accepted as branch; git < 2.42 silently weaker | surrogateescape decoding; 40/64-hex ids; git >= 2.42 required (c7ffef3) | Corrected |
+| MR9-8 | Low | sparse-checkout settings are ignored by the trusted context (index skip-worktree bits remain) | not changed | Open (low) |
+| MR10-1 | Med | v5 digest symlinked-ancestor check (`realpath`) races the following open; `O_NOFOLLOW` protects only the last component | not changed | Open — acceptable only under a single-writer assumption (no agent or test process runs during grading); human review |
+| MR10-2 | Med | digest completeness depends on git discovery: index flags (assume-unchanged / skip-worktree) can hide paths; directories collapse to `special`; `core.excludesFile` from HOME is not read (global config is off) but HOME-relative ignore defaults are not audited | not changed | **Open — human review** |
+| MR10-3 | Low | non-UTF-8 diff text can still raise in some HTML/CLI renderers | partly (round diff text sanitised) | Open (low) |
+| MR11-1 | Med | fix-plan wrappers re-run checkout registration on every git call (register-once invariant) | not changed (idempotent; reads only host-known records) | Open (low impact) |
+| MR12-1 | Med | a user-level ignore file (`~/.config/git/ignore`, read by git even with global config off) could hide an added file from the digest | `core.excludesFile=/dev/null` in the trusted context (eb6140e) | Corrected (round 13: genuine fail-before/pass-after) |
+| MR13-1 | Low | rollback when an exception (not a gate failure) interrupts a round is incomplete (pre-existing) | not changed | Open — human review |
+| MC-1 | Med (precision) | the native audit path had no vulnerability/hardening distinction | `kind` field, separate report section, never confirmed (5651128) | Corrected; effect not measured on unseen data |
 
 ## Found by the bench4 diagnosis (maturity)
 | ID | Sev | Finding | Correction | Status |
@@ -114,7 +140,7 @@ means a fix with fail-before/pass-after evidence; it is **not** closed until a h
 | ID | Sev | Risk | Status |
 |---|---|---|---|
 | R17 | High | isolation environment not independently reviewed by a human; production Docker/VM design never run | **Open** — package: `R17_HUMAN_REVIEW_PACKAGE.md` |
-| BENCH-T | High (claim) | detection targets (P/R/F1 >= 0.95) not met on any untouched set so far | Open — see bench4 results in the generalization report |
+| BENCH-T | High (claim) | detection targets (P/R/F1 >= 0.95) not met on any untouched set so far (bench5: P 0.836 / R 0.933 / F1 0.882; code-track P 0.652) | Open — `SOURCE_CODE_PRECISION.md`, `BENCH6_PROTOCOL_DRAFT.md` (bench6 not run: needs owner-approved thresholds and an independent author) |
 | BENCH-S1 | Med | bench3's pre-registered scorer truncated paths containing `/repo/` | Documented; corrected rescoring post-hoc; bench4 scorer fixed before its runs |
 | PLAT-1 | Med | only Claude Code and Codex verified end to end; OpenCode blocked by provider limit/payment; Antigravity blocked by account verification; others not installed | Open |
 | SC-3 | Med | transitive dependencies not hash-locked; apt unpinned; no Sigstore | Open |
