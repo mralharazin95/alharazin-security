@@ -18,6 +18,9 @@ from typing import Dict, List, Optional
 MODES = ("off", "auto", "docker")
 
 
+RUN_TAG_RE = re.compile(r"[a-z0-9][a-z0-9-]{3,63}")   # the runner's tag (alhrun-<8 hex>-<32 hex> = 48) must fit
+
+
 @dataclass
 class Sandbox:
     effective: str = "none"  # "docker" or "none"
@@ -49,7 +52,7 @@ class Sandbox:
             vols += ["-v", f"{host}:{cont}:{mode}"]
         name = []
         tag = os.environ.get("ALHARAZIN_RUN_TAG", "")
-        if re.fullmatch(r"[a-z0-9][a-z0-9-]{3,40}", tag):
+        if RUN_TAG_RE.fullmatch(tag):
             # RR-4: a run tag set by the trusted runner names every container, so the runner can remove ones that outlive its timeout
             import secrets as _secrets
             name = ["--name", f"{tag}-{_secrets.token_hex(4)}"]

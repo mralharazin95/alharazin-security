@@ -35,6 +35,13 @@ VERSION = "0.4.0"
 _HASHED_NAME = re.compile(r"([._-])[0-9a-fA-F]{8,}(?=(\.[A-Za-z0-9]+)+$)")
 
 
+_DEP_CWES = ("CWE-1395", "CWE-1104", "CWE-937", "CWE-1035")
+_DEP_OK = re.compile(r"\b(?:not affected|unaffected|already (?:fixed|patched)|outside the affected range|not in the affected range|not used|"
+                     r"unused|not installed|not imported|dev[- ]only|devdependenc|wrong package|different package|false match|"
+                     r"not in the dependency tree)", re.I)
+_DEP_NO = re.compile(r"\b(?:unpatched|not (?:yet )?(?:patched|fixed)|no (?:fixed|patched) version|reachability (?:is )?unknown|"
+                     r"unknown reachability|(?<!not )(?<!un)affected\b(?! range)|(?<!not )vulnerable|not dev[- ]only)", re.I)
+
 def normalize_path(p):
     p = (p or "").replace("\\", "/")
     while p.startswith("./"):
@@ -140,6 +147,9 @@ def main(argv):
         if verdict == "rejected":
             if not str(reason).strip():
                 fail(f"{w}: rejected candidate needs verifier.reject_reason")
+            if str(c.get("cwe")) in _DEP_CWES and (not _DEP_OK.search(str(reason)) or _DEP_NO.search(str(reason))):
+                verdict = "needs_validation"             # same dependency guard as the engine (auditio.dep_rejection_blocked)
+                ev["review_rejection_not_applied"] = "a dependency advisory needs an applicability reason; reachability being unknown is not one"
         elif verdict == "confirmed":
             fp = make_id(str(c["rule_id"]), str(c["file"]), f"{c['line']}:{c['title'][:40]}")
             legacy_claim = {k: ev.get(k) for k in ("reproducing_test", "reproduced_in") if ev.get(k)}

@@ -1,0 +1,319 @@
+{
+ "schema": "alharazin-evidence-manifest-summary/1",
+ "note": "Summary of the local acceptance evidence manifest. The full manifest (sha256 of every file) stays with the owner's local evidence; these hashes let a reviewer check copies they are given.",
+ "file_count": 2249,
+ "claims": [
+  {
+   "claim": "Linux CI 14/14 on the generalization candidate (run 49030558464)",
+   "evidence": [
+    {
+     "path": "generalization/11-ci-run-1/run.json",
+     "sha256": "5cbf3c6f03221e9311770fcb30f888a7d74887b39e5c57695e8a58eead0f9c1b"
+    },
+    {
+     "path": "generalization/11-ci-run-1/run-full.log",
+     "sha256": "e4e6bc4b44b6055a22a2c06bb63ba3d4e91ac6adc40f42e6198caca841b7b0ff"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "R17-CI-1 fail-before on Linux and pass-after",
+   "evidence": [
+    {
+     "path": "hardening/01-r17-ci-1/fail-before-linux.txt",
+     "sha256": "92b9c48ce532b152a459b8f7b21d06e01c9a4588c866f977c47def852c56950a"
+    },
+    {
+     "path": "hardening/01-r17-ci-1/pass-after-linux-final-x3.txt",
+     "sha256": "9d8a6b3a1c458d8e33ff74bf48a83a630fc3cfe14a5a7498453e3035cce5287c"
+    },
+    {
+     "path": "hardening/01-r17-ci-1/ANALYSIS.md",
+     "sha256": "7f5028e75ebc9f0c0200d212c9533f7d08d39a6855b50bbc06770775df852971"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Routing hook 50/50 against pre-registered criteria",
+   "evidence": [
+    {
+     "path": "hardening/03-routing/CRITERIA.md",
+     "sha256": "d13e8b54ec62a3bd2bd50792d4eb9ce66f045ea329c71c02e572fbbbd637e4c8"
+    },
+    {
+     "path": "hardening/03-routing/RESULT.md",
+     "sha256": "b4ec8470e1d77bb4a1154d6218f95cd443634d8b2a59cc2255352b3a6d260900"
+    },
+    {
+     "path": "hardening/03-routing/grades.json",
+     "sha256": "b6fc8a7f9ac3e23387110fe77cc4be46c73c941ca6afd5a8af34ede34eda0bf6"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Trusted runner end-to-end ACCEPTED in a private clone with Docker; hook not run",
+   "evidence": [
+    {
+     "path": "hardening/07-runner/e2e-v4-final/serve2.txt",
+     "sha256": "8839eeb31f93eecde17d54641d9ad56a211f235593d8a88a42e5d8d5cc7a812c"
+    },
+    {
+     "path": "hardening/07-runner/e2e-v4-final/HOOK_NOTE.txt",
+     "sha256": "c8e2bf86625f7e482a2b38dacd4c84b6384c78846710849b54b8c081906a59e5"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Runner v1 end-to-end is NOT valid evidence (kept labelled)",
+   "evidence": [
+    {
+     "path": "hardening/07-runner/README.txt",
+     "sha256": "8de88cb2a59fbba906f36133c54eea4d38b61531752925ddbf230bdd7287e693"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench3 pre-registered result (preserved)",
+   "evidence": [
+    {
+     "path": "hardening/09-benchmark/summary-bench3.json",
+     "sha256": "465ec0561c993eb7ce67162989d53189a1af411b4646d716e300947b2fe1833b"
+    },
+    {
+     "path": "hardening/09-benchmark/BENCH3_PROTOCOL.md",
+     "sha256": "5ce76fd71aa8835b1f42ab09c3f4e90c1f2b7f84945ff0c78e9f0faeae3d0d4f"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench3 corrected track-separated rescoring (post-hoc) and scorer defect S1",
+   "evidence": [
+    {
+     "path": "generalization/01-taxonomy/posthoc-bench3-tracks.json",
+     "sha256": "7e750576e98c67a772d10016f4f38c7b6af5e587a8efa6d9df5616e60ef09166"
+    },
+    {
+     "path": "generalization/02-bench3-failures/BENCH3_FAILURE_ANALYSIS.md",
+     "sha256": "e3430f076eedd590032f399137b8786cc22a71b0aee5c5f8f1de46d06bc94cd3"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench4 sealed before runs; pre-registered protocol and scorer",
+   "evidence": [
+    {
+     "path": "generalization/05-bench4/BENCH4_SEAL.txt",
+     "sha256": "5d6512d25beef6a1900411c0347c4e84b6df182027b19977a6bbe70a92571cf4"
+    },
+    {
+     "path": "generalization/05-bench4/BENCH4_PROTOCOL.md",
+     "sha256": "a9c7f2fd5a35406621bab392572a587ff3ed849b83f7f3274387c088278fe319"
+    },
+    {
+     "path": "generalization/05-bench4/BENCH4_PROTOCOL.sha256",
+     "sha256": "b11ecca93e9edebe23d04368b5cf159d7abd98bbe276666850199166be328104"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench4 results (pre-registered)",
+   "evidence": [
+    {
+     "path": "generalization/05-bench4/summary-bench4.json",
+     "sha256": "a39e28a6ba5665ec9465ad8ddef71d3e92d7369c3f0a9f539ca9e43c8f811519"
+    },
+    {
+     "path": "generalization/05-bench4/score-bench4-runs.json",
+     "sha256": "a64c67f5ef21807776931b7f70020268e910a66c5c6c0ac3e4b6fe9515a311ad"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Second-review items RR-1..RR-13: fail-before on edf58ef and pass-after",
+   "evidence": [
+    {
+     "path": "generalization/06-review-items/fail-before-edf58ef.txt",
+     "sha256": "322de70cd4f5a2e83261266aee27853960358ce0695763e938a09c6f9146eaf1"
+    },
+    {
+     "path": "generalization/06-review-items/pass-after.txt",
+     "sha256": "a5c6eccf6125e3bc96ebfad55bec057162ba1c2df5b4ef5c48875faaec827b00"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Independent reviews (Codex, Claude) with PoCs",
+   "evidence": [
+    {
+     "path": "hardening/10-qa/codex-review.md",
+     "sha256": "49b81159f6cef27b6c302873b1f8824e547ed39126b1eb3d692d832e562bf2ba"
+    },
+    {
+     "path": "hardening/10-qa/codex-rereview.md",
+     "sha256": "9074d32469179209ae78a291d5ff7ebe9328b097813dcc30fa80926f3b592517"
+    },
+    {
+     "path": "hardening/10-qa/claude-review-pocs/poc_runner.py",
+     "sha256": "344780719b9996003913a571e8733cb9c3a1e9f4a13ac6833f8ff0b569bd03e0"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "OpenCode blocked by provider limit; Antigravity blocked by account eligibility",
+   "evidence": [
+    {
+     "path": "generalization/09-platforms/OPENCODE_RESULT.txt",
+     "sha256": "0a3bb19d2f71ff719d9fb4dc2095bc008e64a7e3c1a8f8c81111785e87f730d5"
+    },
+    {
+     "path": "generalization/09-platforms/ANTIGRAVITY_RESULT.txt",
+     "sha256": "f9f33252a41d63f89375faba1dade7d3825e80f67fa1d00518ced0af748008d1"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Reproducible wheel (two identical builds)",
+   "evidence": [
+    {
+     "path": "hardening/11-release/wheel-sha256-final.txt",
+     "sha256": "fb6878bacdd011937f543d0e5cca954cb23930c580234666ee94ef4d44830d6f"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Cloudflare upstream pin verified file by file",
+   "evidence": [
+    {
+     "path": "hardening/09-benchmark/cloudflare-pin-verification.txt",
+     "sha256": "4451ffb4603c435fcf69a91b8d3bab692a2074608e130e606fe90d5a38e62a5e"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Linux CI 14/14 on the maturity candidate (run 49048646182, 1061 tests per version, isolation 110/110)",
+   "evidence": [
+    {
+     "path": "maturity/11-ci-run-1/run.json",
+     "sha256": "62d5cd1a1bc37199cf4f85421779e08ea6cea6eeb6e32d715b6eca140b572fa6"
+    },
+    {
+     "path": "maturity/11-ci-run-1/run-full.log",
+     "sha256": "305ed260e6d4f27d4d2fd006651d4c47c14715b58006587bca4f5c9288c8f7c6"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Remaining review items RR-4/RR-12/RR-13 fail before and pass after",
+   "evidence": [
+    {
+     "path": "maturity/02-review-items/fail-before-a86843c.txt",
+     "sha256": "ae586a17bffd91d21aedebe7040bb372b654cedac2fe942f5b5a5f5afc93aac9"
+    },
+    {
+     "path": "maturity/02-review-items/pass-after.txt",
+     "sha256": "a5c6eccf6125e3bc96ebfad55bec057162ba1c2df5b4ef5c48875faaec827b00"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Independent Codex review of the review-item fixes",
+   "evidence": [
+    {
+     "path": "maturity/02-review-items/codex-review.md",
+     "sha256": "34e52c4dfc04838b196e2f07568ff7708c2d07cf01185e8a1f4fc7b4455ed8df"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench4 every FP/FN classified",
+   "evidence": [
+    {
+     "path": "maturity/03-bench4-analysis/bench4-fpfn.json",
+     "sha256": "08501edb61c09430855caa9b516a3a4759fdb0f80f3cd7c7e6e223e93680a6bf"
+    },
+    {
+     "path": "maturity/03-bench4-analysis/BENCH4_FAILURE_ANALYSIS.md",
+     "sha256": "29252a7f66a575a6ace17534e1c77d23f3518a6bef45031be03b99d0900fc655"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench5 sealed and pre-registered before any run",
+   "evidence": [
+    {
+     "path": "maturity/06-bench5/BENCH5_SEAL.txt",
+     "sha256": "ee4efa603e05b108fbf6eeb5678357ddf1941bc930b3af0866fa721df82ff48b"
+    },
+    {
+     "path": "maturity/06-bench5/BENCH5_PROTOCOL.md",
+     "sha256": "6741e6bde8c3a0e76b77b0eb41520d05cd1ff83e69b66b78f7eea5504c2e1f14"
+    },
+    {
+     "path": "maturity/06-bench5/BENCH5_PROTOCOL.sha256",
+     "sha256": "103d7fd54b6398180f3e7bd6898181a07b323b5fe01092de52ba32a2bba4ae52"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "bench5 results (pre-registered and post-hoc S2)",
+   "evidence": [
+    {
+     "path": "maturity/06-bench5/summary-bench5.json",
+     "sha256": "7147edb4f409d2738b13334039f2e10c6695c8eb9c597c3ba6bb2186b91d9c45"
+    },
+    {
+     "path": "maturity/06-bench5/posthoc-S2/summary-bench5.json",
+     "sha256": "ad936450e3904742117d13903a05fae8ae308b57ca9d762a7cb79a8cff0c5aaf"
+    },
+    {
+     "path": "maturity/06-bench5/BENCH5_RESULTS.md",
+     "sha256": "973d32d5a9313e94c707b7f1de2a276dfaaa04abc5c50a958579c68b3e34332b"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "OpenCode still blocked (re-probe)",
+   "evidence": [
+    {
+     "path": "maturity/08-platforms-opencode-reprobe.txt",
+     "sha256": "7b906e9f71db0db5f4e0c6ebe9a92f2832075c9e2b6ebea86f186b89dc38e2f5"
+    }
+   ],
+   "missing_evidence": []
+  },
+  {
+   "claim": "Push review v10: gitleaks range clean, no private data",
+   "evidence": [
+    {
+     "path": "maturity/11-push-review/branch-facts.v10.txt",
+     "sha256": "9dc268a15c1e1fb58826926fbafdc8db4a0655d0a716b9a100566063033f39fb"
+    },
+    {
+     "path": "maturity/11-push-review/v10.gitleaks-range.txt",
+     "sha256": "7bc4ae20df631462230943584beb4bcd79b1d45007c7c034cf7e9506eebacb1d"
+    }
+   ],
+   "missing_evidence": []
+  }
+ ]
+}

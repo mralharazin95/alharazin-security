@@ -320,7 +320,11 @@ _INSTANCE = secrets.token_hex(4)          # one value per runner process: two ru
 
 
 def run_tag(nonce: str) -> str:
-    return f"alhrun-{_INSTANCE}-{nonce}"
+    from .sandbox import RUN_TAG_RE
+    tag = f"alhrun-{_INSTANCE}-{nonce}"
+    if not RUN_TAG_RE.fullmatch(tag):           # fail closed: a tag the sandbox would ignore means unnamed, unremovable containers
+        raise RunnerError("run tag not accepted by the sandbox")
+    return tag
 
 
 def remove_tagged_containers(cfg: "Config", tag: str) -> List[str]:

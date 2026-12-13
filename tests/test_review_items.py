@@ -111,3 +111,19 @@ class RR13Remainder(unittest.TestCase):
         open(os.path.join(d, "ledger.jsonl"), "w").write("")
         res = V.verify(d, os.path.join(d, "r.json"))
         self.assertTrue(any(c["check"] == "ledger located beside the archived report" for c in res["checks"]), res["checks"])
+
+
+class RR12ReadErrors(unittest.TestCase):
+    def test_a_read_error_does_not_abort_triage(self):
+        # MR2 (Codex R2, low): an EIO while reading a file propagated and aborted triage; it now means "unreadable" (no rule applies)
+        import tempfile
+        from unittest import mock
+        from alharazin_security import triage as T
+        d = tempfile.mkdtemp(); open(os.path.join(d, "a.py"), "w").write("x = 1\n")
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            with mock.patch.object(T.os, "read", side_effect=OSError(5, "EIO")):
+                self.assertIsNone(T._read_at(dfd, "a.py"))
+                self.assertIsNone(T._read(os.path.join(d, "a.py")))
+        finally:
+            os.close(dfd)

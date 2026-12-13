@@ -107,6 +107,10 @@ def build_document(raw, evidence=None):
         if verdict == "rejected":
             if not str(reason).strip():
                 _fail(f"{w}: rejected candidate needs verifier.reject_reason")
+            from .auditio import dep_rejection_blocked
+            if dep_rejection_blocked({"category": "manual", "cwe": str(c.get("cwe"))}, str(reason)):
+                verdict = "needs_validation"             # the dependency guard applies to submitted candidates as well as to reviews
+                ev["review_rejection_not_applied"] = "a dependency advisory needs an applicability reason; reachability being unknown is not one"
         elif verdict == "confirmed":
             fp = make_id(str(c["rule_id"]), str(c["file"]), f"{c['line']}:{c['title'][:40]}")
             legacy_claim = {k: ev.get(k) for k in ("reproducing_test", "reproduced_in") if ev.get(k)}

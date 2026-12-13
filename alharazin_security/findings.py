@@ -14,6 +14,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import stat
 import re
 import time
 from dataclasses import dataclass, field, asdict
@@ -111,7 +112,10 @@ def tree_hash(src: str, max_files: int = 20000) -> str:
                 return h.hexdigest()[:16] + "+truncated"
             h.update(os.path.relpath(p, src).encode())
             try:
-                with open(p, "rb") as fh:
+                with os.fdopen(os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
+                    if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                        h.update(b"special")             # a FIFO/device is named, never read (it could block the scan)
+                        continue
                     h.update(hashlib.sha256(fh.read()).digest())
             except OSError:
                 h.update(b"unreadable")
