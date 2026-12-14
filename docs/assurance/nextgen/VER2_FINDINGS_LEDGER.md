@@ -178,14 +178,14 @@ Every item below stays **pending independent closure** (codex-ver2 on the final 
 | Item | Status after round 3 | Evidence |
 |---|---|---|
 | H-01 partial (N-01 + residuals) | broad roots refused (N-01). The residuals are now **named restrictions**: `reviewiso.RESTRICTIONS` (6), shown in every os-sandbox record and in the report as "os-sandbox, RESTRICTED" | v2 `N01`, `I7_OsSandboxIsLabelledRestricted` |
-| H-05 | trust-separation **prototype** in disposable containers (`prototypes/h05_separation/`, `H05_PROTOTYPE.md`): 0/21 attacks succeed separated, 13/21 same-user. The independent review found F1 (HIGH: controller snapshot race), F2–F4 (MEDIUM) and F5–F8; corrections are in progress. Not wired into `repair.py`, so the same-user residual still applies to the product and trusted verification stays restricted | `ver3/h05-prototype-run.log`, `ver3/h05-prototype-review.md` |
+| H-05 | trust-separation **prototype** in disposable containers (`prototypes/h05_separation/`, `H05_PROTOTYPE.md`). Attacks: separated 0/28 succeed; same-user baseline 13/21. Independent re-review (Claude, same family): F1 (HIGH, controller snapshot race) to F8 are **fixed**, with fail-before on the reviewed v1 kept in `legacy_v1/`. **Open:**<br>- N1 (LOW, outside the agent threat model): `recover` can set aside genuine entries when the head anchor is an older valid copy;<br>- N2/N3 (INFO);<br>- the service needs state on storage the agent cannot fill (a deployment requirement).<br>**Not wired into `repair.py`:** trusted verification stays restricted and rows 40, 42 and 43 stay P | `ver3/h05-prototype-run2.log`, `ver3/h05-prototype-review.md` (both sections) |
 | H-06 partial | closed by N-02 (stale passes) | v2 `N02` |
 | M-05 partial | closed by N-05 (vendor families) | v2 `N05` |
 | M-08 partial | closed by N-03 (case-insensitive) | v2 `N03` |
 | M-16 partial | Poetry `[package.source]` copies kept apart; same-source duplicates recorded as ambiguous | `test_m16_poetry_copy_with_a_package_source_table_is_kept_apart` (fail-before `fail-before-m16-residual.log`) |
 | M-17 regressed | corrected (N-07) | `test_m17_...` updated, `-e` case |
 | M-18 partial / N-09 | the comparator label matches what is evaluated; qualified versions get no upgrade | `test_n09_...` (fail-before `fail-before-n08-n09.log`) |
-| M-20 partial / N-10 | comment-stop for Go `.Use(`; **residuals stay open**: Rack::Attack, AddRateLimiter without UseRateLimiter, ThrottlerModule.forRoot without a guard, constructed csurf, and Python comments like `# TODO @limiter.limit` (comment-aware matching is not implemented for every language) | v2 `N10` |
+| M-20 partial / N-10 | comment-stop for Go `.Use(`; full-line comments are blanked before framework control matching (Python, Ruby, JS/TS, Go, Java ...). **Residuals stay open:** Rack::Attack, AddRateLimiter without UseRateLimiter, ThrottlerModule.forRoot without a guard, constructed csurf, and trailing or block comments | v2 `N10`, `N10_PythonCommentIsNotAnAppliedControl` |
 | M-21 partial | **open, deliberate limit**: one-way context inclusion does not join units | - |
 | M-24 partial | closed by N-04 (whole tree must be `--head`) | v2 `N04` |
 | M-26 partial / N-12 | a link's reference must point at its own file:line window (±10) and the context must still be the reviewed bytes | v2 `N12` (fail-before `fail-before-n12.log`) |
