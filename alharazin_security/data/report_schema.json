@@ -147,6 +147,16 @@
         "comparability_notes": {"type": "array", "items": {"type": "string"}}
       }
     },
+    "repair_gates": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false,
+                "required": ["target_id", "file", "line", "rule", "cwe", "result", "verdict", "match", "matched_finding_ids", "statement"],
+                "properties": {"target_id": {"type": "string", "minLength": 1}, "file": {"type": "string"},
+                               "line": {"type": ["integer", "null"], "minimum": 1}, "rule": {"type": ["string", "null"]}, "cwe": {"type": ["string", "null"]},
+                               "result": {"enum": ["passed_scoped", "failed"]}, "verdict": {"type": "string", "minLength": 1},
+                               "match": {"enum": ["id", "location", "file_cwe", "none"]},
+                               "matched_finding_ids": {"type": "array", "items": {"type": "string"}}, "statement": {"type": "string", "minLength": 1}}}
+    },
     "recommendations": {
       "type": "array",
       "items": {"type": "object", "additionalProperties": false, "required": ["priority", "title", "rationale", "finding_ids", "effort"],

@@ -17,9 +17,76 @@ from typing import Dict, List, Optional, Tuple
 
 
 class Playbook:
-    def __init__(self, cwe: str, name: str, fix: str, forbidden: List[Tuple[str, str]], test_hint: str):
+    def __init__(self, cwe: str, name: str, fix: str, forbidden: List[Tuple[object, str]], test_hint: str):
         self.cwe, self.name, self.fix, self.test_hint = cwe, name, fix, test_hint
-        self.forbidden = [(re.compile(p, re.I), label) for p, label in forbidden]
+        self.forbidden = [(re.compile(p, re.I) if isinstance(p, str) else p, label) for p, label in forbidden]
+
+
+_SQL_CALL = re.compile(r"(execute|cursor|query|raw|executemany)\s*\(", re.I)
+_OLD_SQL_CALL = re.compile(r"(execute|cursor|query|raw|executemany)\s*\(\s*[^)]*(\+|%\s|f[\"']|\.format\()", re.I)
+_LITERAL = re.compile(r"""([rRuUbBfF]{0,2})('{3}|"{3}|'|")""")
+_PLACEHOLDER = re.compile(r"\?|%s|%\(\w+\)s|:\w+|\$\d+")
+# SQL in a string: statement shapes in any case; single clause words only in upper case (prose rarely shouts AND/LIKE)
+_SQL_TEXT = re.compile(r"(?i:\bselect\b[\s\S]*\bfrom\b|\binsert\s+into\b|\bdelete\s+from\b|\bupdate\s+\w+\s+set\b|\bwhere\b|\border\s+by\b|"
+                       r"\bgroup\s+by\b|\bunion\s+select\b)|\b(SELECT|FROM|WHERE|AND|OR|LIKE|LIMIT|JOIN|SET|VALUES|INTO|IN)\b")
+
+
+def _literals(line: str):
+    """(prefix, body, start, end) of each string literal on one line; an unterminated one runs to the end of the line."""
+    i = 0
+    while True:
+        m = _LITERAL.search(line, i)
+        if not m:
+            return
+        q, j = m.group(2), m.end()
+        while j < len(line) and not line.startswith(q, j):
+            j += 2 if line[j] == "\\" else 1
+        yield m.group(1).lower(), line[m.end():j], m.start(), min(j + len(q), len(line))
+        i = min(j + len(q), len(line)) if j < len(line) else len(line)
+        if i >= len(line):
+            return
+
+
+class _QueryTextBuilt:
+    """CWE-89 gate on one added line: query TEXT built from variables. Rejected: (1) a string that holds SQL and is an f-string or is
+    combined with + / % / .format (also on a line of its own, e.g. `sql = f"SELECT ... {x}"` before `execute(sql)`); (2) a query call
+    whose first argument is not a plain literal and that still has + / % / f-string / .format in it (ambiguous, so fail closed).
+    Not rejected: a plain literal query with placeholders followed only by its parameters; a formatted string there is a bound VALUE
+    (`execute("... LIKE ?", (owner, f"%{term}%"))`). Heuristic, per line: a rejected legitimate fix can be argued for in a later round."""
+
+    @staticmethod
+    def _sql_built(line: str) -> bool:
+        for pre, body, s, e in _literals(line):
+            if not _SQL_TEXT.search(body):
+                continue
+            if "f" in pre:
+                return True
+            before, after = line[:s].rstrip(), line[e:].lstrip()
+            if before.endswith(("+", "+=")) or after.startswith(("+", ".format(")) or (after.startswith("%") and not after.startswith("%=")):
+                return True
+        return False
+
+    @staticmethod
+    def _call_built(line: str) -> bool:
+        for m in _SQL_CALL.finditer(line):
+            rest, lits, pos = line[m.end():], [], 0
+            for pre, body, s, e in _literals(rest):
+                if rest[pos:s].strip() or "f" in pre or "b" in pre:   # first argument is not (only) plain literals
+                    break
+                lits.append(body)
+                pos = e
+            nxt = rest[pos:].lstrip()[:1]
+            if lits and (nxt == ")" or (nxt == "," and any(_PLACEHOLDER.search(b) for b in lits)) or not nxt):
+                continue    # literal query text; whatever follows the comma is the parameters argument
+            if _OLD_SQL_CALL.match(line, m.start()):
+                return True
+        return False
+
+    def search(self, line: str) -> bool:
+        return self._sql_built(line) or self._call_built(line)
+
+
+_QUERY_TEXT_BUILT = _QueryTextBuilt()
 
 
 PLAYBOOKS: Dict[str, Playbook] = {p.cwe: p for p in [
@@ -28,7 +95,7 @@ PLAYBOOKS: Dict[str, Playbook] = {p.cwe: p for p in [
         "Use parameterized queries (bound parameters) or the ORM's query API for every value. "
         "Do not build query text with user input at all: the parameter placeholder goes in the SQL, the value goes in the parameters argument.",
         [
-            (r"(execute|cursor|query|raw|executemany)\s*\(\s*[^)]*(\+|%\s|f[\"']|\.format\()", "query text still built from variables"),
+            (_QUERY_TEXT_BUILT, "query text still built from variables"),
             (r"\.replace\(\s*[\"']", "escaping/replacing characters is not parameterization"),
             (r"(filter|blacklist|sanitize|escape)[_(]", "filtering input is not parameterization"),
         ],

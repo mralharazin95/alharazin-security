@@ -82,18 +82,22 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
     unknown = [n for n in names if n not in REGISTRY]
     if unknown:
         raise ValueError("unknown tool(s): " + ", ".join(unknown) + ". Known: " + ", ".join(sorted(REGISTRY)))
+    root = os.path.realpath(repo_root) if repo_root else (git_toplevel(src) or os.path.realpath(src))
     runs, findings = [], []
     with tempfile.TemporaryDirectory() as wd:
         for n in names:
-            r, f = REGISTRY[n](opts).run(src, wd, timeout)
+            ad = REGISTRY[n](opts)
+            ad.repo_root = root          # Semgrep looks for the repository's own .semgrep.yml here
+            r, f = ad.run(src, wd, timeout)
             runs.append(r)
             findings += f
-            raw = os.path.join(wd, f"{n}.out")
-            if raw_dir and os.path.isfile(raw) and not os.path.islink(raw):   # raw observations are preserved verbatim, never edited
-                _refuse_symlinked_dir(raw_dir)
-                os.makedirs(raw_dir, exist_ok=True)
-                with open(raw, "rb") as fh:
-                    _io.nofollow_write(fh.read().decode("utf-8", "replace"), os.path.join(raw_dir, f"{n}.json"))
+            for raw_name in sorted(x for x in os.listdir(wd) if x.startswith(n) and x.endswith(".out")):   # e.g. semgrep-repo-config.out
+                raw = os.path.join(wd, raw_name)
+                if raw_dir and os.path.isfile(raw) and not os.path.islink(raw):   # raw observations are preserved verbatim, never edited
+                    _refuse_symlinked_dir(raw_dir)
+                    os.makedirs(raw_dir, exist_ok=True)
+                    with open(raw, "rb") as fh:
+                        _io.nofollow_write(fh.read().decode("utf-8", "replace"), os.path.join(raw_dir, raw_name[:-4] + ".json"))
     findings = deps.enrich(deps.group(findings, make_id), src)
     corroborate(findings)
     if triage_path:
@@ -101,7 +105,6 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
     # canonical paths: scanners report paths relative to the scanned directory; rewrite them relative to the repository root so findings from
     # different tools and from a manual audit compare. A scan of a subdirectory records its prefix. IDs are unchanged (they were computed
     # from scan-relative paths and stay stable when the same scope is rescanned).
-    root = os.path.realpath(repo_root) if repo_root else (git_toplevel(src) or os.path.realpath(src))
     prefix = scan_prefix(src, root)
     if prefix:
         for f in findings:

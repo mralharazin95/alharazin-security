@@ -759,6 +759,35 @@ def dep_rejection_blocked(f: Dict, reason: str) -> bool:
     return not _DEP_REJECT_OK.search(reason) or bool(_DEP_REJECT_NO.search(reason))
 
 
+_TREE_HASH = re.compile(r"[0-9a-f]{16}(\+truncated|\+unreadable)*")
+_FULL_SHA = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
+
+def scan_binding(scan_doc: Dict, repo: str, provenance: Optional[Dict]) -> Tuple[bool, str]:
+    """(merge?, input state) for a scanner findings.json against the audited tree (D4). `scan` records the tree it scanned
+    (run.input_hash over run.scan_root, and run.source_ref). A recorded binding that differs from the current tree is refused, never merged;
+    a document without a binding `scan` would have written is merged and flagged UNBOUND."""
+    from . import findings as F
+    run = scan_doc.get("run") if isinstance(scan_doc.get("run"), dict) else {}
+    want, ref = str(run.get("input_hash") or ""), str(run.get("source_ref") or "")
+    if _TREE_HASH.fullmatch(want):
+        root = str(run.get("scan_root") or ".")
+        parts = root.replace("\\", "/").split("/")
+        target = os.path.join(repo, *parts)
+        have = F.tree_hash(target) if not (os.path.isabs(root) or ".." in parts) and os.path.isdir(target) else "n/a"
+        if have != want:
+            return False, (f"STALE, NOT MERGED: it was produced for another tree (input_hash `{want}`, source_ref `{ref or 'unknown'}`, scan root "
+                           f"`{root}`); the audited tree hashes to `{have}`. Re-run `alharazin-security scan` on this tree; scanner coverage is unknown, not clean")
+        return True, f"present, merged (bound to this tree: input_hash `{want}`)"
+    sha = ref.split(" ")[0]
+    real = (provenance or {}).get("git_head") or ""
+    if _FULL_SHA.fullmatch(sha) and real and sha != real:
+        return False, (f"STALE, NOT MERGED: it was produced at source_ref `{ref}` but the audited HEAD is `{real}`. Re-run `alharazin-security scan` "
+                       "on this tree; scanner coverage is unknown, not clean")
+    return True, ("present, merged WITHOUT a tree binding (UNBOUND: the document has no input_hash in the form `scan` writes, so it cannot be "
+                  "shown to describe this tree)")
+
+
 def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict] = None, stdout_only: bool = False,
            provenance: Optional[Dict] = None) -> Dict:
     """Build every applicable artifact from fixed inputs. Writes only fixed names under out_dir (derived artifacts may be replaced;
@@ -786,7 +815,11 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
             raise AuditIOError(f"{out_dir}/candidates.json is missing: submit candidates first with `alharazin-security audit-submit --kind candidates`. "
                                "No report was produced (nothing fabricated).", 2)
         subm = validate_candidates(subm)  # re-validate: the file may have been edited after submit
-        inputs.append(("candidates.json", f"present, {len(subm['candidates'])} candidate(s)"))
+        claimed = str((subm.get("audit") or {}).get("source_ref") or "").strip()
+        real = (provenance or {}).get("git_head") or ""
+        inputs.append(("candidates.json", f"present, {len(subm['candidates'])} candidate(s)" + (
+            f"; MISMATCH: submitted for source_ref `{claimed}`, the audited HEAD is `{real}` (possibly candidates of another tree; kept as submitted)"
+            if claimed and real and claimed != real else "")))
         notes = read_regular(dfd, "audit-notes.md", MAX_NOTES_BYTES)
         inputs.append(("audit-notes.md", "present" if notes is not None else "MISSING (not fabricated; submit with --kind notes)"))
         rev_doc = _load_json(dfd, "reviews.json")
@@ -812,8 +845,13 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         inputs.append(("run inputs read from", run_inputs or "nowhere (no sdi-drift-out/ and no external run directory)"))
         inputs.append(("architecture.json (from `alharazin-security recon`)", "present" if arch is not None else "MISSING: run `alharazin-security recon`; no coverage ledger can be derived"))
         scan_doc = _load_json(rfd, "findings.json")
-        inputs.append(("scanner findings.json (from `alharazin-security scan`)",
-                       "present, merged" if scan_doc is not None else "NOT PRESENT: no scanner output merged; scanner coverage is unknown, not clean"))
+        if scan_doc is None:
+            scan_state = "NOT PRESENT: no scanner output merged; scanner coverage is unknown, not clean"
+        else:
+            bound, scan_state = scan_binding(scan_doc, repo, provenance)
+            if not bound:
+                scan_doc = None         # D4: scanner output of another tree is never merged into this report
+        inputs.append(("scanner findings.json (from `alharazin-security scan`)", scan_state))
         inputs.append(("trusted evidence store", "configured" if evidence.get("store") and evidence.get("run_id") else "not configured: nothing can be 'confirmed'"))
 
         audit_doc, downgraded, _failed = auditemit.build_document(subm, evidence)

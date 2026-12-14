@@ -417,9 +417,20 @@ than or differs from the text above:
   from a `VerifiedDoc` (in-process `enforce_evidence`). The builder never assigns `probable`; rejected findings and
   hardening notes are `informational` confidence; rejected findings are `false_positive` with the triage reason.
 - `unresolved` counts remediation `open` and `approved`.
-- Fix-check targets are matched to findings by id, otherwise by file, line, rule and CWE. Accepted: `corrected` /
-  `passed_scoped`, scope = the repair-gate verdict line plus "Absent under scanner X, tests passing, human review
-  required." Rejected: `approved` / `failed` with the gate failures.
+- Fix-check targets (their ids are scanner fingerprints, usually not the audit finding ids) are matched to non-rejected
+  findings in tiers: same id; else same file, line within 3 and same CWE or rule; else same file and CWE. Only the best
+  tier is used; a current finding wins a tie with a baseline one. Candidates are the current findings plus baseline
+  findings absent from the current document: a matched absent baseline finding is added to `findings` with
+  `drift_state=absent_under_scanner`, so the corrected finding is listed and counted (by `derive_counts`). Accepted:
+  `corrected` / `passed_scoped`, scope = the repair-gate verdict line plus "Absent under scanner X, tests passing, human
+  review required." Rejected: `approved` / `failed` with the gate failures.
+- `repair_gates` (optional top-level array, always written by the builder): one entry per fix-check target with the
+  verdict, the match basis (`id | location | file_cwe | none`), the finding ids it was applied to and a statement. An
+  unmatched target still appears ("Repair gate result for target <id> in <file>: <verdict>, not matched to a listed
+  finding."); Verification says "no check was run" only when no finding was verified and no gate entry exists. SARIF
+  carries the array under run `properties.repair_gates`.
+- `drift_state` follows the SDI snapshots: non-rejected findings are compared with non-rejected baseline ids; rejected
+  findings (outside SDI) with every baseline id. When rejected findings exist, the SDI notes say how many SDI excludes.
 - SDI uses `core.score`/`core.analyze` on `findings.to_snapshot`: `value` is the heuristic weighted score, `delta` the
   SDI step, `new` includes reintroduced findings, and a scan-scope change adds a non-comparable note to the core
   comparability reasons. Without a baseline the current score is shown, the rest is null ("not measured") and
@@ -428,16 +439,30 @@ than or differs from the text above:
   missing, a category had no successful scanner, or ledger units remain planned/in progress/blocked/deferred.
   `refused` and `budget_exhausted` are set only by the Python API (`completion=`). Ledger mapping: completed =
   covered + candidate, failed = blocked, skipped = deferred + out_of_scope.
-- `assessment_mode` comes from the ledger profile (`deep` maps to `comprehensive`), otherwise `quick`;
-  `host_platform` is `unknown` and `project_version`/`candidate_commit` are null unless given through the API.
-- Isolation: `--isolation` sets the mode. With a fix-check report and no flag the mode is `host` (`unverified`).
+- `assessment_mode` comes from the ledger profile (`deep` maps to `comprehensive`), otherwise `quick`.
+  `report --host-platform claude-code|codex|gemini-cli|other` (default `unknown`) and `--project-version` set those
+  fields; `candidate_commit` stays null. `repository_ref` / `baseline_ref` come from each document's `run.source_ref`,
+  else `run.report_provenance.git_head`, else `run.input_runs[].source_ref` (a full hash is shortened to 12).
+  `report --repo <dir>` reads only `git rev-parse --short HEAD` and `--abbrev-ref HEAD` (hardened `provenance._git`: no
+  repository hooks or fsmonitor, no global/system config, 20 s timeout) and records `<branch>@<short>`; if the document
+  records a different commit, that commit is kept and the HEAD is shown beside it. No path is recorded.
+- Isolation: `--isolation` sets the mode. With a fix-check report and no flag the mode is `host` (`unverified`), or
+  `container` when the report shows the agent boxed (`sandbox.scope.agent` with `effective=docker`).
   `container` is recorded as `unverified` because the report does not verify it. `os-sandbox` is `restricted` and
-  lists `reviewiso.RESTRICTIONS` verbatim. The H-05 restriction statement is always included.
+  lists `reviewiso.RESTRICTIONS` verbatim, in `coverage.isolation` and in `coverage.limitations`. With a fix-check
+  report whose agent was not boxed, `coverage.limitations` states that the coding agent ran with the host's own
+  permissions, not isolated by Alharazin Security, whatever `--isolation` says. The H-05 restriction statement is
+  always included.
+- Arabic: fixed labels, the HTML `<title>` (hence the PDF Title), mode/host-platform/effort values, verification test
+  names and the two engine limitation sentences are Arabic. Finding text, tool notes, scanner names, engine
+  comparability reasons, `reviewiso.RESTRICTIONS` and the repair-gate verdict stay as the tools recorded them.
 - Redaction (`alharazin-redact/1`): `secretscan.FORMATS`, PEM private-key blocks, keyword=value credentials that
   contain a digit, URL credentials; the home directory and absolute paths under common local roots; the local
   username and hostname (whole word, at least 3 characters); e-mail addresses; phone numbers in `+` international
   form only. National-format phone numbers and other personal identifiers are not detected. Every rendered output
-  (PDF raw bytes and Flate streams included) is checked again; any hit refuses the whole run and writes nothing.
+  (PDF raw bytes and Flate streams included) is checked again; any hit refuses the whole run and writes nothing. For
+  HTML the check treats raw `<` and `>` (markup only, since user text is escaped) as separators, so a title ending in
+  "token." next to `</h3>` is not read as a keyword=value credential.
 - The forbidden-claims lint runs on a copy of the model in which user-sourced narrative (finding text, project name,
   recommendation titles) is replaced by placeholders, so quoted scanner text (for example "set the Secure flag")
   is not read as a report claim. Scanner text itself is not linted.

@@ -245,7 +245,10 @@ def _main(argv: Optional[List[str]] = None) -> int:
     sc.add_argument("--tools", help="comma-separated subset (default: all that apply)")
     sc.add_argument("--require", help="comma-separated tools that MUST run ok; exit 3 otherwise (fail closed)")
     sc.add_argument("--out", default="sdi-drift-out")
-    sc.add_argument("--semgrep-config", action="append", default=[], help="Semgrep config (repeatable; default p/security-audit and p/owasp-top-ten, which Semgrep downloads from its registry, so the default needs network access). A local file or directory path pins the rules and needs no network; a missing path is an error")
+    sc.add_argument("--semgrep-config", action="append", default=[], help="Semgrep config (repeatable; default p/security-audit and p/owasp-top-ten, which Semgrep downloads from its registry, so the default needs network access; "
+                         "with the default, the repository's own .semgrep.yml/.semgrep.yaml at its root (regular file, not a symlink, at most 1 MiB) also runs, as a separate "
+                         "invocation that adds rules and never replaces the defaults). A local file or directory path pins the rules and needs no network; a missing path is an error. "
+                         "Given explicitly, exactly these configs run")
     sc.add_argument("--repo-root", help="directory finding paths are made relative to (default: the enclosing git repository root, else the scanned directory)")
     sc.add_argument("--triage", help="JSON file of false-positive entries, each with a reason")
     sc.add_argument("--fail-on", choices=["critical", "high", "medium", "low"], help="exit 1 if a non-rejected finding at or above this severity exists")
@@ -991,6 +994,10 @@ def _main_rest(a, ap) -> int:
             return 2
         m = doc["metrics"]
         print("tools: " + ", ".join(f"{t['tool']}={t['status']}({t['finding_count']})" for t in doc["tools"]))
+        for t in doc["tools"]:
+            if t.get("configs"):
+                print(f"{t['tool']} configs: " + ", ".join(t["configs"]) + "".join(
+                    f"; {', '.join(i['configs'])}={i['status']}" for i in t.get("invocations") or [] if t["status"] != "ok"))
         print("findings: " + ", ".join(f"{c}={v['count']}" for c, v in m["by_category"].items()) + f"; corroborated={m['corroborated']}")
         print("report: " + paths["report"] + "\nfindings: " + paths["findings"] + "\nasvs: " + paths["asvs"])
         miss = doc["run"]["required_missing"]

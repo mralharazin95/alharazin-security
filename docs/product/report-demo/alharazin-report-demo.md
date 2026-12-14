@@ -46,7 +46,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 | Authorized scope | `.` |
 | Excluded scope | `vendor/legacy` |
 | Assessment mode | standard |
-| Host platform | unknown |
+| Host platform | Unknown |
 | Project version | not recorded |
 | Repository ref | `0123abcd4567` |
 | Baseline ref | `fedcba987654` |
@@ -194,6 +194,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 |---|---|---|---|---|---|
 | `f1sqli0001` | Passed (scoped) | REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required. | semgrep 1.99.0 ruleset r1 (1.99.0): absent under scanner | project test command: pass; security test(s): pass | yes |
 
+**Repair-gate results**
+
+| Target | Location | Result | Applied to |
+|---|---|---|---|
+| `f1sqli0001` | `app/db.py:12` | Passed (scoped) | `f1sqli0001` |
+
+- Repair gate result for target f1sqli0001 in app/db.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f1sqli0001 (same id).
+
 > Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.
 
 ## 8. Unresolved findings
@@ -232,7 +240,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 - Scanners report what their rules know. No finding means none that these rules report, not absence of vulnerabilities.
 - 1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.
 - Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.
+- Host agent: the coding agent ran with the host's own permissions, not isolated by Alharazin Security.
 - macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.
+- path metadata (existence, size, times) is visible everywhere; contents and listings are not
+- network is limited by port (TCP 443, DNS), not by destination host
+- the CLI's own config/credential directory (CODEX\_HOME) is readable and writable: its login token is exposed to the reviewer process
+- repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only
+- resource limits: CPU time, file size and open files only; no memory or process-count limit
+- cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running
 
 **Isolation:** `os-sandbox` — **RESTRICTED**
 
@@ -260,15 +275,16 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 | Absent under scanner | 1 |
 | Comparability | Comparable |
 
+- SDI counts exclude 1 finding(s) rejected by triage.
 - SDI values are heuristic weighted scores, not a risk rating.
 
 ## 11. Prioritized recommendations
 
 > **DEMONSTRATION DATA — not an assessment result**
 
-1. **Address 1 secrets finding(s) (CWE-798)** — Highest severity Critical; confidence Confirmed. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: unknown; Findings: `f2cred0002`)
-2. **Address 1 sast finding(s) (CWE-79)** — Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: unknown; Findings: `f3xss00003`)
-3. **Address 1 sast finding(s) (CWE-330)** — Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: unknown; Findings: `f4rand0004`)
+1. **Address 1 secrets finding(s) (CWE-798)** — Highest severity Critical; confidence Confirmed. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f2cred0002`)
+2. **Address 1 sast finding(s) (CWE-79)** — Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f3xss00003`)
+3. **Address 1 sast finding(s) (CWE-330)** — Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f4rand0004`)
 
 ## 12. Appendix
 

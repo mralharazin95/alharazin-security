@@ -141,23 +141,84 @@ def semgrep_config_posture(cfg: List[str]) -> Tuple[str, str]:
     return "network: not required by configuration (local pinned rules, sha256 " + h.hexdigest()[:16] + "); offline execution not itself proven", h.hexdigest()[:16]
 
 
+REPO_SEMGREP_CONFIGS = (".semgrep.yml", ".semgrep.yaml")
+
+
+def repo_semgrep_config(root: str) -> Tuple[Optional[str], Optional[bytes], str]:
+    """(path, bytes, note) of the repository's own Semgrep rule file at its root: a regular file, never a symlink, at most 1 MiB.
+    A file that exists but does not qualify is named in the note, never used."""
+    for n in REPO_SEMGREP_CONFIGS:
+        p = os.path.join(root, n)
+        if not os.path.lexists(p):
+            continue
+        data = _read_manifest(p)   # O_NOFOLLOW, regular files only, size-capped
+        if data is None or os.path.islink(p):
+            return None, None, f"repository {n} ignored (a symlink, not a regular file, unreadable or larger than {_MANIFEST_MAX} bytes)"
+        return p, data.encode("utf-8", "replace"), ""
+    return None, None, ""
+
+
+def _config_name(c: str, root: str) -> str:
+    """How a config is recorded in the scan output: registry ids as given, local paths relative to the repository (never absolute)."""
+    if _is_registry_config(c):
+        return c
+    rel = os.path.relpath(os.path.realpath(c), os.path.realpath(root))
+    return rel.replace(os.sep, "/") if not rel.startswith("..") else os.path.basename(c.rstrip("/\\"))
+
+
 class Semgrep(Adapter):
     name, category, binary = "semgrep", "sast", "semgrep"
     DEFAULT_CONFIG = ["p/security-audit", "p/owasp-top-ten"]
+    repo_root = ""   # set by `scan`: where the repository's own .semgrep.yml is looked up (default: the scanned directory)
 
     def argv(self, src, out):
         cfg = self.opts.get("semgrep_config") or self.DEFAULT_CONFIG
+        # Semgrep runs with cwd=src: a local rule path given relative to the caller would no longer resolve (exit 7).
+        return self._argv(out, [c if _is_registry_config(c) else os.path.abspath(c) for c in cfg])
+
+    def _argv(self, out, cfgs):
         a = [self.binary, "scan", "--sarif", "--metrics=off", "--disable-version-check", "--no-git-ignore", "--quiet", "-o", out]
-        for c in cfg:
-            # Semgrep runs with cwd=src: a local rule path given relative to the caller would no longer resolve (exit 7).
-            a += ["--config", c if _is_registry_config(c) else os.path.abspath(c)]
+        for c in cfgs:
+            a += ["--config", c]
         return a + ["."]
 
     def run(self, src, workdir, timeout=900):
-        cfg = self.opts.get("semgrep_config") or self.DEFAULT_CONFIG
+        explicit = self.opts.get("semgrep_config")
+        cfg = explicit or self.DEFAULT_CONFIG
         posture, _h = semgrep_config_posture(cfg)  # raises ValueError on a missing local ruleset path
         run, findings = super().run(src, workdir, timeout)
         run.note = (run.note + "; " if run.note else "") + posture
+        root = self.repo_root or src
+        run.configs = [_config_name(c, root) for c in cfg]
+        if explicit or run.status in ("not_installed", "skipped"):
+            return run, findings     # explicit configs are used exactly as given
+        local, data, why = repo_semgrep_config(root)
+        if why:
+            run.note += "; " + why
+        if not local:
+            return run, findings
+        # The repository's own rules run as an ADDITIONAL, separate invocation: they never replace or alter the default rule sets,
+        # and a registry fetch failure (offline) cannot stop them. Each invocation's outcome is recorded.
+        rel = os.path.relpath(os.path.realpath(local), os.path.realpath(src)).replace(os.sep, "/")
+        lrun, lf = _RepoSemgrep(rel).run(src, workdir, timeout)
+        name = _config_name(local, root)
+        run.invocations = [{"configs": list(run.configs), "status": run.status, "finding_count": run.finding_count, "note": run.note},
+                           {"configs": [name], "status": lrun.status, "finding_count": lrun.finding_count, "note": lrun.note,
+                            "command": lrun.command, "config_sha256": hashlib.sha256(data).hexdigest()}]
+        run.configs.append(name)
+        if run.status == "ok" and lrun.status != "ok":
+            run.status = "failed"
+        if lrun.status != "ok" or run.status != "ok":
+            run.note += f"; invocations: default rule sets {run.invocations[0]['status']}, repository {name} {lrun.status}" + \
+                        (f" ({lrun.note})" if lrun.note else "")
+        run.command = (run.command + " ; " if run.command else "") + lrun.command
+        run.config_hash = hashlib.sha256((run.config_hash + hashlib.sha256(data).hexdigest()).encode()).hexdigest()[:12]
+        run.ruleset_hash = hashlib.sha256((run.ruleset_hash + "+" + lrun.ruleset_hash).encode()).hexdigest()[:12] if lrun.ruleset_hash else run.ruleset_hash
+        run.rules_total += lrun.rules_total
+        run.cwe_coverage = sorted(set(run.cwe_coverage) | set(lrun.cwe_coverage))
+        run.duration_s = round(run.duration_s + lrun.duration_s, 2)
+        findings = findings + lf
+        run.finding_count = len(findings)
         return run, findings
 
     def parse(self, out, src):
@@ -177,6 +238,21 @@ class Semgrep(Adapter):
         info = {"rules_total": len(rules), "cwe_coverage": cov,
                 "ruleset_hash": hashlib.sha256("\n".join(sorted(rules)).encode()).hexdigest()[:12] if rules else ""}
         return res, info
+
+
+class _RepoSemgrep(Semgrep):
+    """One Semgrep invocation with only the repository's own rule file, given relative to the scanned directory (cwd)."""
+    name = "semgrep-repo-config"
+
+    def __init__(self, rel: str):
+        super().__init__({})
+        self.rel = rel
+
+    def argv(self, src, out):
+        return self._argv(out, [self.rel])
+
+    def run(self, src, workdir, timeout=900):
+        return Adapter.run(self, src, workdir, timeout)
 
 
 class Bandit(Adapter):

@@ -302,7 +302,14 @@
       "Scanners report what their rules know. No finding means none that these rules report, not absence of vulnerabilities.",
       "1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.",
       "Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.",
-      "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter."
+      "Host agent: the coding agent ran with the host's own permissions, not isolated by Alharazin Security.",
+      "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.",
+      "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+      "network is limited by port (TCP 443, DNS), not by destination host",
+      "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+      "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
+      "resource limits: CPU time, file size and open files only; no memory or process-count limit",
+      "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running"
     ],
     "isolation": {
       "mode": "os-sandbox",
@@ -336,9 +343,26 @@
     "absent_under_scanner": 1,
     "comparability": "comparable",
     "comparability_notes": [
+      "SDI counts exclude 1 finding(s) rejected by triage.",
       "SDI values are heuristic weighted scores, not a risk rating."
     ]
   },
+  "repair_gates": [
+    {
+      "target_id": "f1sqli0001",
+      "file": "app/db.py",
+      "line": 12,
+      "rule": "py.sqli",
+      "cwe": "CWE-89",
+      "result": "passed_scoped",
+      "verdict": "REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required",
+      "match": "id",
+      "matched_finding_ids": [
+        "f1sqli0001"
+      ],
+      "statement": "Repair gate result for target f1sqli0001 in app/db.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f1sqli0001 (same id)."
+    }
+  ],
   "recommendations": [
     {
       "priority": 1,

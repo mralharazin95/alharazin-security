@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from . import _io
 from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, Redactor, ReportError, finalize, label, lint_claims, lint_copy,
-                          validate_model, build_model)
+                          validate_model, build_model, git_ref)
 
 FORMATS = ("html", "pdf", "md", "json", "sarif")
 E = _html.escape
@@ -37,6 +37,7 @@ H = {
            "correction": "Recommended correction", "approval": "Approval scope", "changed": "Changed locations", "notes": "Notes",
            "ver_scope": "Verification scope", "scanners": "Scanners", "tests": "Tests", "human": "Human review required", "yes": "yes", "no": "no",
            "drift": "Drift state", "no_verification": "No repair-gate or verification check was run in this assessment.",
+           "gates": "Repair-gate results", "target": "Target", "result": "Result", "matched": "Applied to",
            "units": "Coverage units", "units_total": "Total", "units_completed": "Completed", "units_failed": "Failed",
            "units_skipped": "Skipped or deferred", "scanner": "Scanner", "version": "Version", "scope": "Scope", "checked": "Checked areas",
            "unchecked": "Unchecked areas", "limitations": "Limitations", "isolation": "Isolation", "iso_mode": "Mode", "iso_class": "Classification",
@@ -64,6 +65,7 @@ H = {
            "correction": "التصحيح الموصى به", "approval": "نطاق الاعتماد", "changed": "المواضع المعدَّلة", "notes": "ملاحظات",
            "ver_scope": "نطاق التحقق", "scanners": "الماسحات", "tests": "الاختبارات", "human": "المراجعة البشرية مطلوبة", "yes": "نعم", "no": "لا",
            "drift": "حالة الانجراف", "no_verification": "لم يُشغَّل أي فحص لبوابة الإصلاح أو تحقق في هذا التقييم.",
+           "gates": "نتائج بوابة الإصلاح", "target": "الهدف", "result": "النتيجة", "matched": "طُبِّقت على",
            "units": "وحدات التغطية", "units_total": "الإجمالي", "units_completed": "المكتملة", "units_failed": "الفاشلة",
            "units_skipped": "المتخطاة أو المؤجلة", "scanner": "الماسح", "version": "الإصدار", "scope": "النطاق", "checked": "المجالات المفحوصة",
            "unchecked": "المجالات غير المفحوصة", "limitations": "القيود", "isolation": "العزل", "iso_mode": "النمط", "iso_class": "التصنيف",
@@ -216,7 +218,7 @@ def render_html(m: dict) -> str:
     demo = m["data_class"] == "demonstration"
     dtag = f'<p class="demo-inline" role="note">{E(TL["demo_banner"])}</p>' if demo else ""
     p: List[str] = []
-    title = f"Alharazin Security - {T['en']['title']} - {a['date']} - {m['report_id']}"
+    title = f"Alharazin Security - {TL['title']} - {a['date']} - {m['report_id']}"
     p.append(f'<!doctype html><html lang="{lang}" dir="{"rtl" if rtl else "ltr"}"><head><meta charset="utf-8">'
              f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
              f'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'
@@ -249,7 +251,7 @@ def render_html(m: dict) -> str:
     p.append(f'<section id="s3"><h2>{E(L["s3"])}</h2>{dtag}<dl class="kv">'
              f'<dt>{E(L["authorized"])}</dt><dd>{" ".join(_ltr(x) for x in a["authorized_scope"]) or E(L["none"])}</dd>'
              f'<dt>{E(L["excluded"])}</dt><dd>{" ".join(_ltr(x) for x in a["excluded_scope"]) or E(L["none"])}</dd>'
-             f'<dt>{E(L["mode"])}</dt><dd>{E(a["assessment_mode"])}</dd><dt>{E(L["host"])}</dt><dd>{E(a["host_platform"])}</dd>'
+             f'<dt>{E(L["mode"])}</dt><dd>{E(label(lang, a["assessment_mode"]))}</dd><dt>{E(L["host"])}</dt><dd>{E(label(lang, a["host_platform"]))}</dd>'
              f'<dt>{E(L["project"])}</dt><dd>{E(a["project_name"])}</dd><dt>{E(L["project_version"])}</dt><dd>{_ltr(a["project_version"]) if a["project_version"] else E(nr)}</dd>'
              f'<dt>{E(L["repo_ref"])}</dt><dd>{_ltr(a["repository_ref"]) if a["repository_ref"] else E(nr)}</dd>'
              f'<dt>{E(L["baseline_ref"])}</dt><dd>{_ltr(a["baseline_ref"]) if a["baseline_ref"] else E(nr)}</dd></dl></section>')
@@ -302,7 +304,13 @@ def render_html(m: dict) -> str:
                  f'<dt>{E(L["scanners"])}</dt><dd>{"<br>".join(E(x["name"]) + " (" + E(x["version"]) + "): " + E(x["result"]) for x in v["scanners"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["tests"])}</dt><dd>{"<br>".join(E(x["name"]) + ": " + E(label(lang, x["result"])) for x in v["tests"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["human"])}</dt><dd>{E(L["yes"] if v["human_review_required"] else L["no"])}</dd></dl></article>')
-    if not ver:
+    gates = m.get("repair_gates") or []
+    if gates:
+        p.append(_table(E(L["gates"]), [E(L["target"]), E(L["location"]), E(L["result"]), E(L["matched"])],
+                        [[_ltr(g["target_id"]), _ltr(g["file"] + (f":{g['line']}" if g["line"] else "")), _state(lang, g["result"]),
+                          " ".join(_ltr(i) for i in g["matched_finding_ids"]) or E(L["none"])] for g in gates]))
+        p.append('<ul class="plain">' + "".join(f"<li>{_u(g['statement'])}</li>" for g in gates) + "</ul>")
+    if not ver and not gates:
         p.append(f"<p>{E(L['no_verification'])}</p>")
     p.append(f'<p class="callout">{E(TL["h05"])}</p></section>')
     # 8 unresolved
@@ -347,7 +355,7 @@ def render_html(m: dict) -> str:
     # 11 recommendations
     p.append(f'<section id="s11"><h2>{E(L["s11"])}</h2>{dtag}')
     if m["recommendations"]:
-        p.append("<ol>" + "".join(f'<li><strong>{_u(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(r["effort"])}; {E(L["findings"])}: '
+        p.append("<ol>" + "".join(f'<li><strong>{_u(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(label(lang, r["effort"]))}; {E(L["findings"])}: '
                                   f'{" ".join(_ltr(i) for i in r["finding_ids"])})</li>' for r in m["recommendations"]) + "</ol>")
     else:
         p.append(f"<p>{E(L['no_recs'])}</p>")
@@ -401,7 +409,7 @@ def render_markdown(m: dict) -> str:
     o += [f"## 3. {_md(L['s3'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["authorized"]), ", ".join(_mc(x) for x in a["authorized_scope"]) or _md(L["none"])],
         [_md(L["excluded"]), ", ".join(_mc(x) for x in a["excluded_scope"]) or _md(L["none"])],
-        [_md(L["mode"]), _md(a["assessment_mode"])], [_md(L["host"]), _md(a["host_platform"])],
+        [_md(L["mode"]), _md(label(lang, a["assessment_mode"]))], [_md(L["host"]), _md(label(lang, a["host_platform"]))],
         [_md(L["project_version"]), _mc(a["project_version"]) if a["project_version"] else _md(nr)],
         [_md(L["repo_ref"]), _mc(a["repository_ref"]) if a["repository_ref"] else _md(nr)],
         [_md(L["baseline_ref"]), _mc(a["baseline_ref"]) if a["baseline_ref"] else _md(nr)]])
@@ -438,7 +446,13 @@ def render_markdown(m: dict) -> str:
                    "; ".join(f"{_md(x['name'])} ({_md(x['version'])}): {_md(x['result'])}" for x in f["verification"]["scanners"]) or _md(L["none"]),
                    "; ".join(f"{_md(x['name'])}: {_md(label(lang, x['result']))}" for x in f["verification"]["tests"]) or _md(L["none"]),
                    _md(L["yes"] if f["verification"]["human_review_required"] else L["no"])] for f in ver])
-    else:
+    gates = m.get("repair_gates") or []
+    if gates:
+        o += [f"**{_md(L['gates'])}**", ""] + _mt([_md(L["target"]), _md(L["location"]), _md(L["result"]), _md(L["matched"])],
+                                                    [[_mc(g["target_id"]), _mc(g["file"] + (f":{g['line']}" if g["line"] else "")),
+                                                      _md(label(lang, g["result"])), ", ".join(_mc(i) for i in g["matched_finding_ids"]) or _md(L["none"])]
+                                                     for g in gates]) + [f"- {_md(g['statement'])}" for g in gates] + [""]
+    if not ver and not gates:
         o += [_md(L["no_verification"]), ""]
     o += ["> " + _md(TL["h05"]), ""]
     o += [f"## 8. {_md(L['s8'])}", ""] + demo
@@ -467,7 +481,7 @@ def render_markdown(m: dict) -> str:
         o += ["> **" + _md(TL["not_comparable"]) + "**", ""]
     o += [f"- {_md(x)}" for x in sd["comparability_notes"]] + [""]
     o += [f"## 11. {_md(L['s11'])}", ""] + demo
-    o += [f"{r['priority']}. **{_md(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(r['effort'])}; {_md(L['findings'])}: "
+    o += [f"{r['priority']}. **{_md(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}; {_md(L['findings'])}: "
           f"{', '.join(_mc(i) for i in r['finding_ids'])})" for r in m["recommendations"]] or [_md(L["no_recs"])]
     ap, rd = m["appendix"], m["redaction"]
     o += ["", f"## 12. {_md(L['s12'])}", ""] + demo + [f"### {_md(L['methodology'])}", "", _md(ap["methodology"]), "", f"### {_md(L['evidence_index'])}", ""]
@@ -516,7 +530,8 @@ def render_sarif(m: dict) -> dict:
         inv["toolExecutionNotifications"] = [{"level": "warning" if done else "error", "message": {"text": f"{a['completion_status']}: {a['completion_detail']}"}}]
     props = {"report_id": m["report_id"], "report_schema": m["schema"], "data_class": m["data_class"], "completion_status": a["completion_status"],
              "headline": m["summary"]["headline"], "counts": m["summary"]["counts"], "limitations": m["coverage"]["limitations"],
-             "isolation": m["coverage"]["isolation"], "security_drift": m["security_drift"], "note": H["en"]["sarif_note"]}
+             "isolation": m["coverage"]["isolation"], "security_drift": m["security_drift"], "repair_gates": m.get("repair_gates") or [],
+             "note": H["en"]["sarif_note"]}
     if m["data_class"] == "demonstration":
         props["demo_banner"] = T["en"]["demo_banner"]
     return {"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": [{
@@ -609,7 +624,8 @@ def render_texts(model: dict, formats: Iterable[str], identifiers: Iterable[str]
         bad = lint_claims(TEXT[fmt](lc))
         if bad:
             raise ReportError(f"forbidden-claims lint failed for {fmt}: " + ", ".join(bad))
-        left = red.leaks(text)
+        # HTML: user text is escaped, so a raw < or > is markup; as a separator it cannot glue "token." to "</h3>" into a fake credential
+        left = red.leaks(re.sub(r"[<>]", " ", text) if fmt == "html" else text)
         if left:
             raise ReportError(f"redaction failure in {fmt} output (" + ", ".join(left) + "); nothing was written")
         out[fmt] = text
@@ -656,6 +672,10 @@ def add_parser(sub):
     p.add_argument("--demo", action="store_true", help="demonstration report: inputs must carry data_class=demonstration (mixing is refused)")
     p.add_argument("--project-name", help="display name (redacted like every other field)")
     p.add_argument("--isolation", choices=("container", "os-sandbox", "host", "unknown"), help="isolation mode of the run, when known")
+    p.add_argument("--repo", help="git checkout the findings were produced for: only its short HEAD hash and branch name are recorded (no path)")
+    p.add_argument("--host-platform", choices=("claude-code", "codex", "gemini-cli", "other"), default="unknown",
+                   help="coding-agent host the assessment ran in")
+    p.add_argument("--project-version", help="project version shown in the assessment scope")
     return p
 
 
@@ -669,9 +689,15 @@ def run(args) -> int:
             model = finalize(model)
         else:
             load = (lambda p: _io.jload(p, encoding="utf-8") if p else None)
+            ref = None
+            if getattr(args, "repo", None):
+                ref = git_ref(args.repo)
+                if ref is None:
+                    raise ReportError("--repo is not a readable git checkout (only its HEAD hash and branch name would be recorded)")
             model = build_model(load(args.findings), baseline_doc=load(args.baseline), fix_report=load(args.fix_report),
                                 coverage_ledger=load(args.coverage), demo=args.demo, lang=args.lang, project_name=args.project_name,
-                                isolation_mode=args.isolation)
+                                isolation_mode=args.isolation, host_platform=getattr(args, "host_platform", "unknown"),
+                                project_version=getattr(args, "project_version", None), repo_ref=ref)
         res = render_all(model, args.out, [f.strip() for f in args.formats.split(",") if f.strip()])
     except (ReportError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"alharazin-security: report refused: {e}", file=sys.stderr)

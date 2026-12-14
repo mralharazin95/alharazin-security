@@ -46,7 +46,7 @@ T = {
         "sandbox": "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container "
                    "workflow where they matter.",
         "container": "Container isolation was reported by the run; this report did not independently verify it.",
-        "host": "The coding agent ran on the host and was not isolated by Alharazin Security.",
+        "host": "Host agent: the coding agent ran with the host's own permissions, not isolated by Alharazin Security.",
         "score_note": "SDI values are heuristic weighted scores, not a risk rating.",
         "partial_units": "{n} coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.",
         "headline_empty": "No findings reported within the stated scope; assessment status: {status}.",
@@ -74,6 +74,12 @@ T = {
         "baseline_none": "No baseline supplied.",
         "scope_changed": "Scan scope changed ({a} -> {b}).",
         "before": "before", "after": "after",
+        "test_cmd": "project test command", "sec_tests": "security test(s)", "res_absent": "absent under scanner", "res_rejected": "gate rejected",
+        "scanner_default": "configured scanner", "unnamed": "Unnamed project",
+        "gate_unmatched": "Repair gate result for target {id} in {file}: {verdict}, not matched to a listed finding.",
+        "gate_matched": "Repair gate result for target {id} in {file}: {verdict}; applied to finding(s) {ids} ({basis}).",
+        "sdi_rejected": "SDI counts exclude {n} finding(s) rejected by triage.",
+        "head_differs": "{ref} (repository HEAD now {head})",
     },
     "ar": {
         "title": "تقرير التقييم الأمني والمعالجة",
@@ -86,7 +92,7 @@ T = {
                "مقاوماً للعبث في مواجهة وكيل معادٍ يعمل بصلاحيات المستخدم نفسه. المراجعة البشرية مطلوبة.",
         "sandbox": "عزل os-sandbox على macOS مقيَّد (RESTRICTED) وليس عزلاً كاملاً بسبب القيود المسماة أدناه؛ استخدم مسار الحاويات حيث تهم هذه القيود.",
         "container": "أبلغ التشغيل عن عزل بالحاويات؛ لم يتحقق هذا التقرير من ذلك بشكل مستقل.",
-        "host": "عمل وكيل البرمجة على الجهاز المضيف ولم تعزله Alharazin Security.",
+        "host": "وكيل مضيف: عمل وكيل البرمجة بصلاحيات الجهاز المضيف نفسها، ولم تعزله Alharazin Security (the coding agent ran with the host's own permissions, not isolated by Alharazin Security).",
         "score_note": "قيم SDI درجات موزونة تقديرية، وليست تصنيفاً للمخاطر.",
         "partial_units": "{n} وحدة تغطية مخطط لها أو قيد التنفيذ أو محجوبة أو مؤجلة ولم تُراجَع؛ ولا تُعرض على أنها سليمة.",
         "headline_empty": "لم تُسجَّل نتائج ضمن النطاق المذكور؛ حالة التقييم: {status}.",
@@ -114,6 +120,14 @@ T = {
         "baseline_none": "لم يُقدَّم خط أساس.",
         "scope_changed": "تغيّر نطاق الفحص ({a} -> {b}).",
         "before": "قبل", "after": "بعد",
+        "test_cmd": "أمر اختبارات المشروع", "sec_tests": "اختبارات أمنية", "res_absent": "غائب تحت الماسح", "res_rejected": "رفضته البوابة",
+        "scanner_default": "الماسح المهيأ", "unnamed": "مشروع بلا اسم",
+        "gate_unmatched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}، ولم تُطابَق مع نتيجة مدرجة.",
+        "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ طُبِّقت على النتيجة/النتائج {ids} ({basis}).",
+        "sdi_rejected": "لا تشمل أعداد SDI {n} نتيجة رفضها الفرز.",
+        "head_differs": "{ref} (رأس المستودع الآن {head})",
+        "gap_authz": "عيوب التفويض ومنطق العمل والتصميم (مثل IDOR وغياب فحوص الوصول) لا تكشفها هذه الماسحات؛ وتحتاج إلى مراجعة بشرية أو تدقيق مخصص.",
+        "gap_rules": "تبلغ الماسحات عمّا تعرفه قواعدها فقط. غياب النتيجة يعني أن هذه القواعد لم تبلغ عن شيء، وليس غياب الثغرات.",
     },
 }
 ENUM = {
@@ -126,7 +140,10 @@ ENUM = {
            "new": "New", "persistent": "Persistent", "absent_under_scanner": "Absent under scanner", "reopened": "Reopened", "unknown": "Unknown",
            "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (independently)", "restricted": "RESTRICTED",
            "unverified": "Unverified", "actual": "Actual results", "demonstration": "Demonstration data",
-           "pass": "pass", "fail": "fail", "skipped": "skipped"},
+           "pass": "pass", "fail": "fail", "skipped": "skipped",
+           "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive",
+           "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "other", "small": "Small", "large": "Large",
+           "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE"},
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
@@ -136,7 +153,10 @@ ENUM = {
            "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غائب تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
            "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (بشكل مستقل)", "restricted": "مقيَّد (RESTRICTED)",
            "unverified": "غير متحقَّق منه", "actual": "نتائج فعلية", "demonstration": "بيانات توضيحية",
-           "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي"},
+           "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي",
+           "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل",
+           "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "أخرى", "small": "صغير", "large": "كبير",
+           "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه"},
 }
 
 
@@ -338,8 +358,9 @@ def validate_model(m) -> List[str]:
     if m["summary"]["counts"] != derive_counts(m["findings"]):
         errs.append("summary counts do not match the findings (derive_counts); refusing to render")
     known = set(ids)
-    if not set(m["summary"]["top_priorities"]) <= known or any(not set(r["finding_ids"]) <= known for r in m["recommendations"]):
-        errs.append("top_priorities/recommendations reference unknown finding ids")
+    if not set(m["summary"]["top_priorities"]) <= known or any(not set(r["finding_ids"]) <= known for r in m["recommendations"]) \
+            or any(not set(g["matched_finding_ids"]) <= known for g in m.get("repair_gates", [])):
+        errs.append("top_priorities/recommendations/repair_gates reference unknown finding ids")
     return errs
 
 
@@ -354,11 +375,47 @@ def _title(msg: str, rule: str) -> str:
     return (t[:117] + "...") if len(t) > 120 else t
 
 
-def _matches(f: dict, t: dict) -> bool:
+MATCH_BASIS = ("id", "location", "file_cwe")
+
+
+def _match_tier(f: dict, t: dict) -> Optional[int]:
+    """How a fix-check target relates to a finding: 0 same id; 1 same file, line within 3 and same CWE or rule; 2 same file and CWE.
+    Fix-check target ids are scanner fingerprints and differ from audit finding ids, so id alone is not enough (acceptance D1)."""
     if t.get("id") == f["id"]:
-        return True
-    return t.get("file") == f["file"] and int(t.get("line") or 0) == int(f.get("line") or 0) and t.get("rule") in (f["rule_id"], None) \
-        and str(t.get("cwe", f["cwe"])) == f["cwe"]
+        return 0
+    if not t.get("file") or t.get("file") != f["file"]:
+        return None
+    same_cwe = bool(f["cwe"]) and str(t.get("cwe") or "") == f["cwe"]
+    try:
+        near = abs(int(t.get("line") or 0) - int(f.get("line") or 0)) <= 3
+    except (TypeError, ValueError):
+        near = False
+    if near and (same_cwe or (t.get("rule") and t.get("rule") == f["rule_id"])):
+        return 1
+    return 2 if same_cwe else None
+
+
+def _ref(doc: Optional[dict]) -> Optional[str]:
+    """The source commit a findings document records (merged audits keep it in report_provenance / input_runs), shortened to 12."""
+    run = (doc or {}).get("run") or {}
+    refs = [run.get("source_ref"), (run.get("report_provenance") or {}).get("git_head")] + \
+           [r.get("source_ref") for r in run.get("input_runs") or [] if isinstance(r, dict)]
+    ref = next((str(r) for r in refs if r and isinstance(r, str)), None)
+    return ref[:12] if ref and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", ref) else ref
+
+
+def git_ref(repo: str, timeout: int = 20) -> Optional[dict]:
+    """{'head': short hash, 'branch': name} of a checkout, or None. Same hardened invocation as provenance (no repo hooks or fsmonitor,
+    no global/system config, timeout). Only the hash and branch name leave this function, never a path."""
+    import subprocess  # nosec B404 - fixed git argv through provenance._git, no shell
+    from .provenance import _git
+    try:
+        h, b = _git(["rev-parse", "--short", "HEAD"], repo, timeout), _git(["rev-parse", "--abbrev-ref", "HEAD"], repo, timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if h.returncode or b.returncode or not h.stdout.strip():
+        return None
+    return {"head": h.stdout.strip(), "branch": b.stdout.strip()}
 
 
 def _tool_status(st: str) -> str:
@@ -369,7 +426,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
                 demo: bool = False, lang: str = "en", project_name: Optional[str] = None, isolation_mode: Optional[str] = None,
                 completion: Optional[str] = None, completion_note: Optional[str] = None, assessment_mode: Optional[str] = None,
                 host_platform: str = "unknown", report_id: Optional[str] = None, generated_at: Optional[str] = None,
-                identifiers: Iterable[str] = ()) -> dict:
+                identifiers: Iterable[str] = (), project_version: Optional[str] = None, repo_ref: Optional[dict] = None) -> dict:
     from .findings import validate as validate_findings, trusted_view, to_snapshot
     from .core import analyze, score, Weights
     if lang not in T:
@@ -384,20 +441,40 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
             errs = validate_findings(dict(d))
             if errs:
                 raise ReportError(f"invalid {name} document: " + "; ".join(errs[:3]))
-    raw_confirmed = {f["id"] for f in dict(findings_doc)["findings"] if f.get("verdict") == "confirmed"}
+    raw_confirmed = {f["id"] for d in (findings_doc, baseline_doc) if d is not None for f in dict(d)["findings"] if f.get("verdict") == "confirmed"}
     doc = trusted_view(findings_doc)        # a document not verified in this process cannot carry `confirmed` (same rule as sarif-export)
     base = trusted_view(baseline_doc) if baseline_doc is not None else None
     run = doc.get("run") or {}
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     gen = generated_at or now.isoformat().replace("+00:00", "Z")
     day = gen[:10]
+    # drift per finding follows the SDI snapshots: rejected findings are outside SDI, so they are compared with every baseline id
     base_ids = {f["id"] for f in base["findings"] if f["verdict"] != "rejected"} if base else None
+    base_all = {f["id"] for f in base["findings"]} if base else None
+    cur_ids = {f["id"] for f in doc["findings"]}
 
     fx = fix_report or {}
-    targets = fx.get("targets") or []
-    scanner = str(fx.get("scanner") or "configured scanner")
+    targets = [t for t in fx.get("targets") or [] if isinstance(t, dict)]
+    scanner = str(fx.get("scanner") or L["scanner_default"])
+    # match every fix-check target: current findings, then baseline findings absent now (the corrected one usually is); best tier wins
+    pool = [(f, "current") for f in doc["findings"] if f["verdict"] != "rejected"]
+    if base:
+        pool += [(f, "absent") for f in base["findings"] if f["verdict"] != "rejected" and f["id"] not in cur_ids]
+    gates, hit, absent_hit = [], set(), {}
+    for t in targets:
+        tiers = [((tr, src == "absent"), f, src) for f, src in pool for tr in [_match_tier(f, t)] if tr is not None]
+        top = min((k for k, _, _ in tiers), default=None)          # best tier; a current finding wins a tie with an absent one
+        sel = [(f, src) for k, f, src in tiers if k == top]
+        best = top[0] if top else None
+        for f, src in sel:
+            hit.add(f["id"])
+            if src == "absent":
+                absent_hit[f["id"]] = f
+        gates.append((t, best, [f["id"] for f, _ in sel]))
+    absent_run = (base or {}).get("run") or {}
+
     findings = []
-    for f in doc["findings"]:
+    for f, src in [(f, "current") for f in doc["findings"]] + [(f, "absent") for f in absent_hit.values()]:
         ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
         sev = _SEV.get(f["severity"], "medium")
         confirmed = f["verdict"] == "confirmed" and ev.get("evidence_status") == "verified" and bool(ev.get("evidence_id"))
@@ -413,17 +490,17 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
             notes = L["fp_note"].format(x=f.get("triage_reason", ""))
         elif f["id"] in raw_confirmed and not confirmed:
             notes = L["file_downgrade"]
-        if fx and any(_matches(f, t) for t in targets) and f["verdict"] != "rejected":
+        if fx and f["id"] in hit and f["verdict"] != "rejected":
             approval = L["approval"].format(p=str(fx.get("plan_sha256") or "")[:16]).strip() if fx.get("plan_sha256") else str(fx.get("gate_settings") or "")
             sc = [{"name": scanner, "version": scanner.split(" ")[1] if " " in scanner else "unknown", "result": ""}]
             if fx.get("accepted"):
                 rem.update(status="corrected", approval_scope=approval or None, changed_locations=[f["file"]] if f.get("file") else [])
-                sc[0]["result"] = "absent under scanner"
+                sc[0]["result"] = L["res_absent"]
                 ver.update(status="passed_scoped", scope=str(fx.get("verdict") or "").rstrip(".") + ". " + L["absent"].format(s=scanner), scanners=sc,
-                           tests=[{"name": "project test command", "result": "pass"}] + ([{"name": "security test(s)", "result": "pass"}] if fx.get("test_backed") else []))
+                           tests=[{"name": L["test_cmd"], "result": "pass"}] + ([{"name": L["sec_tests"], "result": "pass"}] if fx.get("test_backed") else []))
             else:
                 rem.update(status="approved", approval_scope=approval or None)
-                sc[0]["result"] = "gate rejected"
+                sc[0]["result"] = L["res_rejected"]
                 ver.update(status="failed", scope=L["gate_failed"].format(x="; ".join(map(str, fx.get("gate_failures") or [])) or str(fx.get("verdict", ""))),
                            scanners=sc)
         rem["notes"] = notes
@@ -437,10 +514,24 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
             "description": f["message"] or f["rule_id"], "locations": loc,
             "impact": str(ev.get("impact") or L["impact"]),
             "recommended_correction": str(ev.get("remediation") or ev.get("recommendation") or ev.get("fix") or L["fix_generic"]),
-            "remediation": rem, "verification": ver, "first_seen": None, "last_seen": str(run.get("started_at") or "")[:10] or None,
-            "drift_state": "unknown" if base_ids is None else ("persistent" if f["id"] in base_ids else "new")})
+            "remediation": rem, "verification": ver, "first_seen": None,
+            "last_seen": str((absent_run if src == "absent" else run).get("started_at") or "")[:10] or None,
+            "drift_state": "absent_under_scanner" if src == "absent" else "unknown" if base_ids is None else
+            ("persistent" if f["id"] in (base_all if f["verdict"] == "rejected" else base_ids) else "new")})
     findings.sort(key=lambda x: (_RANK[x["severity"]], x["remediation"]["status"] not in UNRESOLVED, x["id"]))
     counts = derive_counts(findings)
+    sid = lambda i: re.sub(r"[^A-Za-z0-9._:-]", "-", i)[:80]
+    repair_gates = []
+    for t, best, ids in gates:
+        verdict = str(fx.get("verdict") or ("accepted by the repair gate (scoped check)" if fx.get("accepted") else "rejected by the repair gate")).rstrip(".")
+        tid, tfile = str(t.get("id") or "?"), str(t.get("file") or "?")
+        basis = MATCH_BASIS[best] if best is not None else "none"
+        st = L["gate_matched"].format(id=tid, file=tfile, verdict=verdict, ids=", ".join(map(sid, ids)), basis=label(lang, "match_" + basis)) \
+            if ids else L["gate_unmatched"].format(id=tid, file=tfile, verdict=verdict)
+        repair_gates.append({"target_id": tid, "file": tfile, "line": t["line"] if isinstance(t.get("line"), int) and t["line"] >= 1 else None,
+                             "rule": str(t["rule"]) if t.get("rule") else None, "cwe": str(t["cwe"]) if t.get("cwe") else None,
+                             "result": "passed_scoped" if fx.get("accepted") else "failed", "verdict": verdict,
+                             "match": basis, "matched_finding_ids": [sid(i) for i in ids], "statement": st})
 
     # coverage
     tools = doc.get("tools") or []
@@ -448,6 +539,9 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     limitations = [g["reason"] for g in gaps if g.get("kind") == "limitation" and g.get("reason")]
     from .findings import LIMITATION_GAPS
     limitations += [x for x in LIMITATION_GAPS if x not in limitations]
+    if lang == "ar":                    # the two fixed engine limitation sentences are UI text, not scan data
+        tr = dict(zip(LIMITATION_GAPS, (L["gap_authz"], L["gap_rules"])))
+        limitations = [tr.get(x, x) for x in limitations]
     unchecked = [str(g.get("reason") or g.get("kind")) for g in gaps if g.get("kind") != "limitation"]
     checked = sorted({t["category"] for t in tools if t.get("status") == "ok"})
     units = {"units_total": 0, "units_completed": 0, "units_failed": 0, "units_skipped": 0}
@@ -463,11 +557,15 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         if open_units:
             limitations.append(L["partial_units"].format(n=open_units))
     limitations.append(L["h05"])
-    mode = isolation_mode or ("host" if fx else "unknown")
+    sbx = fx.get("sandbox") if isinstance(fx.get("sandbox"), dict) else {}
+    agent_boxed = bool((sbx.get("scope") or {}).get("agent")) and sbx.get("effective") == "docker"
+    if fx and not agent_boxed:          # fix-check: the agent ran outside the tool; say so in the limitations, whatever the reviewer isolation
+        limitations.append(L["host"])
+    mode = isolation_mode or (("container" if agent_boxed else "host") if fx else "unknown")
     if mode == "os-sandbox":
         from .reviewiso import RESTRICTIONS
         iso = {"mode": mode, "classification": "restricted", "limitations": [L["sandbox"]] + list(RESTRICTIONS)}
-        limitations.append(L["sandbox"])
+        limitations += [L["sandbox"]] + [x for x in RESTRICTIONS if x not in limitations]
     elif mode == "container":
         iso = {"mode": mode, "classification": "unverified", "limitations": [L["container"]]}
     elif mode == "host":
@@ -517,6 +615,10 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
                   absent_under_scanner=len(step.disappeared), comparability="not_comparable" if notes else "comparable",
                   comparability_notes=notes + [L["score_note"]])
 
+    n_rej = sum(f["verdict"] == "rejected" for f in doc["findings"])
+    if n_rej:
+        sd["comparability_notes"].insert(-1, L["sdi_rejected"].format(n=n_rej))
+
     # summary, recommendations, appendix
     unresolved = [f for f in findings if f["remediation"]["status"] in UNRESOLVED]
     st_label = label(lang, status)
@@ -546,14 +648,18 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
                    ("بوابة الإصلاح", "فحوص آلية محددة النطاق على التعديل: غياب النتائج المستهدفة تحت قواعد الماسح المهيأة ونجاح الاختبارات. ليست حكماً على المشروع كله."),
                    ("غائب تحت الماسح", "لم يعد الماسح يبلغ عن النتيجة بالقواعد نفسها؛ وهذا ليس إثباتاً لزوال الضعف."),
                    ("مؤشر الانجراف الأمني (SDI)", "الفرق بين درجات النتائج الموزونة التقديرية لفحصين قابلين للمقارنة.")]
-    name = project_name or os.path.basename(str(run.get("repo_root") or run.get("target") or "").rstrip("/")) or "Unnamed project"
+    name = project_name or os.path.basename(str(run.get("repo_root") or run.get("target") or "").rstrip("/")) or L["unnamed"]
+    cur_ref = _ref(doc)
+    if repo_ref:
+        head = f"{repo_ref['branch']}@{repo_ref['head']}" if repo_ref.get("branch") not in (None, "", "HEAD") else repo_ref["head"]
+        cur_ref = head if not cur_ref or cur_ref.startswith(repo_ref["head"]) or repo_ref["head"].startswith(cur_ref) \
+            else L["head_differs"].format(ref=cur_ref, head=head)
     mode_map = {"quick": "quick", "standard": "standard", "deep": "comprehensive"}
     model = {
         "schema": SCHEMA_ID, "report_id": report_id or str(uuid.uuid4()), "generated_at": gen, "language": lang, "data_class": want,
         "product": {**PRODUCT, "version": __version__, "candidate_commit": None},
-        "assessment": {"title": L["title"], "date": day, "project_name": name, "project_version": None,
-                       "repository_ref": (str(run["source_ref"]) if run.get("source_ref") else None),
-                       "baseline_ref": (str((base.get("run") or {}).get("source_ref")) if base and (base.get("run") or {}).get("source_ref") else None),
+        "assessment": {"title": L["title"], "date": day, "project_name": name, "project_version": project_version or None,
+                       "repository_ref": cur_ref, "baseline_ref": _ref(base) if base else None,
                        "authorized_scope": [str(run.get("scan_root") or ".")], "excluded_scope": excluded,
                        "assessment_mode": assessment_mode or mode_map.get(str((coverage_ledger or {}).get("profile")), "quick"),
                        "host_platform": host_platform, "completion_status": status, "completion_detail": detail},
@@ -562,7 +668,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         "coverage": {**units, "scanners": [{"name": t["tool"], "version": str(t.get("version", "unknown")), "scope": str(run.get("scan_root") or "."),
                                             "status": _tool_status(t.get("status"))} for t in tools],
                      "checked_areas": checked, "unchecked_areas": unchecked, "limitations": limitations, "isolation": iso},
-        "security_drift": sd, "recommendations": recs,
+        "security_drift": sd, "repair_gates": repair_gates, "recommendations": recs,
         "appendix": {"methodology": L["method"],
                      "evidence_index": [{"id": r, "kind": "evidence-record", "redacted_ref": r} for f in findings for r in f["evidence_refs"]],
                      "glossary": [{"term": a, "definition": b} for a, b in (glossary_ar if lang == "ar" else glossary_en)]},

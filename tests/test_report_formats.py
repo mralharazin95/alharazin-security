@@ -547,6 +547,177 @@ class PdfAndCli(unittest.TestCase):
             self.assertIn("DEMONSTRATION DATA", _io.oread(os.path.join(d, "alharazin-report-demo." + e), encoding="utf-8"))
 
 
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Live-acceptance defects (run 20261214-1711-17ad29b): synthetic inputs with the same shapes as the real artifacts.
+import subprocess
+HOST_LINE = "the coding agent ran with the host's own permissions, not isolated by Alharazin Security"
+NO_CHECK = "No repair-gate or verification check was run"
+
+
+def accept_docs():
+    """Before: audit SQLi (id differs from the fix-check target fingerprint) + IDOR + a triage-rejected scanner duplicate present before and
+    after. After: the SQLi is gone. Fix-check target: scanner fingerprint id, other rule, same file/line/CWE. Merged-audit run block
+    without run.source_ref (refs live in report_provenance / input_runs)."""
+    sqli = fnd("dd4a4bd1d07768f2", file="notesapp/db.py", line=24, rule="sql-fstring-search", msg="Search query built with an f-string.")
+    idor = fnd("29d6a7dcc09fa30a", cwe="CWE-639", file="notesapp/app.py", line=52, rule="idor-view-note", msg="Note read without owner check.")
+    dup = fnd("4abb9ad8dd419448", cwe="CWE-798", file="notesapp/payments.py", line=3, rule="stripe-access-token", msg="Possible token.",
+              verdict="rejected", triage_reason="duplicate of the audit finding", category="secrets")
+    run = lambda sha: {"source_ref": None, "report_provenance": {"git_head": sha, "git_dirty": False},
+                       "input_runs": [{"source_ref": sha, "scan_root": "."}]}
+    before = fdoc([sqli, idor, dup], run=run("b72461d4cc764276d75f0906e479fd0be1ec2582"))
+    after = fdoc([copy.deepcopy(idor), copy.deepcopy(dup)], run=run("a1680fc1120326a0b0be6edf4713d01e131cbb3f"))
+    for d in (before, after):
+        del d["run"]["source_ref"]
+    fix = {"mode": "fix-check", "accepted": True, "gate_failures": [], "verdict": VERDICT, "scanner": "Semgrep OSS 1.182.0 ruleset n/a",
+           "plan_sha256": "68" * 32, "test_backed": False,
+           "agent_isolation": "not isolated by Alharazin Security: the host agent ran with the host's own permissions; descendant containment: not observed",
+           "sandbox": {"effective": "docker", "scope": {"tests": True, "scanner": False, "agent": False}},
+           "targets": [{"rule": "sql-text-built-with-string-formatting", "cwe": "CWE-89", "severity": "HIGH", "file": "notesapp/db.py", "line": 24,
+                        "id": "649d0e134e5fef8f"}]}
+    return before, after, fix
+
+
+class AcceptanceDefects(unittest.TestCase):
+    def build(self, after=None, before=None, fix=None, **kw):
+        b, a, x = accept_docs()
+        return RM.build_model(after or a, baseline_doc=before or b, fix_report=fix or x, report_id=RID, generated_at=GEN, **kw)
+
+    def test_d1_accepted_repair_of_absent_baseline_finding_is_reported(self):
+        m = self.build()
+        c = m["summary"]["counts"]
+        self.assertEqual(c, RM.derive_counts(m["findings"]))
+        self.assertEqual(c["by_remediation"]["corrected"], 1)
+        f = next(x for x in m["findings"] if x["id"] == "dd4a4bd1d07768f2")
+        self.assertEqual((f["remediation"]["status"], f["verification"]["status"], f["drift_state"]),
+                         ("corrected", "passed_scoped", "absent_under_scanner"))
+        self.assertEqual(m["repair_gates"][0]["matched_finding_ids"], ["dd4a4bd1d07768f2"])
+        t = RR.render_texts(m, TEXT_FORMATS)
+        for fmt in ("html", "md"):
+            self.assertNotIn(NO_CHECK, t[fmt])
+            self.assertIn("REPAIR GATE ACCEPTED (scope: ", t[fmt])
+            self.assertIn("649d0e134e5fef8f", t[fmt])
+        self.assertEqual(json.loads(t["sarif"])["runs"][0]["properties"]["repair_gates"], m["repair_gates"])
+
+    def test_d1_drift_states_agree_with_sdi(self):
+        m = self.build()
+        sd = m["security_drift"]
+        self.assertEqual((sd["new"], sd["absent_under_scanner"]), (0, 1))
+        live = [f for f in m["findings"] if f["remediation"]["status"] != "false_positive"]
+        self.assertEqual(sum(f["drift_state"] == "new" for f in live), sd["new"])
+        self.assertEqual(sum(f["drift_state"] == "persistent" for f in live), sd["persistent"])
+        self.assertEqual(sum(f["drift_state"] == "absent_under_scanner" for f in m["findings"]), sd["absent_under_scanner"])
+        dup = next(f for f in m["findings"] if f["id"] == "4abb9ad8dd419448")
+        self.assertEqual(dup["drift_state"], "persistent")                    # rejected before and after: not "new"
+        self.assertTrue(any("rejected by triage" in n for n in sd["comparability_notes"]))
+
+    def test_d1_match_tiers(self):
+        b, a, x = accept_docs()
+        a["findings"].append(fnd("cur-sqli-1", file="notesapp/db.py", line=26, rule="other-rule"))   # same file, CWE, line within 3
+        m = self.build(after=a)
+        g = m["repair_gates"][0]
+        self.assertEqual((g["match"], g["matched_finding_ids"]), ("location", ["cur-sqli-1"]))
+        a2 = accept_docs()[1]
+        a2["findings"].append(fnd("cur-sqli-2", file="notesapp/db.py", line=90, rule="other-rule"))  # same file and CWE only
+        b2 = accept_docs()[0]
+        b2["findings"] = [f for f in b2["findings"] if f["cwe"] != "CWE-89"]
+        g2 = self.build(after=a2, before=b2)["repair_gates"][0]
+        self.assertEqual((g2["match"], g2["matched_finding_ids"]), ("file_cwe", ["cur-sqli-2"]))
+        x["targets"][0]["id"] = "29d6a7dcc09fa30a"                                                  # exact id wins
+        self.assertEqual(self.build(fix=x)["repair_gates"][0]["match"], "id")
+
+    def test_d1_unmatched_target_is_still_a_verification_entry(self):
+        b, a, x = accept_docs()
+        x["targets"][0].update(file="notesapp/other.py", cwe="CWE-78", rule="cmd")
+        m = self.build(fix=x)
+        self.assertEqual(m["summary"]["counts"]["by_remediation"]["corrected"], 0)
+        g = m["repair_gates"][0]
+        self.assertEqual(g["matched_finding_ids"], [])
+        self.assertIn("repair gate result for target 649d0e134e5fef8f in notesapp/other.py", g["statement"].lower())
+        self.assertIn("not matched to a listed finding", g["statement"])
+        t = RR.render_texts(m, TEXT_FORMATS)
+        for fmt in ("html", "md"):
+            self.assertNotIn(NO_CHECK, t[fmt])
+            self.assertIn("not matched to a listed finding", t[fmt])
+        ar = RR.render_texts(self.build(fix=x, lang="ar"), ["html"])["html"]
+        self.assertNotIn(RR.H["ar"]["no_verification"], ar)
+        nofix = RR.render_texts(RM.build_model(accept_docs()[1], report_id=RID, generated_at=GEN), ["md"])["md"]
+        self.assertIn(NO_CHECK, nofix)                                                              # only when nothing was supplied
+
+    def test_d6_isolation_and_h05_limitations(self):
+        m = self.build()
+        lim = " ".join(m["coverage"]["limitations"])
+        self.assertIn(HOST_LINE, lim)
+        self.assertIn("Trusted verification (H-05) is restricted", lim)
+        s = self.build(isolation_mode="os-sandbox")
+        lim = s["coverage"]["limitations"]
+        self.assertIn(HOST_LINE, " ".join(lim))
+        self.assertTrue(any("RESTRICTED" in x for x in lim))
+        for r in RESTRICTIONS:
+            self.assertIn(r, lim)
+
+    def test_d6_refs_from_documents(self):
+        a = self.build()["assessment"]
+        self.assertEqual((a["repository_ref"], a["baseline_ref"]), ("a1680fc11203", "b72461d4cc76"))
+
+    def test_d6_cli_repo_host_platform_project_version(self):
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        b, a, x = accept_docs()
+        with tempfile.TemporaryDirectory() as d:
+            repo = os.path.join(d, "repo")
+            os.mkdir(repo)
+            g = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"] + list(args),
+                                             cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+            g("init", "-q")
+            g("checkout", "-q", "-b", "fix/report-test")
+            _io.nofollow_write("x\n", os.path.join(repo, "a.txt"))
+            g("add", "a.txt")
+            g("commit", "-q", "-m", "c")
+            head = g("rev-parse", "--short", "HEAD")
+            for doc in (a,):
+                doc["run"]["report_provenance"]["git_head"] = g("rev-parse", "HEAD")
+            paths = {}
+            for name, obj in (("f", a), ("b", b), ("x", x)):
+                paths[name] = os.path.join(d, name + ".json")
+                _io.jdump(obj, paths[name])
+            out = os.path.join(d, "out")
+            rc = PdfAndCli._cli(self, ["report", "--findings", paths["f"], "--baseline", paths["b"], "--fix-report", paths["x"], "--out", out,
+                                       "--formats", "json,md", "--repo", repo, "--host-platform", "claude-code", "--project-version", "1.2.3"])
+            self.assertEqual(rc, 0)
+            m = _io.jload(os.path.join(out, "alharazin-report.json"))
+            md = _io.oread(os.path.join(out, "alharazin-report.md"), encoding="utf-8")
+        asm = m["assessment"]
+        self.assertEqual(asm["repository_ref"], f"fix/report-test@{head}")
+        self.assertEqual(asm["baseline_ref"], "b72461d4cc76")
+        self.assertEqual((asm["host_platform"], asm["project_version"]), ("claude-code", "1.2.3"))
+        self.assertNotIn(d, json.dumps(m) + md)
+        self.assertNotIn("not recorded", md)
+
+    def test_d6b_arabic_fixed_labels(self):
+        m = self.build(lang="ar", assessment_mode="standard", host_platform="other")
+        h = RR.render_texts(m, ["html"])["html"]
+        title = re.search(r"<title>([^<]*)</title>", h).group(1)
+        self.assertIn(RM.T["ar"]["title"], title)
+        self.assertNotIn(RM.T["en"]["title"], h)
+        for k in ("s2", "s3", "s7", "s9", "s10"):
+            self.assertIn(RR.H["ar"][k], h)
+        for eng in ("project test command", ">standard<", ">other<", "absent under scanner", "gate rejected", "Scanners report what their rules know",
+                    ": unknown"):
+            self.assertNotIn(eng, h)
+        f = next(x for x in m["findings"] if x["id"] == "dd4a4bd1d07768f2")
+        self.assertEqual(f["title"], "Search query built with an f-string.")                      # audit text kept as provided
+
+    @unittest.skipUnless(browser(), "no headless Chromium-family browser on this machine")
+    def test_d6b_arabic_pdf_title_metadata(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = RR.render_all(self.build(lang="ar"), d, ["pdf"])
+            self.assertEqual(res["outputs"][0]["status"], "ok", res)
+            data = _io.oread(os.path.join(d, "alharazin-report.pdf"), "rb")
+        mt = re.search(rb"/Title\s*<([0-9A-Fa-f]+)>", data)
+        self.assertIsNotNone(mt, "Arabic title is stored as a UTF-16 hex string")
+        self.assertIn(RM.T["ar"]["title"], bytes.fromhex(mt.group(1).decode()).decode("utf-16"))
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--write-demo":
         r = RR.render_all(fixture_model(demo=True), sys.argv[2], RR.FORMATS if browser() else TEXT_FORMATS)
