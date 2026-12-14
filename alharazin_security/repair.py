@@ -333,6 +333,8 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
         env.update({k: os.environ[k] for k in DOCKER_CLIENT_ENV if k in os.environ})
     if role == "agent" and not boxed and os.name == "posix":
         return _run_agent_group(argv, cwd, timeout, env, tail)
+    if role == "agent" and not boxed and os.environ.get("ALHARAZIN_REQUIRE_CONTAINMENT") == "1":   # codex-ver1 M-10: every unboxed branch
+        return 126, "refused: descendant containment is required (ALHARAZIN_REQUIRE_CONTAINMENT=1) and this platform has none; use --sandbox-scope all"
     try:
         p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
         return p.returncode, (p.stdout + p.stderr)[-tail:]
@@ -347,16 +349,20 @@ AGENT_LEFTOVER_RC = 125
 # left the process group with setsid() and double-forked, a child of the reaper instead of init. After the agent exits (or times out) the
 # reaper kills and reaps every such descendant until none is left, and reports the agent's exit status and how many were left. The report
 # is one line authenticated with a key the controller passes on a separate pipe, read and closed before the agent starts (RP-01); a /proc
-# entry that cannot be read as anything but "gone" makes containment unproven (RP-02). Residual: a same-user process that may ptrace-attach
-# to the reaper (yama ptrace_scope 0) can still read the key from its memory; containment of a hostile agent needs --sandbox-scope all.
+# entry that cannot be read as anything but "gone" makes containment unproven (RP-02). The reaper makes itself non-dumpable before it reads
+# the key (PR_SET_DUMPABLE 0): its /proc entries become root-owned, so a same-user agent can neither ptrace it nor open its memory, fds or
+# environment, whatever yama's ptrace_scope (RP-01 residual closed for non-root agents; root is out of scope).
 REAPER = r"""
 import ctypes, hmac, os, signal, subprocess, sys, time
 kfd, fd, timeout, argv = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3]), sys.argv[4:]
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(4, 0, 0, 0, 0) != 0:       # PR_SET_DUMPABLE 0 before the key is read: same-user ptrace, /proc/<pid>/mem, fd, environ refused
+    sys.exit(126)
 key = os.read(kfd, 64); os.close(kfd)
 def report(rc, left, ok):
     msg = ("rc=%d left=%d ok=%d" % (rc, left, ok)).encode()
     os.write(fd, b"ALHREAP1 " + msg + b" mac=" + hmac.new(key, msg, "sha256").hexdigest().encode() + b"\n")
-if len(key) != 32 or ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
+if len(key) != 32 or libc.prctl(36, 1, 0, 0, 0) != 0:
     sys.exit(126)
 try:
     p = subprocess.Popen(argv, close_fds=True)
@@ -445,10 +451,31 @@ def _read_report(fd: int, deadline: float) -> bytes:
     return data
 
 
+def containment() -> str:
+    return ("subreaper: descendants that leave the process group (setsid, double fork) are caught" if subreaper_available() else
+            "process group only: a descendant that calls setsid() is NOT contained on this platform (use --sandbox-scope all)")
+
+
 def _run_agent_group(argv: List[str], cwd: str, timeout: int, env: Dict[str, str], tail: int):
-    """Linux: run the agent under REAPER (descendants that escaped the group with setsid are caught). Elsewhere: process group only."""
+    """Linux: run the agent under REAPER (descendants that escaped the group with setsid are caught). Elsewhere: process group only, and
+    with ALHARAZIN_REQUIRE_CONTAINMENT=1 the agent is refused there (fail closed) instead of run with weaker containment."""
     if not subreaper_available():
+        if os.environ.get("ALHARAZIN_REQUIRE_CONTAINMENT") == "1":
+            return 126, "refused: descendant containment is required (ALHARAZIN_REQUIRE_CONTAINMENT=1) but this platform has no subreaper; use --sandbox-scope all"
         return _run_agent_group_pg(argv, cwd, timeout, env, tail)
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    was = libc.prctl(3, 0, 0, 0, 0)                 # PR_GET_DUMPABLE
+    if libc.prctl(4, 0, 0, 0, 0) != 0:               # codex-ver1 H-05: the controller holds the key too; non-dumpable while it does, so a
+        return 126, "refused: the controller could not make itself non-dumpable to protect the reaper key"   # same-user agent cannot
+    try:                                             # ptrace it or read its memory; restored when the round is over (the key is then useless)
+        return _run_agent_reaped(argv, cwd, timeout, env, tail)
+    finally:
+        if was in (1, 2):
+            libc.prctl(4, was, 0, 0, 0)
+
+
+def _run_agent_reaped(argv: List[str], cwd: str, timeout: int, env: Dict[str, str], tail: int):
     key = os.urandom(32)
     kr, kw = os.pipe()
     r, w = os.pipe()
@@ -1501,6 +1528,14 @@ def pr_body(res: dict) -> str:
 HOST_AGENT_ISOLATION = "not isolated by Alharazin Security: the host agent ran with the host's own permissions"
 
 
+def host_agent_isolation(external: bool = False) -> str:
+    """external=True (fix-check): the agent ran outside this tool, so nothing about its processes was contained or observed here; the
+    platform's capability is not evidence about that run (codex-ver1 M-10)."""
+    if external:
+        return HOST_AGENT_ISOLATION + "; descendant containment: not observed (the agent ran outside Alharazin Security, before this check)"
+    return HOST_AGENT_ISOLATION + "; descendant containment: " + containment()
+
+
 def _config_rels(plan: dict) -> List[str]:
     from .fixplan import config_rel
     return [r for r in (config_rel(plan, p) for p in plan.get("config_files", {})) if r]
@@ -1566,12 +1601,12 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
         sb = _dc.replace(sb, role_images={"scanner": cfg.scanner_image})
     ssb = sb if (cfg.sandbox_scope == "all" and sb.effective == "docker") else None
     scope = {"tests": sb.effective == "docker", "scanner": ssb is not None, "agent": False, "agent_network": "host (unboxed)"}
-    result = {"mode": "fix-check", "base": base_sha, "branch": branch, "tip": tip, "agent_isolation": HOST_AGENT_ISOLATION,
+    result = {"mode": "fix-check", "base": base_sha, "branch": branch, "tip": tip, "agent_isolation": host_agent_isolation(external=True),
               "plan_sha256": plan_sha256 if plan is not None else None,
               "gate_settings": "from the authorized plan (strict, not relaxable)" if plan is not None else "from command-line flags (no frozen plan)",
               "sandbox": {"requested": sb.requested, "effective": sb.effective, "label": sb.label(), "reason": sb.reason,
                           "scope_requested": cfg.sandbox_scope, "scope": scope}}
-    ledger.add({"event": "fix_check_start", "base": base_sha, "tip": tip, "branch": branch, "agent_isolation": HOST_AGENT_ISOLATION,
+    ledger.add({"event": "fix_check_start", "base": base_sha, "tip": tip, "branch": branch, "agent_isolation": host_agent_isolation(external=True),
                 "plan_sha256": plan_sha256 if plan is not None else None,
                 "sandbox": sb.label(), "boxed": scope})
     with tempfile.TemporaryDirectory() as tmp:
@@ -1659,7 +1694,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
                                 "diff_sha256": diff_digest, "diff_digest_version": DIGEST_VERSION, "scan_sha256": sha(json.dumps(sorted(new_scan.findings))),
                                 "targets_before": len(targets), "targets_after": len(remaining), "score_after": round(score(new_scan, w), 4),
                                 "security_tests": len(cfg.security_tests), "mutation_check": mutation_ok, "clean_checkout": clean_ok,
-                                "sandbox": sb.label(), "boxed": scope, "agent_isolation": HOST_AGENT_ISOLATION})
+                                "sandbox": sb.label(), "boxed": scope, "agent_isolation": host_agent_isolation(external=True)})
             result.update(accepted=accepted, gate_failures=fails, diff=diff[:20000], diff_lines=sum(a + d for a, d in _numstat(wt).values()),
                           hash=entry["hash"], mutation_check=mutation_ok, clean_checkout=clean_ok, test_backed=bool(cfg.security_tests),
                           repair_induced_drift=round(induced, 4), remaining_targets=len(remaining))

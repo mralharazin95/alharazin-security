@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import tempfile
 import threading
@@ -38,9 +39,10 @@ from .evidence import git_head, tree_hash
 SCHEMA = "alharazin-orchestration/1"
 PACKET_SCHEMA = "alharazin-review-packet/1"
 CLEAN = "reviewed_no_candidate"
-STATES = (CLEAN, "reviewed_candidate", "disputed", "failed", "timeout", "malformed", "budget_skipped", "cancelled", "not_run", "stale_context",
+STATES = (CLEAN, "reviewed_candidate", "disputed", "failed", "timeout", "malformed", "budget_skipped", "cancelled", "provider_limit", "not_run", "stale_context",
           "context_incomplete", "not_selected")
-RETRY_STATES = ("budget_skipped", "cancelled", "not_run", "stale_context")   # one predicate for run, dispatch and ingest (OR-13)
+RETRY_STATES = ("budget_skipped", "cancelled", "not_run", "stale_context", "provider_limit")
+PROVIDER_LIMIT = O.PROVIDER_LIMIT   # one predicate for adapters, run, dispatch and ingest (OR-13, codex-ver1 M-04)
 UNIT_ID = re.compile(r"(?:CU|DFU|BLU|LXU|SXU)-[0-9a-f]{12}|PX-[A-Z]{4}-[0-9a-f]{10}")   # the only ids the planner makes (OR-01)
 PROFILES = {   # coverage profile for derive_units, critic scope, passes
     "quick": {"coverage": "quick", "critic": "candidates", "passes": ()},
@@ -54,7 +56,7 @@ THREAT_MODEL_PATHS = ("THREAT_MODEL.md", "threat-model.md", "docs/THREAT_MODEL.m
 RESULT_KEYS = {"unit_id", "packet_sha256", "result", "reviewed_paths", "candidates", "limitations", "link_evidence"}
 CRITIC_KEYS = {"unit_id", "packet_sha256", "verdict", "missed", "disputed_candidate_ids", "reason"}
 CAND_SHAPE = ('{"file":"rel/path","line":1,"cwe":"CWE-89","severity":"HIGH","rule_id":"short-id","title":"...","message":"...",'
-              '"kind":"vulnerability|hardening","affected_component":"","root_cause":"","lower_trust_principal":"","security_boundary":"",'
+              '"kind":"vulnerability|hardening|primitive","affected_component":"","root_cause":"","lower_trust_principal":"","security_boundary":"",'
               '"affected_resource":"","source_trace":"","preconditions":"","existing_mitigations":"","demonstrated_impact":"",'
               '"validation_limitations":"","reproduction_evidence":"steps or trace, or why none exists yet"}')
 CONTRACT = ('{"unit_id":"<from packet>","packet_sha256":"<from packet>","result":"no_candidate|candidate","reviewed_paths":["rel/path"],'
@@ -97,7 +99,7 @@ def _sha(x) -> str:
     return hashlib.sha256(_canon(x)).hexdigest()
 
 
-def preset_adapter(name: str, model: str = "", codex_bin: str = "") -> O.CommandAdapter:
+def preset_adapter(name: str, model: str = "", codex_bin: str = "", isolation: str = "trusted-host"):
     """An official agent CLI in read-only mode. The CLI keeps its own login state (the user's HOME); read-only is enforced by the CLI's own
     sandbox and, independently, by the read-only workspace copy and the post-run tree hash check."""
     if name not in PRESETS:
@@ -112,16 +114,30 @@ def preset_adapter(name: str, model: str = "", codex_bin: str = "") -> O.Command
     ad.isolation = ("TRUSTED-HOST mode, not OS isolation: host process as the controller's user with the user's real HOME and login state; "
                     "the CLI's own read-only sandbox; workspace is a read-only copy of the packet context whose tree hash is checked after the "
                     "run (the original repository is not re-verified)")
+    if isolation == "os-sandbox":                  # ORCH-1: kernel-enforced Seatbelt profile around the CLI (reviewiso.py)
+        from . import reviewiso as RI
+        exe = os.path.realpath(shutil.which(argv[0]) or argv[0])
+        tools = [os.path.dirname(os.path.dirname(exe)), os.path.dirname(exe)]
+        cfg = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        return RI.SeatbeltAdapter(ad, tools, cfg, config_env="CODEX_HOME" if name == "codex" else None)
+    if isolation != "trusted-host":
+        raise ValueError("isolation must be trusted-host or os-sandbox (containers: agentiso.ContainerAgentAdapter)")
     return ad
 
 
 # ------------------------------------------------------------------------------------------------------------------------- inventory
+TM_MAX = 1 << 20
+
+
 def threat_model(repo: str) -> Dict:
     for rel in THREAT_MODEL_PATHS:
-        data = _read_beneath(repo, rel, 65_536)        # descriptor-based, single-link regular file only (codex-orch2 OR-05/06)
+        data = _read_beneath(repo, rel, TM_MAX + 1)    # descriptor-based, single-link regular file only (codex-orch2 OR-05/06)
+        if data is not None and len(data) > TM_MAX:     # codex-ver1 M-07: never a digest of a prefix presented as the document's
+            return {"status": "too large", "path": rel, "limit_bytes": TM_MAX,
+                    "note": "the threat model is larger than the limit and was not used; reviewers infer trust boundaries from code"}
         if data is not None:
-            return {"status": "provided", "path": rel, "sha256": hashlib.sha256(data).hexdigest(),
-                    "excerpt": data.decode("utf-8", "replace")[:8000], "truncated": len(data) >= 65_536}
+            return {"status": "provided", "path": rel, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+                    "excerpt": data.decode("utf-8", "replace")[:8000], "excerpt_truncated": len(data) > 8000}
     return {"status": "not provided", "searched": list(THREAT_MODEL_PATHS),
             "note": "no threat model was supplied; reviewers infer trust boundaries from code, which is weaker"}
 
@@ -173,6 +189,25 @@ def changed_files(repo: str, base: str, head: str) -> List[str]:
     return sorted(n[len(prefix) + 1:] for n in names if n.startswith(prefix + "/"))   # relative to the reviewed root, outside dropped
 
 
+def _require_tree_is(repo: str, head: str, changed: List[str], out_rel: str = "") -> None:
+    """Differential review reads the working tree, so it must BE the requested head: HEAD resolves to the same commit and no changed file
+    has an uncommitted or untracked modification. Otherwise refused (never a review of other bytes labelled as `head`)."""
+    from . import repair as R
+    def rev(r):
+        p = R.run_git(["rev-parse", "--verify", "--end-of-options", r + "^{commit}"], repo, text=False)
+        if p.returncode != 0:
+            raise ValueError(f"cannot resolve revision {r!r}")
+        return p.stdout.strip()
+    if rev("HEAD") != rev(head):
+        raise ValueError(f"the working tree is not at --head {head!r}: check it out first (the review reads the files on disk)")
+    # round-2 review N-04: packets also carry unchanged files (imports, callers, config), so the WHOLE tree must be the commit, not only
+    # the changed files; the orchestrator's own output folder is the only exception
+    st = [e for e in R.gitz(["status", "--porcelain", "-z", "--untracked-files=all"], repo)
+          if len(e) > 3 and not e[3:].startswith(("sdi-drift-out/", ".alharazin-out/")) and not (out_rel and (e[3:] == out_rel or e[3:].startswith(out_rel + "/")))]
+    if st:
+        raise ValueError(f"the working tree has uncommitted or untracked changes ({len(st)}); commit or stash them so the review matches --head")
+
+
 def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus_paths=(), base: str = "", head: str = "") -> Dict:
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {sorted(PROFILES)}")
@@ -195,6 +230,8 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
         if not (base and head):
             raise ValueError("differential selection needs both --base and --head")
         ch = changed_files(repo, base, head)
+        o = os.path.relpath(os.path.realpath(out), repo).replace(os.sep, "/")
+        _require_tree_is(repo, head, ch, "" if o.startswith("..") else o)        # codex-ver1 M-24: the files read are the requested head's, not whatever is checked out
         py = [c for c in ch if c.endswith(".py") and os.path.isfile(os.path.join(repo, c))]
         scope = set(ch) | set(COV.impact_scope(repo, py, arch)["files"]) if py else set(ch)
         sel["differential"] = {"base": base, "head": head, "changed": ch[:500], "impact_files": len(scope), "scope_files": sorted(scope)[:5000],
@@ -210,6 +247,8 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
         if why:
             u["state"], u["state_reason"] = "not_selected", why
     tm = threat_model(repo)
+    from . import orgcontext as OC
+    org = OC.load(repo, _read_beneath)
     from . import frameworks as FW
     fws = FW.scan(repo)
     state = {"schema": SCHEMA, "repo": repo, "source_revision": git_head(repo) or tree_hash(repo) or "unknown", "profile": profile,
@@ -219,7 +258,7 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
                            "entry_points": len(arch.get("entry_points_ast") or []), "trust_boundaries": arch.get("trust_boundaries") or [],
                            "attack_surface": [{k: e.get(k) for k in ("file", "line", "kind", "function", "authenticated_by", "reaches_sinks")}
                                               for e in (arch.get("entry_points_ast") or [])][:300],
-                           "controls": arch.get("controls"), "threat_model": tm, "analysis_integration": integ,
+                           "controls": arch.get("controls"), "threat_model": tm, "org_context": org, "analysis_integration": integ,
                            "limitations": arch.get("known_limitations", [])},
              "units": units, "packets": {}, "results": {}, "criticism": {}, "log": [], "passes_built": [], "estimate": None}
     for u in units:
@@ -236,7 +275,10 @@ def _context(repo: str, files: List[str], arch: Optional[Dict]) -> Tuple[List[st
     py = [f for f in files if f.endswith(".py")]
     extra = set(COV.impact_scope(repo, py, arch)["files"]) if py else set()
     ctx, size, cut, blobs = [], 0, False, {}
+    from . import reviewiso as RI
     for f in sorted(set(files)) + sorted(extra - set(files)):   # the unit's own files first: they are never the ones cut
+        if RI.is_instruction_file(f):                # a reviewed repository cannot instruct its reviewer (AGENTS.md, CLAUDE.md, ...)
+            continue
         data = _read_beneath(repo, f)
         if data is None:
             continue
@@ -249,6 +291,47 @@ def _context(repo: str, files: List[str], arch: Optional[Dict]) -> Tuple[List[st
         blobs[f] = data
         size += len(data)
     return ctx, cut, blobs
+
+
+CLASS_DOMAINS = {   # unit attack class -> attack-class catalog domains (data/attack_class_catalog): per-unit guidance (matrix row 10)
+    "sql-injection": ("web-app", "api"), "command-injection": ("web-app",), "code-injection": ("web-app",), "template-injection": ("web-app",),
+    "path-traversal": ("web-app",), "ssrf": ("web-app", "cloud-iam"), "unsafe-deserialization": ("web-app", "supply-chain"),
+    "authentication-authorization": ("authz", "authn-session"), "lifecycle": ("business-logic", "data-lifecycle"),
+    "cross-unit-interaction": ("business-logic",), "vulnerability-chain": (), "variant": (), "general-review": ("web-app",),
+    "boundary-review": ("web-app", "api"),
+}
+GUIDANCE_BYTES = 6000
+
+
+def guidance_basis(attack_class: str) -> Dict:
+    """Which catalog domains feed this class's guidance, said explicitly; an unmapped class is reported, never silently given nothing
+    (codex-ver1 L-03: the mapping covers a subset of the catalog's domains)."""
+    doms = CLASS_DOMAINS.get(attack_class)
+    if doms is None and attack_class.startswith("bl-"):
+        doms = ("business-logic",)
+    if doms:
+        return {"mapped": True, "domains": list(doms)}
+    return {"mapped": False, "domains": [], "note": f"no catalog guidance is mapped for attack class {attack_class!r}; the reviewer gets none"}
+
+
+def class_guidance(attack_class: str) -> List[Dict]:
+    """Catalog entries (title, trace) for the unit's attack class, capped at ~6 KB (Cloudflare's per-unit companion size)."""
+    try:
+        cat = A.load_class_catalog().get("classes", {})
+    except (OSError, ValueError):
+        return []
+    doms = CLASS_DOMAINS.get(attack_class)
+    if doms is None and attack_class.startswith("bl-"):
+        doms = ("business-logic",)
+    out, size = [], 0
+    for d in doms or ():
+        for item in cat.get(d, []):
+            e = {"domain": d, "title": item["title"], "trace": item["trace"]}
+            size += len(json.dumps(e))
+            if size > GUIDANCE_BYTES:
+                return out
+            out.append(e)
+    return out
 
 
 def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
@@ -270,7 +353,10 @@ def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
          "source_revision": state["source_revision"], "frameworks": state["inventory"]["frameworks"], "controls": ctl,
          "framework_defaults": fwm,
          "trust_boundaries": tbs, "threat_model": {k: tm[k] for k in tm if k != "searched"},
-         "pass_context": u.get("pass_context") or {}, "output_contract": CONTRACT}
+         "org_context": {k: v for k, v in (state["inventory"].get("org_context") or {"status": "not provided"}).items() if k != "searched"},
+         "pass_context": u.get("pass_context") or {}, "attack_class_guidance": class_guidance(u.get("attack_class", "")),
+         "attack_class_guidance_basis": guidance_basis(u.get("attack_class", "")),
+         "output_contract": CONTRACT}
     p["sha256"] = _sha(p)
     u["context_files"] = ctx
     if cut:
@@ -282,7 +368,25 @@ def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
     return p
 
 
-def prompt_for(p: Dict) -> str:
+INLINE_MAX = 300_000
+
+
+def _inline(blobs: Dict[str, Optional[bytes]]) -> str:
+    """The authorized context files themselves, fenced as data, for reviewers that run without any file access (isolated mode)."""
+    parts = []
+    for f, b in sorted(blobs.items()):
+        if b is not None:
+            parts.append(O._fence(f"file {f}", b.decode("utf-8", "replace")))
+    return ("\nThe complete text of every context file follows (they are ALL the files you may use; do not run commands, the sandbox "
+            "denies file access):\n" + "\n".join(parts) + "\n")
+
+
+def prompt_for(p: Dict, blobs: Optional[Dict[str, Optional[bytes]]] = None) -> str:
+    if blobs is not None:
+        return (O.PRE + "Role: unit reviewer (read-only, isolated). Review ONLY the context files given inline below. "
+                "Echo unit_id and packet_sha256 exactly. List every file you used in reviewed_paths; result no_candidate is a claim "
+                "that you reviewed the unit's own files and found nothing reportable. For a chain, give link_evidence for every link.\n" +
+                O._fence("packet", json.dumps(p, indent=1)) + _inline(blobs) + "\n" + O._contract(CONTRACT))
     return (O.PRE + "Role: unit reviewer (read-only). Review ONLY the files in the current directory, which are this packet's context files. "
             "Echo unit_id and packet_sha256 exactly. List every file you actually read in reviewed_paths; result no_candidate is a claim "
             "that you reviewed the unit's own files and found nothing reportable. For a chain, give link_evidence for every link.\n" +
@@ -293,28 +397,52 @@ def critic_packet(state: Dict, uid: str) -> Dict:
     p, r = state["packets"][uid], state["results"][uid]
     c = {"schema": PACKET_SCHEMA + "+critic", "reviewed_packet_sha256": p["sha256"], "source_revision": p["source_revision"], "unit": p["unit"], "question": p["question"],
          "context_files": p["context_files"], "reviewer_result": {k: r["doc"].get(k) for k in ("result", "reviewed_paths", "limitations")},
+         # codex-ver1 M-07: the critic judges with the same evidence the reviewer had
+         **{k: p.get(k) for k in ("threat_model", "org_context", "framework_defaults", "attack_class_guidance", "pass_context", "controls",
+                                  "trust_boundaries", "frameworks")},
          "reviewer_candidates": [{k: x.get(k) for k in ("id", "file", "line", "cwe", "title", "source_trace", "root_cause")} for x in r["candidates"]],
          "output_contract": CRITIC_CONTRACT}
     c["sha256"] = _sha(c)
     return c
 
 
-def critic_prompt(c: Dict) -> str:
-    return (O.PRE + "Role: independent critic (read-only). Another reviewer answered this unit. Re-read the code in the current directory and "
+def critic_prompt(c: Dict, blobs: Optional[Dict[str, Optional[bytes]]] = None) -> str:
+    where = "given inline below" if blobs is not None else "in the current directory"
+    return (O.PRE + f"Role: independent critic (read-only). Another reviewer answered this unit. Re-read the code {where} and "
             "challenge it: candidates that are wrong (list their ids in disputed_candidate_ids) and weaknesses it missed (in missed, full "
             "candidate shape). verdict agree only if you would sign the same answer. Echo unit_id and packet_sha256 (this critic packet's).\n" +
-            O._fence("critic_packet", json.dumps(c, indent=1)) + "\n" + O._contract(CRITIC_CONTRACT))
+            O._fence("critic_packet", json.dumps(c, indent=1)) + (_inline(blobs) if blobs is not None else "") + "\n" + O._contract(CRITIC_CONTRACT))
 
 
 # ------------------------------------------------------------------------------------------------------------------------- validation
-def _candidates(raw, repo: str, ctx: List[str], rev: str, who: str) -> Tuple[List[Dict], List[str]]:
+MAX_CANDIDATES = 50
+CAND_KEYS = frozenset(json.loads(CAND_SHAPE))
+
+
+def _candidates(raw, repo: str, ctx: List[str], rev: str, who: str, reviewed: Optional[List[str]] = None) -> Tuple[List[Dict], List[str]]:
+    """Every candidate is checked against the one advertised shape; nothing is silently dropped (codex-ver1 M-06)."""
     if not isinstance(raw, list) or not all(isinstance(c, dict) for c in raw):
         return [], ["candidates must be a list of objects"]
+    if len(raw) > MAX_CANDIDATES:
+        return [], [f"more than {MAX_CANDIDATES} candidates in one reply: the reply is rejected, not truncated"]
     ok, errs = [], []
-    for i, c in enumerate(raw[:50]):
+    for i, c in enumerate(raw):
+        shape = []
+        if set(c) - CAND_KEYS:
+            shape.append(f"unexpected fields {sorted(set(c) - CAND_KEYS)[:3]}")
+        if CAND_KEYS - set(c):
+            shape.append(f"missing fields {sorted(CAND_KEYS - set(c))[:3]}")
+        if not isinstance(c.get("line"), int) or isinstance(c.get("line"), bool):
+            shape.append("line must be an integer")
+        if reviewed is not None and c.get("file") not in reviewed:
+            shape.append("file is not in reviewed_paths (a candidate must come from a file the reviewer says it read)")
+        if shape:
+            errs.append(f"candidates[{i}]: " + "; ".join(shape)[:300])
+            continue
         c = dict(c)
         c["source_revision"] = rev                           # stamped here, never taken from the agent
-        why = O.check_candidate(c, repo) + O.missing_required(c)
+        prim = c.get("kind") == "primitive"                  # a capability that is not itself exploitable (matrix row 14); chains use it
+        why = O.check_candidate(dict(c, kind="vulnerability") if prim else c, repo) + O.missing_required(c)
         if c.get("file") not in ctx:
             why.append("file is not one of the packet's context files")
         if why:
@@ -354,7 +482,7 @@ def validate_result(doc, p: Dict, repo: str, who: str) -> Tuple[str, List[str], 
         errs.append("a no_candidate claim must list every one of the unit's own files in reviewed_paths")
     if not isinstance(doc.get("limitations", ""), str):
         errs.append("limitations must be a string")
-    cands, cerr = _candidates(doc.get("candidates", []), repo, p["context_files"], p["source_revision"], who)
+    cands, cerr = _candidates(doc.get("candidates", []), repo, p["context_files"], p["source_revision"], who, rp)
     errs += cerr
     if doc.get("result") == "candidate" and not cands:
         errs.append("result candidate without a valid candidate")
@@ -494,8 +622,9 @@ def _materialize(dfd: int, blobs: Dict[str, Optional[bytes]], fmode: int = 0o600
             os.close(cur)
 
 
-def _ctx_snapshot(repo: str, files: List[str]) -> Tuple[str, str]:
-    """(fresh private directory holding exactly the packet's context files, digest of the bytes copied)."""
+def _ctx_snapshot(repo: str, files: List[str]) -> Tuple[str, str, Dict[str, Optional[bytes]]]:
+    """(fresh private directory holding exactly the packet's context files, digest of the bytes copied, those bytes). The repository is read
+    once: the workspace, the digest check and an inline prompt all come from the same bytes (codex-ver1 H-02)."""
     blobs, dig = _ctx_blobs(repo, files)
     d = tempfile.mkdtemp(prefix="alh-packet-")
     dfd = os.open(d, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -503,7 +632,7 @@ def _ctx_snapshot(repo: str, files: List[str]) -> Tuple[str, str]:
         _materialize(dfd, blobs)
     finally:
         os.close(dfd)
-    return d, dig
+    return d, dig, blobs
 
 
 def _state_from_entry(entry: Dict) -> str:
@@ -513,33 +642,61 @@ def _state_from_entry(entry: Dict) -> str:
         return "cancelled"
     if entry.get("skipped") == "stale_context":
         return "stale_context"
+    if entry.get("skipped") == "inline_too_large":
+        return "context_incomplete"
+    if entry.get("skipped") == "provider_limit":
+        return "provider_limit"
     if not entry.get("ok"):
+        if PROVIDER_LIMIT.search(str(entry.get("error", ""))):
+            return "provider_limit"                     # the provider refused (quota/rate): retryable later, never clean
         return "timeout" if "timed out" in str(entry.get("error", "")) else "failed"
     return ""
 
 
 def execute(state: Dict, role: str, adapter, parallel: int = 4, max_invocations: Optional[int] = None, timeout: int = 900,
-            cancel: Optional[threading.Event] = None, only: Optional[List[str]] = None) -> Dict:
+            cancel: Optional[threading.Event] = None, only: Optional[List[str]] = None, require_isolation: bool = False,
+            out: Optional[str] = None) -> Dict:
     """Run every pending packet of `role` (reviewer|critic) through `adapter`, at most `parallel` at a time. Results are merged in unit order."""
     if not isinstance(parallel, int) or isinstance(parallel, bool) or not 1 <= parallel <= MAX_PARALLEL:
         raise ValueError(f"parallel must be an integer from 1 to {MAX_PARALLEL}")
+    from . import reviewiso as RI
+    RI.require(adapter, require_isolation or bool(state.get("require_isolation")))
+    if require_isolation:                          # M-01: the policy is persisted; later dispatch/ingest of this state is refused too
+        state["require_isolation"] = True
+    iso_class = RI.classify(adapter)
     todo = pending(state, role, only)
+    from . import budget as B
+    room = B.remaining(state)
+    if room is not None:                           # the authorized budget is a hard cap: never exceeded without a new authorization
+        max_invocations = room if max_invocations is None else min(max_invocations, room)
     slots, log = Slots(max_invocations), state["log"]
     t0 = time.time()
+    resv = _reserve(state, out, len(todo) if max_invocations is None else min(len(todo), max_invocations), role)
+
+    inline = bool(getattr(adapter, "inline_context", False))
+    tripped = threading.Event()                      # circuit breaker: once the provider reports a usage/rate limit, start nothing more
 
     def one(uid: str):
         pk = state["packets"][uid] if role == "reviewer" else critic_packet(state, uid)
-        text = prompt_for(pk) if role == "reviewer" else critic_prompt(pk)
-        snap, dig = _ctx_snapshot(state["repo"], pk["context_files"])
+        snap, dig, read = _ctx_snapshot(state["repo"], pk["context_files"])
+        blobs = read if inline else None            # isolated reviewers get the digested bytes inline and no file access at all
+        text = (prompt_for(pk, blobs) if role == "reviewer" else critic_prompt(pk, blobs))
         holder: List[Dict] = []
+        raw: List[str] = []
         try:
-            if dig != state["packets"][uid]["context_digest"]:
+            if tripped.is_set():
+                doc, holder = None, [{"role": f"{role}:{uid}", "ok": False, "skipped": "provider_limit",
+                                      "error": "not started: the provider reported a usage or rate limit earlier in this run"}]
+            elif blobs is not None and sum(len(b or b"") for b in blobs.values()) > INLINE_MAX:   # fail closed, never an empty prompt
+                doc, holder = None, [{"role": f"{role}:{uid}", "ok": False, "skipped": "inline_too_large",
+                                      "error": f"context larger than {INLINE_MAX} bytes cannot be given to an isolated reviewer"}]
+            elif dig != state["packets"][uid]["context_digest"]:
                 doc, holder = None, [{"role": f"{role}:{uid}", "ok": False, "skipped": "stale_context",
                                       "error": "the source changed since planning (context digest differs); re-plan"}]
             else:
                 try:
                     doc = O._call(adapter, f"{role}:{uid}", text, snap, timeout, slots, [], sink=holder, cancel=cancel,
-                                  subject={"unit_id": uid, "packet_sha256": pk["sha256"], "context_digest": dig})
+                                  subject={"unit_id": uid, "packet_sha256": pk["sha256"], "context_digest": dig}, raw_sink=raw)
                 except Exception as e:   # one reviewer's failure never stops the others
                     doc, holder = None, [{"role": f"{role}:{uid}", "ok": False, "error": f"invocation raised {type(e).__name__}"}]
                 if cancel is not None and cancel.is_set() and holder and "skipped" not in holder[-1]:   # OR-11: in-flight result discarded
@@ -548,8 +705,17 @@ def execute(state: Dict, role: str, adapter, parallel: int = 4, max_invocations:
         finally:
             shutil.rmtree(snap, ignore_errors=True)
         entry = holder[-1] if holder else {"role": f"{role}:{uid}", "ok": False, "error": "no log entry"}
+        if not entry.get("ok") and PROVIDER_LIMIT.search(str(entry.get("error", ""))):
+            tripped.set()
         entry["started_offset_s"] = round(time.time() - t0 - float(entry.get("duration_s") or 0), 2)
         entry["provenance"] = "orchestrator-launched"
+        entry["isolation_class"] = iso_class
+        if out and raw and "invocation_id" in entry:      # every raw reply is preserved next to the state
+            rfd = _out_fd(out, "replies", role)
+            try:
+                _write_at(rfd, f"{uid}.{entry['invocation_id']}.txt", raw[-1])
+            finally:
+                os.close(rfd)
         return uid, pk, doc, entry
 
     if parallel == 1 or len(todo) <= 1:
@@ -560,9 +726,36 @@ def execute(state: Dict, role: str, adapter, parallel: int = 4, max_invocations:
     for uid, pk, doc, entry in done:
         log.append(entry)
         _record(state, role, uid, pk, doc, entry, entry.get("adapter") or getattr(adapter, "name", "?"))
+    _release(state, resv)                            # the log entries now carry the spending
     state.setdefault("runs", []).append({"role": role, "adapter": getattr(adapter, "name", "?"), "parallel": parallel, "items": len(todo),
                                          "wall_s": round(time.time() - t0, 2), "invocation_s": round(sum(float(e.get("duration_s") or 0) for _, _, _, e in done), 2)})
     return state
+
+
+UNKNOWN_MODELS = ("", "cli-default", "none", "?", "unknown", "test-double")
+VENDOR_FAMILIES = {"openai": ("gpt", "chatgpt", "codex", "davinci", "o"),          # "o": o1, o3, o4-mini (split at the digit) "anthropic": ("claude",), "google": ("gemini", "gemma", "palm"),
+                   "meta": ("llama",), "mistral": ("mistral", "mixtral", "codestral"), "deepseek": ("deepseek",), "qwen": ("qwen",)}
+
+
+def model_identity(model, provider) -> Optional[List[str]]:
+    """[provider, model family] from the invocation record, or None when the model is not known (host-dispatch, a CLI default). Adapter
+    names are labels and say nothing about the model (codex-ver1 M-05)."""
+    m, p = str(model or "").strip().lower(), str(provider or "").strip().lower()
+    if m in UNKNOWN_MODELS:
+        return None
+    m = m.rsplit("/", 1)[-1]                                   # openai/gpt-5 -> gpt-5
+    m = re.sub(r"^(?:[a-z]{2}\.)?(?:anthropic|openai|google|meta|mistral|amazon|cohere)\.", "", m)   # (us.)anthropic.claude-... -> claude-...
+    fam = re.split(r"[-_.:/ \d]", m, maxsplit=1)[0] or m
+    vendor = next((v for v, fams in VENDOR_FAMILIES.items() if fam in fams), fam)
+    return [p, vendor]                                         # round-2 review N-05: independence is between vendors' model families
+
+
+def independent(a, b) -> Optional[bool]:
+    """True only for two KNOWN, different model families; False for the same family (whatever the adapter names); None (unverified) when either
+    is unknown."""
+    if not a or not b:
+        return None
+    return a[1] != b[1]
 
 
 def _record(state: Dict, role: str, uid: str, pk: Dict, doc, entry: Dict, who: str) -> None:
@@ -575,6 +768,7 @@ def _record(state: Dict, role: str, uid: str, pk: Dict, doc, entry: Dict, who: s
             st, errs, cands = validate_result(doc, pk, state["repo"], f"{who}:{uid}")
             state["results"][uid] = {"state": st, "errors": errs, "candidates": cands, "doc": doc if st != "malformed" else {},
                                      "invocation": entry.get("invocation_id", ""), "packet_sha256": pk["sha256"], "provenance": entry.get("provenance")}
+        state["results"][uid]["model_identity"] = model_identity(entry.get("model"), entry.get("provider"))
         u["state"] = state["results"][uid]["state"]
         u["candidate_ids"] = [c["id"] for c in state["results"][uid]["candidates"]]
         u["reviewer"] = who
@@ -587,7 +781,8 @@ def _record(state: Dict, role: str, uid: str, pk: Dict, doc, entry: Dict, who: s
         state["criticism"][uid] = {"verdict": verdict, "errors": errs, "missed": missed, "by": who, "packet_sha256": pk["sha256"],
                                    "disputed": list(doc.get("disputed_candidate_ids", [])) if verdict != "malformed" else [],
                                    "reason": str(doc.get("reason", ""))[:1000] if isinstance(doc, dict) else "", "provenance": entry.get("provenance"),
-                                   "independent_of_reviewer": who.split(":")[0] != str(u.get("reviewer", "")).split(":")[0]}
+                                   "model_identity": model_identity(entry.get("model"), entry.get("provider")),
+                                   "independent_of_reviewer": independent(rv.get("model_identity"), model_identity(entry.get("model"), entry.get("provider")))}
         if rv["state"] == CLEAN and (verdict == "disagree" or missed):
             u["state"], u["state_reason"] = "disputed", "the independent critic disagreed with the clean claim or found a missed weakness"
 
@@ -604,10 +799,18 @@ def pending(state: Dict, role: str, only: Optional[List[str]] = None) -> List[st
 
 
 # ------------------------------------------------------------------------------------------------------------------------- host dispatch
-def dispatch(state: Dict, out: str, role: str) -> List[str]:
+def dispatch(state: Dict, out: str, role: str, require_isolation: bool = False) -> List[str]:
     """Write prompt and read-only context per pending packet for the host agent's own reviewers. Every path below the output directory is
     created, written and removed through descriptors (codex-orch2 OR-02). Returns the unit ids dispatched."""
+    from . import reviewiso as RI
+    RI.require("trusted-host", require_isolation or bool(state.get("require_isolation")))   # host-dispatch is not independently enforced
     todo = pending(state, role)
+    from . import budget as B
+    room = B.remaining(state)
+    capped = []
+    if room is not None and len(todo) > room:      # host-dispatched reviews consume the authorized budget too
+        todo, capped = todo[:room], todo[room:]
+    resv = _reserve(state, out, len(todo), role + "-dispatch")
     bfd = _out_fd(out, "dispatch", role)
     sent = []
     try:
@@ -637,7 +840,10 @@ def dispatch(state: Dict, out: str, role: str) -> List[str]:
             sent.append(uid)
     finally:
         os.close(bfd)
-    state.setdefault("dispatched", {})[role] = {"units": sent, "dir": os.path.join(out, "dispatch", role), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    state.setdefault("dispatched", {})[role] = {"units": sent, "dir": os.path.join(out, "dispatch", role), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                                "not_dispatched_budget": capped}
+    state.setdefault("dispatch_history", []).append({"role": role, "units": sent})
+    _release(state, resv)
     return sent
 
 
@@ -680,6 +886,8 @@ def _rmtree_at(pfd: int, name: str) -> None:
 
 def ingest(state: Dict, out: str, role: str, adapter_name: str = "host-dispatch") -> Dict:
     """Read raw replies saved as dispatch/<role>/<unit>/reply.txt. A missing reply leaves the unit not_run; a bad one is malformed."""
+    from . import reviewiso as RI
+    RI.require("trusted-host", bool(state.get("require_isolation")))      # M-01: host replies cannot enter an isolation-required run
     try:
         bfd = _io_open_dir(os.path.join(out, "dispatch", role))
     except OSError as e:
@@ -704,6 +912,7 @@ def _ingest_at(state: Dict, bfd: int, role: str, adapter_name: str) -> None:
         except OSError:
             ufd = -1
         entry = {"role": f"{role}:{uid}", "adapter": adapter_name, "provenance": "host-reported (the orchestrator did not launch this invocation)",
+                 "isolation_class": "trusted-host",
                  "subject": {"unit_id": uid, "packet_sha256": pk["sha256"]}}
         data = _read_beneath(ufd, "reply.txt", O.MAX_OUTPUT + 1) if ufd >= 0 else None
         if data is None and (ufd < 0 or not _exists_at(ufd, "reply.txt")):
@@ -747,8 +956,9 @@ def _exists_at(dfd: int, name: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------------------------- passes
-def build_passes(state: Dict, which=None) -> List[str]:
-    """Derive pass units from facts and results so far, add packets. Idempotent (deterministic ids)."""
+def build_passes(state: Dict, which=None, second_limit: Optional[int] = None) -> List[str]:
+    """Derive pass units from facts and results so far, add packets. Idempotent (deterministic ids). The ranked second pass is limited to
+    `second_limit` units and never beyond the remaining authorized budget (budget.py)."""
     which = tuple(which) if which else PROFILES[state["profile"]]["passes"]
     arch = A.recon(state["repo"])
     cands = all_candidates(state)
@@ -759,32 +969,73 @@ def build_passes(state: Dict, which=None) -> List[str]:
         elif name == "lifecycle":
             made += P.lifecycle(state["repo"], arch)
         elif name == "cross-unit":
-            made += P.cross_unit(state["units"])
+            made += P.cross_unit(state["units"], state["packets"],
+                                 {uid for uid, c in state["criticism"].items() if c.get("missed")})
         elif name == "chain":
             made += P.chains(correlate(cands))
         elif name == "variant":
             made += P.variant(state["repo"], correlate(cands))
+        elif name == "parser-misuse":
+            made += P.parser_misuse(state["repo"], arch)
+        elif name == "second-pass":
+            from . import budget as B
+            room = B.remaining(state)
+            lim = second_limit if second_limit is not None else max(1, len([u for u in state["units"] if u.get("pass") == "unit"]) // 4)
+            if room is not None:
+                lim = min(lim, room // 2)          # a second-pass unit costs a reviewer and a critic
+            made += P.rank_second(state, max(0, lim))
         else:
             raise ValueError(f"unknown pass {name!r}")
-    have = {u["id"] for u in state["units"]}
+    ok, outside = admit(state, made)
+    if outside:
+        state.setdefault("pass_units_outside_selection", []).extend(outside)
     added = []
-    allowed = selected_files(state)
-    fc = state["selection"].get("focus_classes") or []
-    for u in made:
-        if u["id"] in have:
-            continue
-        if allowed is not None and not set(u["files"]) <= allowed:
-            state.setdefault("pass_units_outside_selection", []).append(u["id"])
-            continue
-        if fc and u["attack_class"] not in fc and not (u["pass"] == "chain" and "vulnerability-chain" in fc) and not (u["pass"] == "variant" and "variant" in fc):
-            state.setdefault("pass_units_outside_selection", []).append(u["id"])
-            continue
+    for u in ok:
         u["state"] = "not_run"
         state["units"].append(u)
         make_packet(state, u, arch)
         added.append(u["id"])
     state["passes_built"] = sorted(set(state.get("passes_built", [])) | set(which))
+    for name in which:                               # round-2 review N-02: what a result-dependent pass was built from
+        state.setdefault("passes_inputs", {})[name] = _pass_inputs(state, name)
     return added
+
+
+RESULT_DEPENDENT_PASSES = ("chain", "variant", "cross-unit")
+
+
+def _pass_inputs(state: Dict, name: str) -> str:
+    """Digest of the results a pass is derived from: a chain/variant/cross-unit pass built before (or without) the current results is stale
+    and counts as not built (round-2 review N-02)."""
+    if name in ("chain", "variant"):
+        basis = sorted(g["group_id"] for g in correlate(all_candidates(state)))
+    elif name == "cross-unit":
+        basis = sorted([[u["id"], u["state"]] for u in state["units"] if u.get("pass", "unit") == "unit"] +
+                       [["missed", uid] for uid, c in state["criticism"].items() if c.get("missed")])
+    else:
+        return ""
+    return _sha(basis)
+
+
+def admit(state: Dict, made: List[Dict]) -> Tuple[List[Dict], List[str]]:
+    """(pass units the user's selection admits and that do not exist yet, ids left outside the selection). One rule for build_passes and for
+    the estimator, so the estimate counts what would really be built (codex-ver1 M-03)."""
+    have = {u["id"] for u in state["units"]}
+    allowed = selected_files(state)
+    fc = state["selection"].get("focus_classes") or []
+    ok, outside, seen = [], [], set()
+    for u in made:
+        if u["id"] in have or u["id"] in seen:
+            continue
+        seen.add(u["id"])
+        if allowed is not None and not set(u["files"]) <= allowed:
+            outside.append(u["id"])
+            continue
+        if fc and u["attack_class"] not in fc and not (u["pass"] == "chain" and "vulnerability-chain" in fc) and not (u["pass"] == "variant" and "variant" in fc):
+            outside.append(u["id"])
+            continue
+        ok.append(u)
+    return ok, outside
 
 
 def selected_files(state: Dict) -> Optional[set]:
@@ -815,21 +1066,41 @@ def all_candidates(state: Dict) -> List[Dict]:
     return out
 
 
+SEV_ORDER = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
+
+
 def correlate(cands: List[Dict], window: int = 3) -> List[Dict]:
-    """Merge reports of the same weakness (same file and CWE, lines within `window`). Every reporter and original id is kept."""
+    """Merge reports of the same weakness (same file and CWE, lines within `window`). Every reporter, original id and member kind is kept.
+    Same rules as variants.correlate: rejected records are excluded. A group's kind is its members' common kind or `mixed`, its severity the
+    highest member's, so input order never changes the classification (codex-ver1 M-25)."""
     groups: List[Dict] = []
-    for c in sorted(cands, key=lambda x: (x["file"], x["cwe"], x["line"], x["id"])):
+    for c in sorted((c for c in cands if c.get("verdict") != "rejected"), key=lambda x: (x["file"], x["cwe"], x["line"], x["id"])):
         g = next((g for g in groups if g["file"] == c["file"] and g["cwe"] == c["cwe"] and abs(g["line"] - c["line"]) <= window), None)
         if g is None:
             g = {"group_id": "grp-" + hashlib.sha256(f"{c['file']}|{c['cwe']}|{c['line']}".encode()).hexdigest()[:10], "file": c["file"],
-                 "line": c["line"], "cwe": c["cwe"], "title": c.get("title", ""), "severity": c.get("severity", ""), "kind": c.get("kind", "vulnerability"),
+                 "line": c["line"], "cwe": c["cwe"], "title": c.get("title", ""), "severity": "", "kind": "",
                  "verdict": "needs_validation", "members": [], "reporters": [], "units": [], "critic_disputed": False}
             groups.append(g)
-        g["members"].append({k: c.get(k) for k in ("id", "line", "title", "discovered_by", "unit_id", "source_trace", "found_by_critic")})
+        g["members"].append({k: c.get(k) for k in ("id", "line", "title", "discovered_by", "unit_id", "source_trace", "found_by_critic", "kind", "severity")})
+        g["members"][-1]["kind"] = c.get("kind") or "vulnerability"
         g["reporters"] = sorted(set(g["reporters"]) | {str(c.get("discovered_by"))})
         g["units"] = sorted(set(g["units"]) | {c["unit_id"]})
         g["critic_disputed"] = g["critic_disputed"] or bool(c.get("critic_disputed"))
+    for g in groups:
+        kinds = {m["kind"] for m in g["members"]}
+        g["kind"] = kinds.pop() if len(kinds) == 1 else "mixed"
+        g["severity"] = max((str(m.get("severity") or "") for m in g["members"]), key=lambda v: SEV_ORDER.get(v.upper(), -1))
     return groups
+
+
+def _in_context_ref(ev: str, ctx: set, repo: str) -> bool:
+    """True when `ev` names file:line for a file in `ctx` and a line that exists in it."""
+    for f, ln in re.findall(r"([\w./-]+\.\w+):(\d+)", ev):
+        if f in ctx:
+            data = _read_beneath(repo, f)
+            if data is not None and 1 <= int(ln) <= data.count(b"\n") + 1:
+                return True
+    return False
 
 
 def account(state: Dict) -> Dict:
@@ -838,7 +1109,7 @@ def account(state: Dict) -> Dict:
     selected = [u for u in units if u["state"] != "not_selected"]
     clean = [u for u in selected if u["state"] == CLEAN]
     uncrit = [u["id"] for u in clean if (state["criticism"].get(u["id"]) or {}).get("verdict") != "agree"
-              or not (state["criticism"].get(u["id"]) or {}).get("independent_of_reviewer")]
+              or (state["criticism"].get(u["id"]) or {}).get("independent_of_reviewer") is not True]
     open_ = [u["id"] for u in selected if u["state"] not in (CLEAN, "reviewed_candidate")]
     by_pass: Dict[str, Dict[str, int]] = {}
     for u in units:
@@ -851,46 +1122,40 @@ def account(state: Dict) -> Dict:
             r = state["results"][u["id"]]
             le = (r.get("doc") or {}).get("link_evidence") or [] if r["state"] in (CLEAN, "reviewed_candidate") else []
             links = (u.get("pass_context") or {}).get("links", [])
-            held = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and str(x.get("evidence", "")).strip()}
-            status = "supported-links (not confirmed)" if links and all(l["id"] in held for l in links) and state["results"][u["id"]]["state"] == "reviewed_candidate" else "speculative"
+            ctx = set((state["packets"].get(u["id"]) or {}).get("context_files", []))
+            asserted = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and str(x.get("evidence", "")).strip()}
+            # codex-ver1 M-26: support needs a file:line inside the chain unit's context in each link's evidence; anything else is only asserted
+            held = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and _in_context_ref(str(x.get("evidence", "")), ctx, state["repo"])}
+            reviewed = links and state["results"][u["id"]]["state"] == "reviewed_candidate"
+            status = ("supported-links (not confirmed)" if reviewed and all(l["id"] in held for l in links) else
+                      "reviewer-asserted (no in-context reference; not confirmed)" if reviewed and all(l["id"] in asserted for l in links) else "speculative")
             chains.append({"unit_id": u["id"], "links": [l["id"] for l in links], "status": status})
+    # codex-ver1 H-06: coverage is complete only when the authorized profile's mandatory stages ran: its passes were built and every unit it
+    # criticises has a critique (critic scope "all": every reviewed unit; "candidates": every unit with candidates)
+    prof = PROFILES.get(state.get("profile"), {})
+    scope = prof.get("critic")
+    need_crit = [u["id"] for u in selected if u["state"] in (CLEAN, "reviewed_candidate", "disputed")
+                 and (scope == "all" or (scope == "candidates" and u["state"] != CLEAN))
+                 and not (state["criticism"].get(u["id"]) or {}).get("verdict") in ("agree", "disagree")]
+    built = set(state.get("passes_built", []))
+    stale = {n for n in built & set(RESULT_DEPENDENT_PASSES) if (state.get("passes_inputs") or {}).get(n) != _pass_inputs(state, n)}
+    pending_stages = {"critics": need_crit, "passes": sorted(set(prof.get("passes", ())) - (built - stale)),
+                      "stale_passes": sorted(stale & set(prof.get("passes", ())))}
     return {"unit_counts": counts, "selected": len(selected), "by_pass": by_pass, "open_units": open_,
-            "clean_without_independent_agreement": uncrit,
-            "coverage_status": "complete" if not open_ and selected else "incomplete",
+            "clean_without_independent_agreement": uncrit, "mandatory_pending": pending_stages,
+            "coverage_status": "complete" if not open_ and selected and not need_crit and not pending_stages["passes"] else "incomplete",
             "candidate_groups": groups, "candidates_total": sum(len(g["members"]) for g in groups), "chains": chains,
-            "invocations": {"logged": len(state["log"]), "orchestrator_launched": sum(1 for e in state["log"] if e.get("provenance") == "orchestrator-launched"),
+            "invocations": {"logged": len(state["log"]), "orchestrator_launched": sum(1 for e in state["log"] if e.get("provenance") == "orchestrator-launched" and (e.get("invocation_id") or "skipped" not in e)),   # same predicate as budget.used (N-11)
                             "host_reported": sum(1 for e in state["log"] if str(e.get("provenance", "")).startswith("host-reported")),
                             "simulated": sum(1 for e in state["log"] if e.get("simulated"))}}
 
 
 # ------------------------------------------------------------------------------------------------------------------------- estimate
-def estimate(state: Dict, parallel: int = 4, avg_invocation_s: float = 120.0, out_tokens: int = 2500, usd_per_mtok_in: Optional[float] = None,
-             usd_per_mtok_out: Optional[float] = None) -> Dict:
-    """Advice before spending. Every number is an ESTIMATE from stated assumptions; `measured` (from a finished run) is reported separately."""
-    pk = [p for uid, p in state["packets"].items() if uid not in state["results"]]
-    ctx_bytes = sum(sum(os.path.getsize(os.path.join(state["repo"], f)) for f in p["context_files"] if os.path.isfile(os.path.join(state["repo"], f))) for p in pk)
-    prompt_bytes = sum(len(_canon(p)) + 2500 for p in pk)
-    rev = len(pk)
-    crit = rev if PROFILES[state["profile"]]["critic"] == "all" else math.ceil(rev * 0.3)
-    passes = PROFILES[state["profile"]]["passes"]
-    pass_guess = 0 if not passes else max(2, math.ceil(rev * 0.25))
-    inv = rev + crit + pass_guess
-    tin = math.ceil((ctx_bytes + prompt_bytes) / 4) * (1 + (crit / rev if rev else 0)) + pass_guess * 6000
-    tout = inv * out_tokens
-    est = {"kind": "estimate", "profile": state["profile"], "units_selected": rev, "reviewer_invocations": rev, "critic_invocations_upto": crit,
-           "pass_invocations_guess": pass_guess, "agent_invocations_upto": inv, "parallel": parallel,
-           "approx_wall_minutes": round(math.ceil(inv / max(parallel, 1)) * avg_invocation_s / 60, 1),
-           "approx_input_tokens": int(tin), "approx_output_tokens": int(tout),
-           "scanners": "not run by the orchestrator; run `alharazin-security scan` separately (optional)",
-           "requirements": ["an agent: codex CLI (adapter) or the host agent's own subagents (host-dispatch)", "no Docker needed for review",
-                            "Docker only for evidence reproduction (optional)"],
-           "coverage_limits": state["inventory"]["limitations"][:6] + [f"unit basis: {state['unit_basis']}"],
-           "assumptions": {"avg_invocation_s": avg_invocation_s, "output_tokens_per_invocation": out_tokens, "chars_per_token": 4,
-                           "pass_units": "guessed as 25% of units; the real number is known only after the reviewer stage"},
-           "cost": "not estimated: no price given (subscription use is counted against your plan's limits, not billed per token here)"}
-    if usd_per_mtok_in is not None and usd_per_mtok_out is not None:
-        est["cost"] = {"approx_usd": round(tin / 1e6 * usd_per_mtok_in + tout / 1e6 * usd_per_mtok_out, 2), "basis": "prices you supplied"}
-    return est
+def estimate(state: Dict, parallel: int = 4, avg_invocation_s: float = 0, out_tokens: int = 0, usd_per_mtok_in: Optional[float] = None,
+             usd_per_mtok_out: Optional[float] = None, second_limit: Optional[int] = None) -> Dict:
+    """Stage-based estimate (budget.estimate). The unit-count estimator of the previous cycle under-counted 36 vs 74 and is gone."""
+    from . import budget as B
+    return B.estimate(state, parallel, second_limit, usd_per_mtok_in, usd_per_mtok_out)
 
 
 def measured(state: Dict) -> Dict:
@@ -960,6 +1225,53 @@ def write_output(out: str, name: str, text: str) -> str:
     return os.path.join(out, name)
 
 
+def lock(out: str) -> int:
+    """Exclusive, non-blocking lock on the orchestration directory for one whole command (load, work, save): a second orchestration process on
+    the same output is refused instead of spending the same authorized budget twice (codex-ver1 H-04). Returns the descriptor to unlock()."""
+    dfd = _out_fd(out)
+    try:
+        fd = os.open(".orch.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    try:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise RuntimeError(f"another orchestration command is running on {out}; refused (the authorized budget is spent by one process at a time)")
+    except ImportError:                                  # Windows
+        import msvcrt
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            os.close(fd)
+            raise RuntimeError(f"another orchestration command is running on {out}; refused")
+    return fd
+
+
+def unlock(fd: int) -> None:
+    os.close(fd)                                         # closing the descriptor releases the lock
+
+
+def _reserve(state: Dict, out: Optional[str], n: int, role: str) -> Optional[Dict]:
+    """Durable reservation written to disk BEFORE anything is launched or handed out: if the controller dies before it saves, the reservation
+    stays counted as used (conservative; codex-ver1 H-04). Released once the real log/dispatch records are in the state."""
+    if not out or n <= 0:
+        return None
+    r = {"id": secrets.token_hex(6), "n": n, "role": role, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+         "note": "reserved before launch; counted as used until this run's records are saved (a crashed run keeps it)"}
+    b = state.get("budget") or {"authorized_invocations": None, "history": []}
+    state["budget"] = b
+    b.setdefault("reservations", []).append(r)
+    save(state, out)
+    return r
+
+
+def _release(state: Dict, r: Optional[Dict]) -> None:
+    if r is not None:
+        state["budget"]["reservations"] = [x for x in state["budget"].get("reservations", []) if x["id"] != r["id"]]
+
+
 def save(state: Dict, out: str) -> str:
     return write_output(out, "orchestration.json", json.dumps(state, indent=1, sort_keys=True, default=str))
 
@@ -1001,7 +1313,7 @@ def report(state: Dict) -> str:
     L += [f"| {p} | " + ", ".join(f"{s} {n}" for s, n in sorted(d.items())) + " |" for p, d in sorted(a["by_pass"].items())]
     if a["open_units"]:
         L += ["", f"## Not clean and not reviewed ({len(a['open_units'])})", ""]
-        for uid in a["open_units"][:200]:
+        for uid in a["open_units"]:                   # codex-ver1 M-09: every open unit, never a silent first-200
             u = next(x for x in state["units"] if x["id"] == uid)
             err = "; ".join((state["results"].get(uid) or {}).get("errors", []))[:200]
             L.append(f"- `{uid}` {u.get('pass')} {u['attack_class']} at {u['entry_point']}: **{u['state']}** {err}")
@@ -1017,18 +1329,50 @@ def report(state: Dict) -> str:
     inv = a["invocations"]
     L += ["", "## Invocations", "", f"{inv['logged']} logged: {inv['orchestrator_launched']} launched by the orchestrator, "
           f"{inv['host_reported']} host-reported, {inv['simulated']} simulated.", ""]
-    est, mea = state.get("estimate") or {}, measured(state)
-    L += ["## Estimate vs measured", "", f"- estimate (before the run): up to {est.get('agent_invocations_upto')} invocations, "
-          f"~{est.get('approx_wall_minutes')} min at parallel {est.get('parallel')}; assumptions: {json.dumps(est.get('assumptions', {}))}",
-          f"- measured: {mea['invocations']} invocation(s) ({mea['host_reported_untimed']} host-reported, not timed by the orchestrator), "
-          f"{mea['invocation_seconds_total']} invocation-seconds over the timed ones, wall seconds per orchestrator run {mea['wall_seconds_by_run']}", ""]
+    from . import budget as B
+    est, mea, by = state.get("estimate") or {}, measured(state), B.measured_by_stage(state)
+    L += ["## Estimate vs measured (estimate made before the run; quota separate)", "", "| stage | min | expected | max | measured |", "|---|---|---|---|---|"]
+    for name, v in (est.get("stages") or {}).items():
+        L.append(f"| {name} | {v['min']} | {v['expected']} | {v['max']} | {by.get(name, 0)} |")
+    tot = est.get("invocations") or {}
+    L += [f"| **total** | {tot.get('min')} | {tot.get('expected')} | {tot.get('max')} | {sum(by.values())} |", "",
+          f"Authorized budget: {(state.get('budget') or {}).get('authorized_invocations')} invocation(s); used {B.used(state)}. "
+          f"Wall seconds per orchestrator run: {mea['wall_seconds_by_run']}. {est.get('quota', '')}", ""]
     tm = state["inventory"]["threat_model"]
-    L += ["## Limits", "", f"- threat model: {tm['status']}" + (f" ({tm.get('path')})" if tm.get("path") else ""),
-          "- reviewers are given only their packet's context files, but run in TRUSTED-HOST mode (the controller's user, the user's HOME and login "
-          "state, the CLI's own sandbox): this is not OS isolation; a weakness that needs other files is reported only if a pass unit or the critic reaches it",
+    iso: Dict[str, int] = {}
+    for e in state["log"]:
+        if e.get("invocation_id") or str(e.get("provenance", "")).startswith("host-reported"):
+            iso[e.get("isolation_class") or "trusted-host"] = iso.get(e.get("isolation_class") or "trusted-host", 0) + 1
+    words = {"os-sandbox": "os-sandbox (macOS Seatbelt, deny-by-default files, kernel-enforced; context inline)",
+             "container": "container (pinned image, read-only mount, no network)",
+             "trusted-host": "TRUSTED-HOST (the controller's user, the user's HOME and login state, the CLI's own sandbox): not OS isolation"}
+    iso_line = ("- reviewer isolation, from the invocation records (codex-ver1 M-09): " +
+                ("; ".join(f"{n} {words.get(k, k)}" for k, n in sorted(iso.items())) if iso else "no invocation recorded yet") +
+                ". Every reviewer is given only its packet's context files; a weakness that needs other files is reported only if a pass unit or the "
+                "critic reaches it")
+    L += ["## Limits", "", f"- threat model: {tm['status']}" + (f" ({tm.get('path')})" if tm.get("path") else ""), iso_line,
           "- pass units come from names and decorators (heuristics); their absence is not evidence of safety"]
     L += [f"- {x}" for x in state["inventory"]["limitations"][:6]]
     return "\n".join(L) + "\n"
+
+
+def advice_text(state: Dict) -> str:
+    """Plain-language advice before anything runs (guidance mode): what would be reviewed, what it would cost, what is needed."""
+    e = state["estimate"]
+    inv, wall = e["invocations"], e["wall_minutes"]
+    n_sel = sum(1 for u in state["units"] if u["state"] not in ("not_selected",))
+    inc = sum(1 for u in state["units"] if u["state"] == "context_incomplete")
+    langs = ", ".join(sorted(state["inventory"].get("languages") or {})) or "none recognised"
+    lines = [f"I would review {n_sel} part(s) of this project ({e['profile']} depth; languages: {langs}).",
+             f"That takes about {inv['expected']} agent run(s) (between {inv['min']} and {inv['max']}), roughly {wall['expected']} minutes "
+             f"with {e['parallel']} at a time (between {wall['min']} and {wall['max']})."]
+    if not e["calibration"]["validated"]:
+        lines.append("These are estimates; the estimator is not yet validated on independent projects.")
+    if inc:
+        lines.append(f"{inc} part(s) are too large or unreadable to review whole and would stay open.")
+    lines += ["Nothing has run. To go ahead I need your yes and a limit on agent runs (I will never go past it without asking again).",
+              "Needed: an agent (the Codex CLI, or this assistant's own helpers). Docker is only needed later, to confirm a finding."]
+    return "\n".join(lines)
 
 
 def drift(before: Dict, after: Dict, window: int = 3) -> Dict:

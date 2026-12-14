@@ -350,9 +350,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
     oc = sub.add_parser("orchestrate", help="deterministic unit-review orchestrator: plan units and review packets, estimate, run read-only reviewers in parallel "
                         "(codex adapter) or hand packets to the host agent's own reviewers (dispatch/ingest), independent critic, advanced passes, report. "
                         "Missing, failed or malformed reviewer output is never clean; agents never confirm")
-    oc.add_argument("action", choices=["plan", "estimate", "run", "dispatch", "ingest", "passes", "report", "drift"])
+    oc.add_argument("action", choices=["advise", "plan", "estimate", "authorize", "run", "dispatch", "ingest", "passes", "report", "drift", "gate"])
+    oc.add_argument("--invocations", type=int, help="authorize: hard cap on agent invocations for this orchestration (never exceeded without a new authorization)")
+    oc.add_argument("--second-limit", type=int, help="passes: at most this many ranked second-pass units")
+    oc.add_argument("--isolation", default="trusted-host", choices=["trusted-host", "os-sandbox"], help="run: os-sandbox wraps the reviewer CLI in a kernel-enforced macOS Seatbelt profile (ORCH-1)")
+    oc.add_argument("--require-isolation", action="store_true", help="refuse any reviewer that is not independently isolated (fail closed); host-dispatch is refused")
     oc.add_argument("--repo", default=".")
-    oc.add_argument("--out", required=True, help="orchestration state directory (orchestration.json, dispatch/, REPORT.md)")
+    oc.add_argument("--out", default="", help="orchestration state directory (orchestration.json, dispatch/, REPORT.md); not used by advise")
     oc.add_argument("--profile", default="standard", choices=["quick", "standard", "comprehensive", "focused"])
     oc.add_argument("--focus-class", action="append", default=[], help="focused: keep units of this attack class (repeatable)")
     oc.add_argument("--focus-path", action="append", default=[], help="focused: keep units touching this path prefix (repeatable)")
@@ -595,30 +599,81 @@ def _main(argv: Optional[List[str]] = None) -> int:
         return 0 if res.run_status == "complete" else 3
     if a.mode == "secrets":
         from . import secretscan as SX
-        recs = SX.scan_tree(a.repo) + (SX.scan_history(a.repo, a.history) if a.history else [])
+        recs = SX.scan(a.repo, a.history or 0)       # redacted across tree and history together (codex-ver1 H-07)
         print(json.dumps({"records": recs, "count": len(recs), "note": "values are redacted; nothing was transmitted"}, indent=1))
         return 0
     if a.mode == "orchestrate":
         from . import unitreview as UR
+        if a.action == "advise":                     # guidance mode (matrix row 3): plain-language advice, no files kept
+            import tempfile as _tf
+            import shutil as _sh
+            tmp = _tf.mkdtemp(prefix="alh-advise-")
+            try:
+                st = UR.plan(a.repo, tmp, a.profile, a.focus_class, a.focus_path, a.base, a.head)
+            finally:
+                _sh.rmtree(tmp, ignore_errors=True)
+            print(UR.advice_text(st))
+            return 0
+        if not a.out:
+            print("--out is required for this action", file=sys.stderr)
+            return 2
+        if a.action not in ("estimate", "drift", "gate"):      # one orchestration process per output directory (codex-ver1 H-04)
+            try:
+                held = UR.lock(a.out)
+            except RuntimeError as e:
+                print(f"refused: {e}", file=sys.stderr)
+                return 5
+            try:
+                return _orchestrate(a, UR)
+            finally:
+                UR.unlock(held)
+        return _orchestrate(a, UR)
+    return _main_rest(a, ap)
+
+
+def _orchestrate(a, UR) -> int:
+    if True:
         if a.action == "plan":
             st = UR.plan(a.repo, a.out, a.profile, a.focus_class, a.focus_path, a.base, a.head)
             print(json.dumps({"units": len(st["units"]), "selected": sum(1 for u in st["units"] if u["state"] != "not_selected"),
                               "estimate": st["estimate"]}, indent=1))
             return 0
         st = UR.load(a.out)
+        if a.action == "authorize":
+            from . import budget as B
+            if a.invocations is None:
+                print("authorize needs --invocations N", file=sys.stderr)
+                return 2
+            B.authorize(st, a.invocations)
+            UR.save(st, a.out)
+            print(json.dumps(st["budget"], indent=1))
+            return 0
+        if a.action == "gate":                       # diff/PR gate (matrix row 28): 0 pass, 1 introduced findings, 3 incomplete coverage
+            d = UR.drift(UR.load(a.against), st)
+            print(json.dumps({"introduced": len(d["introduced"]), "coverage": d["coverage"]}, indent=1))
+            # codex-ver1 H-06: both sides must be complete; an incomplete baseline makes "nothing introduced" meaningless
+            return 3 if "complete" != d["coverage"]["after"] or "complete" != d["coverage"]["before"] else (1 if d["introduced"] else 0)
         if a.action == "estimate":
             print(json.dumps(UR.estimate(st, a.parallel, usd_per_mtok_in=a.usd_per_mtok_in, usd_per_mtok_out=a.usd_per_mtok_out), indent=1))
             return 0
         if a.action == "run":
-            ad = UR.preset_adapter(a.adapter, a.model, a.agent_bin)
-            UR.execute(st, a.role, ad, a.parallel, a.max_invocations, a.timeout)
+            ad = UR.preset_adapter(a.adapter, a.model, a.agent_bin, a.isolation)
+            try:
+                UR.execute(st, a.role, ad, a.parallel, a.max_invocations, a.timeout, require_isolation=a.require_isolation, out=a.out)
+            except PermissionError as e:
+                print(f"refused: {e}", file=sys.stderr)
+                return 4
         elif a.action == "dispatch":
-            ids = UR.dispatch(st, a.out, a.role)
+            try:
+                ids = UR.dispatch(st, a.out, a.role, require_isolation=a.require_isolation)
+            except PermissionError as e:
+                print(f"refused: {e}", file=sys.stderr)
+                return 4
             print(f"{len(ids)} packet(s) written under {os.path.join(a.out, 'dispatch', a.role)}; save each reply as <unit>/reply.txt, then run ingest")
         elif a.action == "ingest":
             UR.ingest(st, a.out, a.role)
         elif a.action == "passes":
-            print(f"{len(UR.build_passes(st, a.passes or None))} pass unit(s) added")
+            print(f"{len(UR.build_passes(st, a.passes or None, a.second_limit))} pass unit(s) added")
         elif a.action == "drift":
             print(json.dumps(UR.drift(UR.load(a.against), st), indent=1))
             return 0
@@ -628,6 +683,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps({"coverage_status": acc["coverage_status"], "unit_counts": {k: v for k, v in acc["unit_counts"].items() if v},
                           "candidate_groups": len(acc["candidate_groups"]), "report": os.path.join(a.out, "REPORT.md")}, indent=1))
         return 0 if acc["coverage_status"] == "complete" else 3
+
+
+def _main_rest(a, ap) -> int:
     if a.mode in ("audit-submit", "audit-report"):
         from . import auditio as AIO
         try:
@@ -766,7 +824,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
         from .sarif_export import to_sarif
         with open(a.findings, encoding="utf-8") as fh:
             doc = json.load(fh)
-        errs = validate(doc)
+        errs = validate_findings(doc)                  # was an undefined name (pre-existing NameError in sarif-export)
         if errs:
             print("invalid findings document:\n  " + "\n  ".join(errs[:20]), file=sys.stderr)
             return 2

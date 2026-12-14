@@ -127,19 +127,23 @@ def _copy_into(src, pfd, name):
 
 
 def _snap_fd(dfd):
-    """{relative path: bytes} of the folder held open as `dfd`, read without following any symlink; a symlink or non-regular file maps to
-    None (never equal to the package). Reads never block on a FIFO."""
+    """{relative path: bytes} of the folder held open as `dfd`, read without following any symlink. A symlink, non-regular or hard-linked
+    file, anything unreadable, a stray .pyc, or anything but compiled .pyc files inside __pycache__ maps to None (never equal to the
+    package), so such a folder is never removed as "shipped" (codex-ver1 M-27). Reads never block on a FIFO."""
     import stat as _st
     out = {}
-    for root, dirs, files, rfd in os.fwalk(".", dir_fd=dfd):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
+
+    def bad(err):                                        # a traversal error is never silently skipped
+        out[os.path.normpath(getattr(err, "filename", None) or "<unreadable>")] = None
+    for root, dirs, files, rfd in os.fwalk(".", dir_fd=dfd, onerror=bad):
+        cache = os.path.basename(os.path.normpath(root)) == "__pycache__"
         for d in list(dirs):
             if _st.S_ISLNK(os.lstat(d, dir_fd=rfd).st_mode):      # fwalk lists directory links but never enters them (codex-orch2 IN-03)
                 out[os.path.normpath(os.path.join(root, d))] = None
                 dirs.remove(d)
+            elif cache:
+                out[os.path.normpath(os.path.join(root, d))] = None   # nothing but .pyc files belongs in a cache folder
         for f in files:
-            if f.endswith(".pyc"):
-                continue
             rel = os.path.normpath(os.path.join(root, f))
             try:
                 fd = os.open(f, os.O_RDONLY | _NF | getattr(os, "O_NONBLOCK", 0), dir_fd=rfd)
@@ -147,7 +151,14 @@ def _snap_fd(dfd):
                 out[rel] = None
                 continue
             with os.fdopen(fd, "rb") as fh:
-                out[rel] = fh.read() if _st.S_ISREG(os.fstat(fh.fileno()).st_mode) else None
+                st = os.fstat(fh.fileno())
+                ok = _st.S_ISREG(st.st_mode) and st.st_nlink == 1
+                if cache and f.endswith(".pyc") and ok:
+                    continue                             # Python's own compiled cache: not part of the comparison
+                if cache or f.endswith(".pyc") or not ok:
+                    out[rel] = None
+                    continue
+                out[rel] = fh.read()
     return out
 
 
@@ -258,6 +269,7 @@ def update(agent, scope, home, repo, profile="full", dry=False):
                     (done.append(dst) if None not in snap.values() and _digest(snap) in known else kept.append(dst + " (would be kept)"))
                 continue
             moved_id = _ino(pfd, name)
+            aid = moved_id                                   # codex-ver1 M-27: never a value left over from a previous folder
             aside = _tmpname(dst, "upd")
             os.rename(name, aside, src_dir_fd=pfd, dst_dir_fd=pfd)
             published = False
@@ -287,7 +299,7 @@ def update(agent, scope, home, repo, profile="full", dry=False):
                 done.append(dst)
             except BaseException:
                 if not published:
-                    _restore(pfd, aside, name, aid if "aid" in locals() else moved_id, dst)
+                    _restore(pfd, aside, name, aid, dst)
                 raise
         finally:
             os.close(pfd)

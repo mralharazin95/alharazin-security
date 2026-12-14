@@ -109,10 +109,13 @@ class Validation(Base):
             self.assertTrue(errs)
 
     def test_candidate_must_be_in_context_and_is_never_confirmed(self):
-        c = {"file": "shop/app.py", "line": 3, "cwe": "CWE-89", "severity": "HIGH", "rule_id": "x", "title": "t", "verdict": "confirmed"}
+        c = {"file": "shop/app.py", "line": 3, "cwe": "CWE-89", "severity": "HIGH", "rule_id": "x", "title": "t", "message": "m", "kind": "vulnerability"}
         for k in ("affected_component", "root_cause", "lower_trust_principal", "security_boundary", "affected_resource", "source_trace",
                   "preconditions", "existing_mitigations", "demonstrated_impact", "validation_limitations", "reproduction_evidence"):
             c[k] = "x"
+        # codex-ver1 M-06: a reviewer that claims a verdict is outside the contract: the whole reply is malformed (stricter than before,
+        # when the claimed "confirmed" was overwritten with needs_validation)
+        self.assertEqual(U.validate_result(self.ok(result="candidate", candidates=[dict(c, verdict="confirmed")]), self.p, self.repo, "r")[0], "malformed")
         st, errs, cands = U.validate_result(self.ok(result="candidate", candidates=[c]), self.p, self.repo, "r")
         self.assertEqual(st, "reviewed_candidate", errs)
         self.assertEqual(cands[0]["verdict"], "needs_validation")
@@ -177,8 +180,11 @@ class Criticism(Base):
     def test_critic_disagreement_makes_clean_disputed_and_missed_is_kept(self):
         st = self.plan("standard")   # standard criticises clean units too; quick criticises candidates only
         ids = [u["id"] for u in self.sel(st)][:3]
-        U.execute(st, "reviewer", agent("clean"), parallel=3, only=ids)
-        U.execute(st, "critic", agent("agree", name="critic-a"), parallel=1, only=ids[:1])
+        # codex-ver1 M-05: independence is by recorded model family, not adapter name, so reviewer and critic carry distinct known models
+        U.execute(st, "reviewer", O.CommandAdapter([sys.executable, AGENT, "clean", "0"], name="fake-clean", model="alpha-1", provider="p1"),
+                  parallel=3, only=ids)
+        U.execute(st, "critic", O.CommandAdapter([sys.executable, AGENT, "agree", "0"], name="critic-a", model="beta-1", provider="p2"),
+                  parallel=1, only=ids[:1])
         U.execute(st, "critic", agent("disagree", name="critic-b"), parallel=1, only=ids[1:2])
         U.execute(st, "critic", agent("missed", name="critic-c"), parallel=1, only=ids[2:3])
         states = {u["id"]: u["state"] for u in st["units"]}
@@ -223,7 +229,8 @@ class Passes(Base):
         ei = P.entry_inconsistency(arch)
         self.assertTrue(any(u["pass_context"]["resource"] == "item" and any("delete_item" == x["function"] for x in u["pass_context"]["unprotected"]) for u in ei))
         lc = P.lifecycle(self.repo, arch)
-        reset = [u for u in lc if u["pass_context"]["resource"] == "token" and any(o["function"] == "use_reset_token" for o in u["pass_context"]["operations"])]
+        # codex-ver1 L-01: compound resources keep their name (reset_token), so reset tokens are not merged with unrelated generic tokens
+        reset = [u for u in lc if u["pass_context"]["resource"] == "reset_token" and any(o["function"] == "use_reset_token" for o in u["pass_context"]["operations"])]
         self.assertTrue(reset and any("no revoke/delete/expire" in f for f in reset[0]["pass_context"]["flags"]))
 
     def test_no_inconsistency_when_all_routes_are_protected(self):

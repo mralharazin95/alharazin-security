@@ -26,8 +26,11 @@ if m.group(2) == "critic_packet":
     out = {"unit_id": uid, "packet_sha256": sha, "verdict": "disagree" if mode in ("disagree", "missed") else "agree",
            "missed": [cand] if mode == "missed" else [], "disputed_candidate_ids": [], "reason": "fake"}
 else:
-    out = {"unit_id": uid, "packet_sha256": "0" * 64 if mode == "wrongsha" else sha, "result": "candidate" if mode == "candidate" else "no_candidate",
-           "reviewed_paths": p["context_files"], "candidates": [cand] if mode == "candidate" else [], "limitations": ""}
+    out = {"unit_id": uid, "packet_sha256": "0" * 64 if mode == "wrongsha" else sha, "result": "candidate" if mode.startswith("candidate") else "no_candidate",
+           "reviewed_paths": p["context_files"], "candidates": [cand] if mode.startswith("candidate") else [], "limitations": ""}
     if p["unit"].get("pass") == "chain":
-        out["link_evidence"] = [{"candidate_id": l["id"], "holds": True, "evidence": "fake"} for l in p["pass_context"]["links"]]
+        # a link's evidence names an in-context file:line (codex-ver1 M-26); mode candidate-fakeevidence gives placeholder text instead
+        out["link_evidence"] = [{"candidate_id": l["id"], "holds": True,
+                                 "evidence": "fake" if mode.endswith("fakeevidence") else f"{l['file']}:{l['line']} the link holds there"}
+                                for l in p["pass_context"]["links"]]
 print("<<<SDI-JSON\n" + json.dumps(out) + "\nSDI-JSON>>>")

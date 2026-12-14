@@ -41,6 +41,38 @@ def _dec_name(d) -> str:
     return _dotted(d)
 
 
+def _norm_path(p: str) -> str:
+    """Literal route path with parameters in one form: Flask <int:id> and Starlette {id:path} both become {id}; repeated and trailing
+    slashes are dropped (the root stays "/")."""
+    p = re.sub(r"<(?:[^<>:]+:)?([^<>]+)>", r"{\1}", p.strip())
+    p = re.sub(r"\{([^{}:]+):[^{}]*\}", r"{\1}", p)
+    p = re.sub(r"/{2,}", "/", p)
+    return p.rstrip("/") or ("/" if p.startswith("/") else "")
+
+
+def _route_facts(decorators) -> Tuple[str, List[str]]:
+    """(route_path, methods) from the first HTTP route decorator. Only literals are read: a non-literal path is "" and non-literal
+    methods are [] (unknown, never guessed). route/api_route without `methods=` is ["GET"] (the Flask and FastAPI default)."""
+    for d in decorators:
+        nm = _dec_name(d)
+        verb = nm.split(".")[-1]
+        if verb not in HTTP_VERBS or "." not in nm:
+            continue
+        if not isinstance(d, ast.Call):
+            return "", []
+        arg = d.args[0] if d.args else next((k.value for k in d.keywords if k.arg in ("path", "rule")), None)
+        path = _norm_path(arg.value) if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else ""
+        if verb not in ("route", "api_route"):
+            return path, [verb.upper()]
+        mk = next((k.value for k in d.keywords if k.arg == "methods"), None)
+        if mk is None:
+            return path, ["GET"]
+        if isinstance(mk, (ast.List, ast.Tuple, ast.Set)) and all(isinstance(x, ast.Constant) and isinstance(x.value, str) for x in mk.elts):
+            return path, sorted({x.value.upper() for x in mk.elts})
+        return path, []
+    return "", []
+
+
 def subsystem_of(rel: str) -> str:
     parts = rel.split("/")
     return parts[0] if len(parts) > 1 else "(root)"
@@ -74,8 +106,9 @@ def analyze_python(rel: str, text: str) -> Optional[Dict]:
             out["funcs"][n.name] = {"line": n.lineno, "calls": sorted(set(calls)), "sinks": sinks}
             auth_decs = [d for d in decs if d.split(".")[-1] in AUTH_DECORATORS]
             if http:
+                route_path, methods = _route_facts(n.decorator_list)       # codex ver2 M-22: decorator arguments are not lost
                 e = {"file": rel, "line": n.lineno, "kind": "http-route", "function": n.name, "decorators": decs, "basis": "ast",
-                     "authenticated_by": auth_decs, "reaches_sinks": [s["class"] for s in sinks]}
+                     "authenticated_by": auth_decs, "reaches_sinks": [s["class"] for s in sinks], "route_path": route_path, "methods": methods}
                 out["entries"].append(e)
                 if not auth_decs and not any(x in AUTH_CALLS or x in AUTHZ_HINTS for x in calls):
                     out["unauth_entries"].append({"file": rel, "line": n.lineno, "function": n.name,

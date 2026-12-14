@@ -37,7 +37,10 @@ def _py_calls(text: str):
             if isinstance(f, ast.Name):
                 parts.append(f.id)
             if parts:
-                lit = bool(n.args) and isinstance(n.args[0], ast.Constant)
+                a0 = n.args[0] if n.args else None
+                if isinstance(a0, ast.UnaryOp) and isinstance(a0.operand, ast.Constant):
+                    a0 = a0.operand                                     # codex-ver1 L-02: -1, +2.0 are literals too
+                lit = isinstance(a0, ast.Constant)                     # str, bytes, numbers, None, True/False
                 out.append((n.lineno, ".".join(reversed(parts)), lit))
     return out
 

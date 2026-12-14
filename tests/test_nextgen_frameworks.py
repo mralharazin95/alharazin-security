@@ -46,6 +46,9 @@ class Frameworks(Base):
         self.assertEqual(self.st("fastapi", "csrf"), "no-default")
         self.assertEqual(self.st("fastapi", "rate-limit"), "no-default")
         self.w("main.py", "from slowapi import Limiter\n")
+        # was "present": that assertion encoded FW-01 (an import is not an applied control; codex ver2 M-20)
+        self.assertEqual(self.st("fastapi", "rate-limit"), "imported")
+        self.w("main.py", "from slowapi import Limiter\napp.state.limiter = limiter\n@app.get('/')\n@limiter.limit('5/minute')\nasync def r(request): pass\n")
         self.assertEqual(self.st("fastapi", "rate-limit"), "present")
 
     def test_aspnetcore(self):
@@ -61,6 +64,9 @@ class Frameworks(Base):
         self.w("go.mod", "module x\nrequire github.com/gin-gonic/gin v1.9.1\n")
         self.assertEqual(self.st("gin", "csrf"), "no-default")
         self.w("main.go", 'import "github.com/utrack/gin-csrf"\n')
+        # was "present": that assertion encoded FW-01 (an import is not an applied control; codex ver2 M-20)
+        self.assertEqual(self.st("gin", "csrf"), "imported")
+        self.w("main.go", 'import "github.com/utrack/gin-csrf"\nr.Use(csrf.Middleware(csrf.Options{Secret: "s"}))\n')
         self.assertEqual(self.st("gin", "csrf"), "present")
 
     def test_echo(self):

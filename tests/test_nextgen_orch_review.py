@@ -133,7 +133,7 @@ class OR05_06_Confidentiality(Base):
         self.assertIsNone(U._read_beneath(self.repo, "shop/auth.py"))      # two links now
         self.assertIsNone(U._read_beneath(self.repo, "shop/hosts.py"))
         self.assertIsNone(U._read_beneath(self.repo, "../repo/shop/app.py"))
-        snap, _ = U._ctx_snapshot(self.repo, ["shop/auth.py", "shop/hosts.py", "shop/app.py"])
+        snap, _, _ = U._ctx_snapshot(self.repo, ["shop/auth.py", "shop/hosts.py", "shop/app.py"])
         try:
             got = sorted(os.path.relpath(os.path.join(d, f), snap) for d, _, fs in os.walk(snap) for f in fs)
             self.assertEqual(got, ["shop/app.py"])
@@ -187,7 +187,7 @@ class OR10_11_Critic_Cancel(Base):
         uid = self.sel(st)[0]["id"]
         U.execute(st, "reviewer", agent("clean", name="same"), parallel=1, only=[uid])
         c = U.critic_packet(st, uid)
-        cand = {"file": "shop/app.py", "line": 1, "cwe": "CWE-89", "severity": "HIGH", "rule_id": "x", "title": "t", "message": "m"}
+        cand = {"file": "shop/app.py", "line": 1, "cwe": "CWE-89", "severity": "HIGH", "rule_id": "x", "title": "t", "message": "m", "kind": "vulnerability"}  # full shape (M-06)
         for k in ("affected_component", "root_cause", "lower_trust_principal", "security_boundary", "affected_resource", "source_trace",
                   "preconditions", "existing_mitigations", "demonstrated_impact", "validation_limitations", "reproduction_evidence"):
             cand[k] = "x"

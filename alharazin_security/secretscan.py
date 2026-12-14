@@ -24,7 +24,7 @@ FORMATS = [  # id, regex (group 1 = the secret), what the structure is
     ("google-api-key", r"\b(AIza[0-9A-Za-z_\-]{35})\b", "Google API key: AIza + 35"),
     ("private-key", r"(-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----)", "PEM private key header"),
     ("jwt", r"\b(eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})\b", "JSON Web Token (header.payload.signature)"),
-    ("generic-assignment", r"""(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*['"]([^'"\s]{8,})['"]""",
+    ("generic-assignment", r"""(?i)(?:\b|_)(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*['"]([^'"\s]{8,})['"]""",
      "a credential-named variable assigned a quoted literal"),
 ]
 _FMT = [(i, re.compile(rx), d) for i, rx, d in FORMATS]
@@ -54,7 +54,8 @@ def context(rel: str, line_text: str, value: str, kind: str = "") -> Dict[str, o
            "environment_reference": bool(ENV_REF.search(line_text)),
            "entropy_bits_per_char": round(entropy(value), 2), "test_mode_key": bool(re.match(r"(sk|rk|pk)_test_", value))}
     structured = kind not in ("generic-assignment", "")
-    if sig["placeholder"] or sig["test_mode_key"] or (kind == "generic-assignment" and sig["entropy_bits_per_char"] < 3.0):
+    if sig["placeholder"] or sig["test_mode_key"] or sig["environment_reference"] or (kind == "generic-assignment" and sig["entropy_bits_per_char"] < 3.0):
+        # codex-ver1 L-04: an environment reference (a default next to os.environ/getenv) lowers confidence as documented
         conf = "low"
     elif structured and not sig["test_or_example_path"]:
         conf = "high"
@@ -63,27 +64,53 @@ def context(rel: str, line_text: str, value: str, kind: str = "") -> Dict[str, o
     return {"signals": sig, "confidence": conf}
 
 
-def scan_text(rel: str, text: str, origin: str = "working-tree") -> List[Dict]:
-    out, values = [], []
+def _redacted_name(rel: str) -> str:
+    return "<path redacted sha256:" + hashlib.sha256(rel.encode("utf-8", "surrogateescape")).hexdigest()[:16] + ">"
+
+
+def _scan_raw(rel: str, text: str, origin: str = "working-tree") -> List[Dict]:
+    """Records that still carry the raw value and path (internal: `_raw`, `_path`); finalize() must run before anything is returned."""
+    out = []
     for i, line in enumerate(text.splitlines(), 1):
         if len(line) > 4000:
             continue
         for fid, rx, desc in _FMT:
             for m in rx.finditer(line):
                 v = m.group(1)
-                values.append(v)
                 ctx = context(rel, line, v, fid)
                 out.append({"file": safe_path(rel), "line": i, "format": fid, "format_basis": desc, "origin": origin, "value": redact(v), **ctx,
                             "basis": "built-in format detector", "verdict": "needs_validation",
-                            "note": "not checked against the provider (that would transmit it); rotate if real"})
-    if any(v and v in rel for v in values):            # a detected value inside the file name: redact the name too (codex-orch2 SC-01)
-        red = "<path redacted sha256:" + hashlib.sha256(rel.encode("utf-8", "surrogateescape")).hexdigest()[:16] + ">"
-        for r in out:
-            r["file"] = red
+                            "note": "not checked against the provider (that would transmit it); rotate if real", "_raw": v, "_path": rel})
     return out
 
 
+def finalize(recs: List[Dict]) -> List[Dict]:
+    """Redact every reported path that contains ANY value detected anywhere in the result set (another file, another commit), then drop the
+    raw values (codex-orch2 SC-01, codex-ver1 H-07: per-file redaction let a value found in one file show in another file's name)."""
+    vals = {r["_raw"] for r in recs if len(r.get("_raw") or "") >= 4}
+    for r in recs:
+        if any(v in r["_path"] for v in vals):
+            r["file"] = _redacted_name(r["_path"])
+        r.pop("_raw", None)
+        r.pop("_path", None)
+    return recs
+
+
+def scan_text(rel: str, text: str, origin: str = "working-tree") -> List[Dict]:
+    return finalize(_scan_raw(rel, text, origin))
+
+
+def scan(repo: str, history: int = 0) -> List[Dict]:
+    """Working tree plus (when asked) history, redacted across the whole result set before anything is returned."""
+    raw = _tree_raw(repo) + (_history_raw(repo, history) if history else [])
+    return dedupe(finalize(raw))
+
+
 def scan_tree(root: str, max_files: int = 5000) -> List[Dict]:
+    return dedupe(finalize(_tree_raw(root, max_files)))
+
+
+def _tree_raw(root: str, max_files: int = 5000) -> List[Dict]:
     out, n = [], 0
     for dp, dns, fns in os.walk(root):
         dns[:] = sorted(d for d in dns if d not in SKIP and not os.path.islink(os.path.join(dp, d)))
@@ -101,8 +128,8 @@ def scan_tree(root: str, max_files: int = 5000) -> List[Dict]:
                 continue
             if b"\0" in data[:4096]:
                 continue
-            out += scan_text(os.path.relpath(p, root).replace(os.sep, "/"), data.decode("utf-8", "replace"))
-    return dedupe(out)
+            out += _scan_raw(os.path.relpath(p, root).replace(os.sep, "/"), data.decode("utf-8", "replace"))
+    return out
 
 
 def safe_path(rel: str) -> str:
@@ -115,6 +142,10 @@ def safe_path(rel: str) -> str:
 
 
 def scan_history(repo: str, commits: int, max_blob: int = MAX_FILE) -> List[Dict]:
+    return dedupe(finalize(_history_raw(repo, commits, max_blob)))
+
+
+def _history_raw(repo: str, commits: int, max_blob: int = MAX_FILE) -> List[Dict]:
     """Every file added or modified by the last `commits` commits, read as that commit's blob through the trusted git context (no hooks,
     config, attributes or diff drivers) with NUL-separated, byte-safe names, so no diff text is ever parsed (SC-01, SC-02). Only when the
     user asks (authorized history)."""
@@ -146,9 +177,8 @@ def scan_history(repo: str, commits: int, max_blob: int = MAX_FILE) -> List[Dict
             if b"\0" in data[:4096]:
                 continue
             rel = path.decode("utf-8", "surrogateescape")
-            for rec in scan_text(rel, data.decode("utf-8", "replace"), origin=f"history:{c[:12]}"):
-                out.append(rec)
-    return dedupe(out)
+            out += _scan_raw(rel, data.decode("utf-8", "replace"), origin=f"history:{c[:12]}")
+    return out
 
 
 def dedupe(recs: List[Dict]) -> List[Dict]:

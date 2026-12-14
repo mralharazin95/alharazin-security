@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 from . import variants as V
 
 PASSES = ("entry-inconsistency", "lifecycle", "cross-unit", "chain", "variant")
+ALL_PASSES = PASSES + ("second-pass", "parser-misuse", "dependency-source")
 QUESTIONS = {
     "unit": "Review this unit: can a lower-trust principal reach the listed entry point and cause the attack class at the listed sink or "
             "boundary, given the controls that exist? Report only what you can trace in the context files.",
@@ -36,6 +37,7 @@ QUESTIONS = {
                   "being another's input) so that a weakness or an assumption in one changes the security of another.",
     "chain": "Decide link by link whether the outcome of each linked weakness gives an attacker the precondition of the next. Every link needs code "
              "evidence in link_evidence (candidate_id = the link id); a link without evidence breaks the chain. A chain is never confirmed here.",
+    "second-pass": "",
     "variant": "A candidate was reported at the origin location. Similar syntax is not proof: for each listed location decide from its own "
                "context whether attacker-controlled input reaches it without the control. Report a candidate only for locations where it does.",
 }
@@ -54,7 +56,7 @@ CAP = 40
 
 
 def _pid(kind: str, *parts) -> str:
-    return "PX-" + kind[:4].upper() + "-" + hashlib.sha256("\x1f".join(map(str, (kind,) + parts)).encode()).hexdigest()[:10]
+    return "PX-" + kind[:4].upper() + "-" + hashlib.sha256("\x1f".join(map(str, (kind,) + parts)).encode("utf-8", "surrogateescape")).hexdigest()[:10]
 
 
 def _unit(kind: str, key, files: List[str], subsystem: str, attack: str, ctx: Dict, tb: str = "TB-network") -> Dict:
@@ -85,7 +87,8 @@ def entry_inconsistency(arch: Dict) -> List[Dict]:
     for e in arch.get("entry_points_ast") or []:
         if e.get("kind") != "http-route":
             continue
-        res = _resource(_route_path(e.get("decorators") or []), e.get("function") or "")
+        # codex-ver1 M-22: the literal route path kept by arch (`route_path`) groups peers even when handler names differ
+        res = _resource(e.get("route_path") or _route_path(e.get("decorators") or []), e.get("function") or "")
         groups.setdefault((e["file"].split("/")[0] if "/" in e["file"] else "(root)", res), []).append(e)
     out = []
     for (sub, res), es in sorted(groups.items()):
@@ -116,7 +119,7 @@ def _verb_noun(name: str) -> Optional[tuple]:
     parts = [p.lower() for p in re.split(r"_|(?<=[a-z0-9])(?=[A-Z])", name) if p]
     for i, p in enumerate(parts):
         if p in VERBS:
-            noun = "_".join(x for x in parts[i + 1:] if x not in VERBS) or "_".join(parts[:i])
+            noun = "_".join(parts[i + 1:]) or "_".join(parts[:i])        # codex-ver1 L-01: reset_token stays reset_token, not token
             if noun:
                 return VERBS[p], noun.rstrip("s")
     return None
@@ -162,23 +165,46 @@ def lifecycle(repo: str, arch: Dict) -> List[Dict]:
     return out[:CAP]
 
 
-def cross_unit(units: List[Dict]) -> List[Dict]:
-    reviewed = [u for u in units if u.get("state") in ("reviewed_candidate", "reviewed_no_candidate", "disputed") and u.get("context_files")]
-    out, seen = [], set()
-    for i, a in enumerate(reviewed):
-        for b in reviewed[i + 1:]:
-            if a.get("attack_class") == b.get("attack_class") and a.get("trust_boundary") == b.get("trust_boundary"):
-                continue
-            if "reviewed_candidate" not in (a.get("state"), b.get("state")):
-                continue
-            shared = sorted(set(a.get("files") or []) & set(b.get("context_files") or []) | set(b.get("files") or []) & set(a.get("context_files") or []))
-            key = tuple(sorted((a["id"], b["id"])))
-            if shared and key not in seen:
-                seen.add(key)
-                ctx = {"units": [{k: u.get(k) for k in ("id", "entry_point", "attack_class", "trust_boundary", "state", "candidate_ids")} for u in (a, b)],
-                       "shared_files": shared[:10]}
-                out.append(_unit("cross-unit", "|".join(key), (a.get("files") or []) + (b.get("files") or []), a.get("subsystem", "(root)"),
-                                 "cross-unit-interaction", ctx))
+def cross_unit(units: List[Dict], packets: Optional[Dict] = None, critic_found=()) -> List[Dict]:
+    """One unit per connected cluster of reviewed units that interact, when the cluster spans at least two (attack class, trust boundary)
+    kinds and one member produced a candidate or a critic found a missed weakness in it (codex-ver1 M-21). Two units interact when their own
+    files overlap, or when each one's own files are in the other's review context (mutual: a shared helper that is merely in every context
+    does not join the whole program). Clusters are connected components (deterministic); every member is listed, never a first 20."""
+    reviewed = [u for u in units if u.get("state") in ("reviewed_candidate", "reviewed_no_candidate", "disputed") and u.get("files")
+                and u.get("pass", "unit") == "unit"]
+    found = set(critic_found)
+    own = {u["id"]: set(u["files"]) for u in reviewed}
+    ctx = {u["id"]: set(((packets or {}).get(u["id"]) or {}).get("context_files") or u.get("context_files") or u["files"]) | own[u["id"]]
+           for u in reviewed}
+    parent = {u["id"]: u["id"] for u in reviewed}
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    ids = sorted(own)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            if own[a] & own[b] or (own[a] & ctx[b] and own[b] & ctx[a]):
+                ra, rb = root(a), root(b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+    comps: Dict[str, List[Dict]] = {}
+    for u in sorted(reviewed, key=lambda x: x["id"]):
+        comps.setdefault(root(u["id"]), []).append(u)
+    out = []
+    for _, members in sorted(comps.items()):
+        kinds = {(m.get("attack_class"), m.get("trust_boundary")) for m in members}
+        if len(members) < 2 or len(kinds) < 2 or not any(m.get("state") == "reviewed_candidate" or m["id"] in found for m in members):
+            continue
+        files = sorted(set().union(*(own[m["id"]] for m in members)))
+        cctx = {"units": [{k: m.get(k) for k in ("id", "entry_point", "attack_class", "trust_boundary", "state", "candidate_ids")} for m in members],
+                "members": len(members), "shared_files": files, "critic_found": sorted(found & {m["id"] for m in members})}
+        out.append(_unit("cross-unit", "|".join(m["id"] for m in members), files, members[0].get("subsystem", "(root)"), "cross-unit-interaction", cctx))
+    if len(out) > CAP:
+        for u in out[:CAP]:
+            u["pass_context"]["cut_by_cap"] = len(out) - CAP          # the cap is recorded, never silent
     return out[:CAP]
 
 
@@ -222,4 +248,104 @@ def variant(repo: str, groups: List[Dict]) -> List[Dict]:
         ctx = {"origin": {"id": gid, **{k: c.get(k) for k in ("file", "line", "cwe", "title")}}, "locations": r["leads"], "lead_status": r.get("status"),
                "rule": "a location is a candidate only if its own context lets attacker input reach it without the control"}
         out.append(_unit("variant", gid, [c["file"]] + [l["file"] for l in r["leads"]], str(c["file"]).split("/")[0], "variant", ctx))
+    if len(out) > CAP:                                   # codex-ver1 M-03: the cap the estimator assumes; the cut is recorded, never silent
+        for u in out[:CAP]:
+            u["pass_context"]["cut_by_cap"] = len(out) - CAP
+    return out[:CAP]
+
+
+SECOND_QUESTION = ("Second, deeper review of a unit the first pass left uncertain. The reasons it was ranked are in pass_context. Re-trace the "
+                   "flow end to end, resolve the conflict or uncertainty named there, and report only what you can trace.")
+
+
+def rank_second(state: Dict, limit: int) -> List[Dict]:
+    """Deterministic ranking of reviewed units for a second pass (verification cycle, matrix row 27). Score from the state only:
+    disputed or contradicted clean claim 5, critic-disputed candidate 4, conflicting reports across reviewers 3, high-risk entry (network
+    route without authentication that reaches a sink) 3, trust boundary not determined 2, sensitive state transition (business-logic or
+    lifecycle) 2, cross-unit relation 2, capped context 2, candidate without independent agreement 1. Ties by unit id. A unit already
+    second-passed is never ranked again; open units (failed, timed out, not run) are retries, not second-pass work."""
+    if not isinstance(limit, int) or limit < 0:
+        raise ValueError("limit must be a non-negative integer")
+    done = {u.get("pass_context", {}).get("first_unit") for u in state["units"] if u.get("pass") == "second-pass"}
+    surface = {(e.get("file"), e.get("function")): e for e in state["inventory"].get("attack_surface", [])}
+    crossed = {x.get("id") for u in state["units"] if u.get("pass") == "cross-unit" for x in (u.get("pass_context") or {}).get("units", [])}
+    scored = []
+    for u in state["units"]:
+        if u.get("pass") == "second-pass" or u["id"] in done or u["state"] not in ("reviewed_no_candidate", "reviewed_candidate", "disputed"):
+            continue
+        r, c = state["results"].get(u["id"]) or {}, state["criticism"].get(u["id"]) or {}
+        why = []
+        if u["state"] == "disputed":
+            why.append((5, "the critic disputed the clean claim or found a missed weakness"))
+        if c.get("disputed"):
+            why.append((4, "the critic disputed a candidate"))
+        if c.get("verdict") == "disagree" and u["state"] == "reviewed_candidate":
+            why.append((3, "reviewer and critic disagree"))
+        f, _, fn = str(u.get("entry_point", "")).partition(":")
+        e = surface.get((f, fn))
+        if e and e.get("kind") == "http-route" and not e.get("authenticated_by") and e.get("reaches_sinks"):
+            why.append((3, "unauthenticated network entry point reaching a sink"))
+        if str(u.get("trust_boundary", "")).endswith("unknown"):
+            why.append((2, "trust boundary not determined"))
+        if u["id"].startswith("BLU-") or u.get("pass") == "lifecycle":
+            why.append((2, "sensitive state transition"))
+        if u["id"] in crossed:
+            why.append((2, "related to another unit (cross-unit)"))
+        if u.get("context_note"):
+            why.append((2, "review context was capped"))
+        if r.get("candidates") and not (c.get("verdict") == "agree" and c.get("independent_of_reviewer") is True):   # codex-ver1 M-05/L-03
+            why.append((1, "candidate without independent agreement"))
+        if why:
+            scored.append((-sum(w for w, _ in why), u["id"], u, why))
+    out = []
+    for score, uid, u, why in sorted(scored)[:limit]:
+        ctx = {"first_unit": uid, "first_state": u["state"], "score": -score, "reasons": [w for _, w in why],
+               "first_candidates": [{k: c.get(k) for k in ("id", "file", "line", "cwe", "title")} for c in (state["results"].get(uid) or {}).get("candidates", [])][:10]}
+        out.append(_unit("second-pass", uid, u.get("files") or [], u.get("subsystem", "(root)"), u.get("attack_class", "second-pass"), ctx,
+                         u.get("trust_boundary", "TB-network")))
     return out
+QUESTIONS["second-pass"] = SECOND_QUESTION
+QUESTIONS["parser-misuse"] = ("These locations parse data with libraries whose defaults or options can be unsafe (object deserialisation, YAML tags, XML "
+                              "entities/DTDs, archive extraction). For each, decide from the code whether the input can come from a lower-trust "
+                              "principal and whether the parser is configured safely. A safe loader or a constant input is not a finding.")
+
+# (language suffixes, id, regex, what makes it risky). Lexical, line-bounded; a hit is a question, never a finding.
+PARSERS = [
+    ((".py",), "pickle", r"\b(?:pickle|cPickle|dill|shelve|jsonpickle)\.(?:loads?|Unpickler|open|decode)\s*\(", "arbitrary object deserialisation"),
+    ((".py",), "yaml-load", r"\byaml\.(?:load|load_all|unsafe_load|full_load)\s*\((?![^)\n]{0,200}SafeLoader)", "YAML loader without SafeLoader"),
+    ((".py",), "xml-entities", r"\b(?:etree\.XMLParser\s*\([^)\n]{0,200}resolve_entities\s*=\s*True|xml\.dom\.minidom\.parse|xml\.sax\.make_parser|"
+                               r"lxml\.etree\.(?:parse|fromstring)\s*\()", "XML parsing that may resolve entities or DTDs"),
+    ((".py",), "archive-extract", r"\b(?:tarfile\.open|zipfile\.ZipFile)\s*\([^\n]{0,200}|\.extractall\s*\(", "archive extraction (path traversal, links)"),
+    ((".py",), "marshal", r"\bmarshal\.loads?\s*\(", "marshal loads code objects"),
+    ((".java", ".kt"), "java-deser", r"\bnew\s+ObjectInputStream\s*\(|\bXMLDecoder\s*\(|\.readObject\s*\(", "Java object deserialisation"),
+    ((".java", ".kt"), "java-xml", r"\b(?:DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|TransformerFactory)\.newInstance\s*\(", "XML factory: check XXE features"),
+    ((".js", ".ts", ".mjs", ".cjs"), "node-deser", r"\b(?:node-serialize|serialize-javascript|funcster)\b|\bunserialize\s*\(", "JavaScript object deserialisation"),
+    ((".js", ".ts", ".mjs", ".cjs"), "js-yaml", r"\byaml\.load\s*\(|\bjsyaml\.load\s*\(", "js-yaml load (check schema)"),
+    ((".rb",), "ruby-deser", r"\b(?:Marshal\.load|YAML\.load|Psych\.load)\b(?!_file)|\bYAML\.unsafe_load\b", "Ruby object deserialisation"),
+    ((".php",), "php-unserialize", r"\bunserialize\s*\(", "PHP unserialize"),
+    ((".cs",), "dotnet-deser", r"\b(?:BinaryFormatter|NetDataContractSerializer|LosFormatter|SoapFormatter)\b|TypeNameHandling\.(?:All|Auto|Objects)", ".NET type-name deserialisation"),
+]
+_PARSERS = [(ext, pid, re.compile(rx), why) for ext, pid, rx, why in PARSERS]
+
+
+def parser_misuse(repo: str, arch: Dict) -> List[Dict]:
+    by: Dict[str, List[Dict]] = {}
+    for rel in (arch.get("source_paths") or [])[:3000]:
+        if any(s in rel.split("/") for s in ("tests", "test", "vendor", "node_modules")):
+            continue
+        try:
+            with open(os.path.join(repo, rel), encoding="utf-8", errors="replace") as fh:
+                lines = fh.read(400_000).splitlines()
+        except OSError:
+            continue
+        for i, ln in enumerate(lines, 1):
+            if len(ln) > 2000:
+                continue
+            for ext, pid, rx, why in _PARSERS:
+                if rel.endswith(ext) and rx.search(ln):
+                    by.setdefault(rel, []).append({"at": f"{rel}:{i}", "parser": pid, "why": why})
+    out = []
+    for rel, hits in sorted(by.items()):
+        ctx = {"locations": hits[:20], "basis": "lexical parser-call patterns; a hit is a question, not a finding"}
+        out.append(_unit("parser-misuse", rel, [rel], rel.split("/")[0] if "/" in rel else "(root)", "unsafe-deserialization", ctx))
+    return out[:CAP]

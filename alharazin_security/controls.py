@@ -12,6 +12,8 @@ import os
 import re
 from typing import Dict, List
 
+from .orgcontext import is_org_document
+
 LEVEL = "lexical (regex over source and configuration text); not a verified configuration"
 SKIP = {".git", "node_modules", "vendor", "dist", "build", "__pycache__", ".venv", "venv", "sdi-drift-out", "target"}
 EXTS = (".py", ".js", ".ts", ".mjs", ".cjs", ".java", ".kt", ".rb", ".php", ".cs", ".go", ".yml", ".yaml", ".properties", ".xml", ".json",
@@ -22,11 +24,11 @@ SIGNALS: Dict[str, List[tuple]] = {
     "csrf": [
         ("default", "django", r"django\.middleware\.csrf\.CsrfViewMiddleware"),
         ("explicit", "flask", r"\bCSRFProtect\s*\("),
-        ("explicit", "express", r"require\(['\"](csurf|csrf-csrf|lusca)['\"]\)|from ['\"](csurf|csrf-csrf)['\"]"),
+        ("explicit", "express", r"\b(?:csurf|doubleCsrf|csrfSync)\s*\(|\blusca\.csrf\s*\("),   # applied, not imported (codex ver2 M-20)
         ("default", "spring-security", r"spring-boot-starter-security|@EnableWebSecurity"),
         ("default", "rails", r"protect_from_forgery|class \w+ < ActionController::Base"),
         ("default", "laravel", r"VerifyCsrfToken"),
-        ("explicit", "go", r"gorilla/csrf|csrf\.Protect\("),
+        ("explicit", "go", r"\bcsrf\.Protect\s*\(|\.Use\((?:[^\n/]|/(?!/))*\bcsrf\.\w+\s*\("),
         ("disabled", "spring-security", r"csrf\(\)\s*\.\s*disable\(\)|csrf\(\s*(AbstractHttpConfigurer::disable|c\s*->\s*c\.disable\(\))\s*\)"),
         ("disabled", "django", r"^[ \t]*#[ \t]*['\"]django\.middleware\.csrf\.CsrfViewMiddleware"),
         ("exemption", "django", r"@csrf_exempt\b"),
@@ -44,11 +46,12 @@ SIGNALS: Dict[str, List[tuple]] = {
     "rate-limit": [
         ("explicit", "express", r"\b(?:rateLimit|rateLimiter|slowDown)\s*\("),   # a call, not a package name or an import (codex-orch2 FW-01)
         ("explicit", "flask", r"\bLimiter\s*\("),
-        ("explicit", "django", r"django_ratelimit|@ratelimit\b|DEFAULT_THROTTLE_CLASSES"),
-        ("explicit", "fastapi", r"slowapi"),
-        ("explicit", "spring", r"bucket4j|RateLimiter|resilience4j-ratelimiter"),
+        ("explicit", "django", r"@ratelimit\b|\bratelimit\s*\(|DEFAULT_THROTTLE_CLASSES|\bthrottle_classes\s*="),
+        ("explicit", "fastapi", r"@\w+\.limit\s*\(|add_middleware\(\s*SlowAPI\w*Middleware|\bRateLimiter\s*\("),
+        ("explicit", "spring", r"@RateLimiter\s*\(|\.tryConsume\w*\s*\(|[Rr]ate[Ll]imiter\w*\.(?:acquire|tryAcquire|acquirePermission)\s*\(|"
+                               r"\bRequestRateLimiter\b|RateLimiter\.decorate\w*\s*\("),
         ("explicit", "rails", r"rack-attack|Rack::Attack"),
-        ("explicit", "go", r"x/time/rate|ulule/limiter|tollbooth"),
+        ("explicit", "go", r"[Ll]imiter\w*\.(?:Allow|Wait)\s*\(|\bmgin\.NewMiddleware\s*\(|tollbooth\w*\.Limit\w*\s*\("),
         ("explicit", "laravel", r"throttle:"),
     ],
     "secure-cookies": [
@@ -80,7 +83,8 @@ def _files(root: str, max_files: int = 5000):
             if fn.endswith(EXTS) or fn in ("pom.xml", "build.gradle", "Gemfile", "package.json", "settings.py"):
                 p = os.path.join(dp, fn)
                 from .orchestrate import is_secret_path
-                if os.path.islink(p) or is_secret_path(os.path.relpath(p, root)):   # credential-like files are never read (codex-orch2 OR-05)
+                rel = os.path.relpath(p, root).replace(os.sep, "/")
+                if os.path.islink(p) or is_secret_path(rel) or is_org_document(rel):   # secrets (OR-05) and org data (codex-ver1 M-08) are never evidence
                     continue
                 n += 1
                 if n > max_files:

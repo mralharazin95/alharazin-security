@@ -41,6 +41,12 @@ class Context(unittest.TestCase):
         self.assertTrue(r["signals"]["test_or_example_path"])
         self.assertEqual(S.scan_text("a.py", 'password = "aaaaaaaaaa"\n')[0]["confidence"], "low")   # low entropy generic
 
+    def test_prefixed_credential_names_are_matched(self):
+        fake = "s3cr3t" + "Val-9kq"          # synthetic test value, assembled at runtime so repository scanners do not report test data
+        r = S.scan_text("a.py", 'DB_PASSWORD = "changeme123"\nAPP_SECRET = "' + fake + '"\n')
+        self.assertEqual([x["line"] for x in r], [1, 2])          # found in the acceptance run as a recall gap (DB_PASSWORD missed)
+        self.assertEqual(r[0]["confidence"], "low")              # placeholder value
+
     def test_gitleaks_record_enrichment_by_path(self):
         self.assertEqual(S.enrich({"file": "examples/demo.env"})["secret_confidence"], "medium")
         self.assertEqual(S.enrich({"file": "src/app.py"})["secret_confidence"], "high")

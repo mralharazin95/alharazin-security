@@ -88,9 +88,9 @@ def tree_hash(root: str, max_files: int = 20000) -> str:
             n += 1
             if n > max_files:
                 return h.hexdigest() + "+truncated"
-            h.update(rel.encode() + b"\0")
+            h.update(rel.encode("utf-8", "surrogateescape") + b"\0")        # codex-ver1 M-24: byte-exact names
             if os.path.islink(p):
-                h.update(b"L" + os.readlink(p).encode())
+                h.update(b"L" + os.readlink(p).encode("utf-8", "surrogateescape"))
             else:
                 try:
                     h.update(sha256_file(p).encode())

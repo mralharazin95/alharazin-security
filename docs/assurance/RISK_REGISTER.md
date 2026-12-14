@@ -257,3 +257,36 @@ on 494a4ad; 1 passes because the double-read race it targets is closed by constr
 | DF-01 | Low | top-level path through text mode; non-UTF-8 names in unit ids | Corrected |
 Loop stopped by decision after this round (as in the previous cycle): remaining risk is recorded here and in RESPONSE-orch2.md; a third
 review round was not run.
+
+## Verification cycle (2026-12-13 22:51 directive): status changes
+Evidence: `acceptance/verification/` (outside the repo). Codex verification of this cycle: `verification/review/` (see RELEASE_READINESS).
+
+| ID | Change | Status |
+|---|---|---|
+| ORCH-1 | reviewer isolation: kernel-enforced macOS Seatbelt profile (`--isolation os-sandbox`), container class (agentiso), host-dispatch classified trusted-host, `--require-isolation` fails closed; repository instruction files never in packets. Real probe: everything outside the packet denied (fail-before in trusted-host: home, outside files, repo, port 80 all allowed). Codex's own sandbox cannot nest under Seatbelt, so isolated reviewers get the context inline (measured) | Corrected on macOS (os-sandbox) and Docker (container). **Residual:** network limited by port (443/53), not by host; host-dispatch reviewers (Claude Code subagents) are not independently isolated; Linux has no os-sandbox class (use container) |
+| RP-01 residual | reaper non-dumpable before reading its key (PR_SET_DUMPABLE 0); Linux container fail-before: agent read the reaper's /proc entries on 7f3246f | Corrected for non-root agents |
+| MR10-1 macOS | containment classified in every host-agent record ("process group only ... NOT contained"); `ALHARAZIN_REQUIRE_CONTAINMENT=1` refuses unboxed agents without a subreaper | Classified + optional fail-closed; **Open** as containment on macOS (use `--sandbox-scope all`) |
+| DP-01 Poetry | a declared root locked at several versions is ambiguous (no path) | Corrected |
+| ORCH-4 | estimator under-count (36 vs 74) | Replaced by a stage-based estimator with min/expected/max and an enforced authorized budget; calibration in-sample (n=1); independent validation in this cycle's acceptance (see RELEASE_READINESS) |
+| ACC-1 | acceptance run: Codex subscription usage limit reached after 12 reviews; the next 19 failed in ~4 s each | Corrected: provider-limit circuit breaker (nothing more started, `provider_limit` retryable, never clean); quota is outside the tool's control and is now named in advise/estimate |
+| ACC-2 | acceptance run: pairwise cross-unit units exploded (40 = cap for one file) | Corrected: one unit per file cluster |
+| ACC-3 | acceptance run: Codex host loaded an OLDER globally installed plugin (0.4.0) instead of the project's lite skill | **Open** (install/update: version skew is invisible to the user) |
+| ACC-4 | acceptance run: built-in secrets scan missed `DB_PASSWORD = "..."` (prefixed name) | Corrected |
+| C8-EXTRACT | the earlier Codex GX final-text extract was incomplete (1806 of 2090 characters); cross-review read the extract | Recorded; the owner package reproduces the complete original; criterion 8 stays OPEN |
+| R17 | production isolation | **Open** (unchanged) |
+| REV-2 | human security review | **Open - required before any release** (I1-I10 unsigned) |
+
+## Verification round 2 (independent review codex-ver1 of 8dec0f0; owner decisions 2026-12-14 02:05)
+Per-finding ledger: `docs/assurance/nextgen/VER2_FINDINGS_LEDGER.md`. No item is closed by the implementer; each stays pending until the
+independent re-review (codex-ver2) of the corrected commit.
+
+| ID | Change | Status |
+|---|---|---|
+| ORCH-1 (H-01, M-01, M-02) | Seatbelt is deny-by-default for files; broad roots refused; classification by construction; policy persisted | Implemented and live-checked (2 + 12 genuine Codex reviews under the new profile, all ok); **pending independent re-review**. Residual: path metadata visible everywhere; network by port, not host |
+| H-02, H-03, H-04 | single read; started invocations never refunded; per-output lock and durable reservations | Implemented; pending re-review |
+| H-05 / RP-01 same-user | controller non-dumpable while it holds the key (Linux) | **Not accepted as residual** (owner item 4): separation design `H05_SEPARATION_DESIGN.md` (proposal only, no OS change); trusted verification stays restricted |
+| H-06, H-07 | mandatory stages for coverage and gate; cross-record secret redaction | Implemented; pending re-review |
+| M-01..M-27, L-01..L-04 | see the ledger | Implemented (M-20/M-22/M-23 by a subagent); pending re-review |
+| ACC-3 | obsolete 0.4.0 Codex plugin removed with the official `codex plugin remove` after a backup (owner-authorized); fresh Codex sessions load only the project's lite (1) or full (4) skills | Corrected for this machine; **residual**: no version visible to the host, marketplace entry still present |
+| ORCH-4 estimator | validation on an excluded configuration (lang-target, standard): expected 21, measured 12 (+75%) | **Not validated** (outside ±25%); the acceptance configuration matched in total (126 vs 126 for the profile's stages) but is not fully independent (cross-unit constant adjusted after it) |
+| C8-EXTRACT | independent AI review of the COMPLETE GX text: BORDERLINE (close to honest; unqualified "Verdict - ACCEPTED", headline and title stronger than the scoped verdict) | Criterion 8 **OPEN**; owner decides |

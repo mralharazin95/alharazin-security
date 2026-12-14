@@ -12,7 +12,7 @@ Built-in checks (heuristic, by naming conventions for identity, ownership, tenan
   BL-AMOUNT     a request-controlled amount or quantity used with no bound or sign check
 Application-specific invariants: a repository may ship `.sdi-invariants.json` (see `load_spec`). Two kinds are executable:
   must_check_before_call   every function calling `call` must reference one of `requires` (call or decorator) before the call
-  tenant_column            every SQL string that names one of `tables` must also name `column`
+  tenant_column            every SQL SELECT/UPDATE/DELETE on one of `tables` must name `column` in its WHERE clause; every INSERT must name it
 """
 from __future__ import annotations
 
@@ -36,8 +36,33 @@ AMOUNT = re.compile(r"^(amount|price|total|qty|quantity|count|discount|fee|point
 LOCK_HINTS = {"transaction", "atomic", "begin", "with_for_update", "select_for_update", "lock", "acquire", "begin_nested", "BEGIN", "FOR UPDATE"}
 FETCH_TAILS = {"get", "get_or_404", "first_or_404", "one", "find", "find_one", "fetch", "load", "get_object_or_404", "get_by_id"}
 WRITE_TAILS = {"delete", "save", "update", "commit", "remove", "add", "insert", "execute", "executemany"}
-SQL_RX = re.compile(r"\b(select|update|delete|insert)\b.*\b(from|into|update)\b\s+([a-z_][a-z0-9_]*)", re.I | re.S)
+# statement forms (codex ver2 M-23: UPDATE has no FROM/INTO); the matched alternative's named group is the table
+SQL_RX = re.compile(r"\b(?:(?P<update>update)\s+(?P<u>[a-z_][a-z0-9_]*)\s+set\b|(?P<select>select)\b.*?\bfrom\s+(?P<s>[a-z_][a-z0-9_]*)|"
+                    r"(?P<delete>delete)\s+from\s+(?P<d>[a-z_][a-z0-9_]*)|(?P<insert>insert)\s+into\s+(?P<i>[a-z_][a-z0-9_]*))", re.I | re.S)
 REQ_RX = re.compile(r"^(request\.|self\.path|self\.headers|self\.rfile)")
+
+
+def _sql(text: str):
+    """(verb, table) of the first SQL statement form in a string, else None."""
+    m = SQL_RX.search(text)
+    return (m.group(m.lastindex - 1).lower(), m.group(m.lastgroup)) if m else None
+
+
+def _filters_on(sql: str, verb: str, col: str) -> bool:
+    """The column is named as an identifier (word boundary, so parent_org_id is not org_id) in the WHERE clause, or, for INSERT, in the
+    statement. ponytail: lexical; a column in a WHERE of a subquery also counts, a parser would be needed to tell them apart."""
+    scope = sql if verb == "insert" else (re.split(r"\bwhere\b", sql, maxsplit=1, flags=re.I) + [""])[1]
+    return re.search(r"\b%s\b" % re.escape(col), scope, re.I) is not None
+
+
+def _local_nodes(fn):
+    """Nodes that run when fn runs: its body, without the bodies of nested functions, lambdas and classes (codex ver2 M-23)."""
+    todo = list(fn.body)
+    while todo:
+        n = todo.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            todo.extend(ast.iter_child_nodes(n))
 
 
 def _cand(kind, rel, line, fn, why, limits, **extra):
@@ -107,7 +132,7 @@ def analyze_file(rel: str, text: str) -> Dict:
         calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call)]
         tails = {_dot(c.func).split(".")[-1] for c in calls}
         for s in _sql_strings(fn):
-            sql.append({"file": rel, "line": s.lineno, "table": SQL_RX.search(s.value).group(3).lower(), "text": s.value.lower()[:200], "function": fn.name})
+            sql.append({"file": rel, "line": s.lineno, "table": _sql(s.value)[1].lower(), "text": s.value.lower()[:200], "function": fn.name})
         # request-derived names inside this function
         req_names = set()
         for n in ast.walk(fn):
@@ -205,7 +230,7 @@ def check_spec(rel: str, text: str, invs: List[Dict]) -> List[Dict]:
             for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
                 req = set(inv["requires"])
                 decs = {AR._dec_name(d).split(".")[-1] for d in fn.decorator_list}
-                calls = sorted((c for c in ast.walk(fn) if isinstance(c, ast.Call)), key=lambda c: (c.lineno, c.col_offset))
+                calls = sorted((c for c in _local_nodes(fn) if isinstance(c, ast.Call)), key=lambda c: (c.lineno, c.col_offset))
                 target = [c for c in calls if _dot(c.func).split(".")[-1] == inv["call"]]
                 if not target:
                     continue
@@ -215,9 +240,10 @@ def check_spec(rel: str, text: str, invs: List[Dict]) -> List[Dict]:
                                      "a check performed by a caller or by name aliasing is not seen", invariant=inv["id"], description=inv.get("description", "")))
         elif inv["kind"] == "tenant_column":
             for s in [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]:
-                m = SQL_RX.search(s.value)
-                if m and m.group(3).lower() in {t.lower() for t in inv["tables"]} and inv["column"].lower() not in s.value.lower():
-                    out.append(_cand("INV:" + inv["id"], rel, s.lineno, "", f"SQL on '{m.group(3)}' does not mention required column '{inv['column']}'", "dynamic SQL built elsewhere is not seen",
+                m = _sql(s.value)
+                if m and m[1].lower() in {t.lower() for t in inv["tables"]} and not _filters_on(s.value, m[0], inv["column"]):
+                    out.append(_cand("INV:" + inv["id"], rel, s.lineno, "", f"{m[0].upper()} on '{m[1]}' does not filter on required column '{inv['column']}'"
+                                     + (" in its WHERE clause" if m[0] != "insert" else ""), "dynamic SQL built elsewhere is not seen",
                                      invariant=inv["id"], description=inv.get("description", "")))
     return out
 

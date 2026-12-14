@@ -75,7 +75,7 @@ LEAD_CAP = 300  # per kind; the cap is recorded, never silent
 
 
 def _lead_id(prefix: str, *parts) -> str:
-    return prefix + hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12]
+    return prefix + hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8", "surrogateescape")).hexdigest()[:12]   # M-24
 
 
 def integrate_analysis(ledger: Dict, arch: Dict) -> Dict:
@@ -268,14 +268,18 @@ _CONFIG_EXT = (".ini", ".toml", ".cfg", ".conf", ".yaml", ".yml", ".tf", ".prope
 _DYNAMIC = ("importlib", "__import__", "exec(", "eval(", "getattr(", "globals()")
 
 
+from .orgcontext import is_org_document  # noqa: E402
+
+
 def _files(root: str) -> List[str]:
     out = []
     for d, dirs, fs in os.walk(root):
         dirs[:] = sorted(x for x in dirs if x not in _SKIP)
         for f in sorted(fs):
             full = os.path.join(d, f)
-            if not os.path.islink(full):
-                out.append(os.path.relpath(full, root).replace(os.sep, "/"))
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            if not os.path.islink(full) and not is_org_document(rel):       # codex-ver1 M-08: org data is not source
+                out.append(rel)
     return out
 
 
@@ -376,7 +380,7 @@ def impact_scope(root: str, reviewed: List[str], arch: Optional[Dict] = None) ->
                 blob = repr(sorted(item.items())) if isinstance(item, dict) else repr(item)
                 if any(r in blob for r in reviewed):
                     facts.append(key + ":" + blob)
-        asig = hashlib.sha256("\n".join(sorted(facts)).encode()).hexdigest()
+        asig = hashlib.sha256("\n".join(sorted(facts)).encode("utf-8", "surrogateescape")).hexdigest()
     return {"files": {f: _hash(root, f) for f in sorted(files)}, "config": {f: _hash(root, f) for f in config},
             "arch": asig, "arch_checked": arch is not None, "conservative": unbounded}
 

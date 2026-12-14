@@ -86,6 +86,13 @@ class AgentResult:
     simulated: bool = False
     duration_s: float = 0.0
     workspace_modified: bool = False
+    output_incomplete: bool = False        # timed out or over the output limit: `text` is what was captured, never parsed (codex-ver1 M-04)
+
+
+PROVIDER_LIMIT = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b|insufficient[_ ]quota", re.I)
+# a SUCCESSFUL exit whose whole reply is a provider refusal (no contract markers): only unambiguous phrases, so a review that discusses a
+# missing rate limit is never mistaken for one
+PROVIDER_REFUSAL = re.compile(r"usage limit|insufficient[_ ]quota|too many requests|\b429\b|rate limit (?:reached|exceeded|hit)", re.I)
 
 
 class Adapter:
@@ -141,8 +148,9 @@ class CommandAdapter(Adapter):
             rc, bout, berr, timed_out, truncated = X.run_bounded(argv_run, timeout, MAX_OUTPUT, env=env, cwd=cwd)
             if pf is None:
                 os.unlink(sf.name)
-            if timed_out or truncated:   # OR-08: a truncated reply is never parsed as if it were complete
-                return AgentResult(False, error="agent timed out or exceeded the output limit; its process group was killed", adapter=self.name, duration_s=time.time() - t0)
+            if timed_out or truncated:   # OR-08: a truncated reply is never parsed; M-04: what was captured is kept as evidence
+                return AgentResult(False, bout.decode("utf-8", "replace"), ("agent timed out" if timed_out else "agent exceeded the output limit")
+                                   + "; its process group was killed", adapter=self.name, duration_s=time.time() - t0, output_incomplete=True)
         except OSError as e:
             return AgentResult(False, error=f"agent could not start: {type(e).__name__}", adapter=self.name)
         finally:
@@ -150,7 +158,19 @@ class CommandAdapter(Adapter):
                 shutil.rmtree(os.path.dirname(pf), ignore_errors=True)
         mod = tree_hash(cwd) != before
         out = bout.decode("utf-8", "replace")
-        return AgentResult(rc == 0 and not mod, out, "" if rc == 0 else f"agent exit status {rc}",
+        err = berr.decode("utf-8", "replace")
+        tail = " ".join(err.split())[-240:] if rc != 0 else ""
+        if rc != 0:
+            # M-04: the last 4000 characters of stderr (where a CLI reports the failure), not only a 240-character tail; not the whole of
+            # it, because some CLIs echo the prompt (reviewed code that may mention quotas) at the start of stderr
+            win = err[-4000:]
+            m = PROVIDER_LIMIT.search(win)
+            if m:
+                tail = "provider limit: " + " ".join(win[max(0, m.start() - 80):m.end() + 120].split()) + " | " + tail
+        elif "<<<SDI-JSON" not in out and len(out) < 4000 and PROVIDER_REFUSAL.search(out):
+            return AgentResult(False, out, "provider limit (reported in a successful exit): " + " ".join(out.split())[:240], self.name, self.model,
+                               self.provider, False, time.time() - t0, mod)
+        return AgentResult(rc == 0 and not mod, out, "" if rc == 0 else f"agent exit status {rc}" + (f": {tail}" if tail else ""),
                            self.name, self.model, self.provider, False, time.time() - t0, mod)
 
 
@@ -480,7 +500,7 @@ MAX_CONCURRENCY = 4
 
 def _call(adapter: Adapter, role: str, prompt: str, snap: str, timeout: int, budget: Budget, log: List[Dict], from_reserve: bool = False,
           subject: Optional[Dict] = None, sink: Optional[List[Dict]] = None, cancel: Optional[threading.Event] = None,
-          from_floor: bool = False) -> Optional[object]:
+          from_floor: bool = False, raw_sink: Optional[List[str]] = None) -> Optional[object]:
     """One agent invocation in its own fresh workspace. Thread-safe: the budget reservation is atomic, the log append is locked, and `sink` (when given)
     receives this call's log entry so a concurrent caller never reads `log[-1]` that another thread wrote."""
     def _log(e: Dict) -> Dict:
@@ -507,10 +527,13 @@ def _call(adapter: Adapter, role: str, prompt: str, snap: str, timeout: int, bud
     entry = {"invocation_id": inv_id, "workspace_excluded_count": len(excluded), "role": role, "ok": r.ok, "adapter": r.adapter, "model": r.model, "provider": r.provider, "simulated": r.simulated,
              "error": r.error, "workspace_modified": r.workspace_modified, "duration_s": round(r.duration_s, 2),
              "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()[:16], "output_sha256": hashlib.sha256(r.text.encode()).hexdigest()[:16],
-             "isolation": getattr(adapter, "isolation", "none: host process, same user as the controller")}
+             "isolation": getattr(adapter, "isolation", "none: host process, same user as the controller"),
+             "output_incomplete": bool(getattr(r, "output_incomplete", False))}
     if subject:
         entry["subject"] = subject  # written by the orchestrator from its own data, never from agent output
     _log(entry)
+    if raw_sink is not None:
+        raw_sink.append(r.text)                   # the raw reply, preserved by the caller as evidence (verification cycle)
     if not r.ok:
         return None
     doc = extract_json(r.text)

@@ -227,6 +227,14 @@ class DepsAndFrameworks(unittest.TestCase):
         self.assertEqual(r["relationship"], "transitive")
         self.assertEqual(r["dependency_paths"], [["app@1.0.0", "parent@1.0.0", "leaf@2.0.0"]])
 
+    def test_poetry_root_locked_at_two_versions_is_ambiguous(self):
+        self.w("pyproject.toml", '[tool.poetry.dependencies]\npython = "^3.10"\nreq = "*"\n')
+        self.w("poetry.lock", '[[package]]\nname = "req"\nversion = "1.0"\n\n[package.dependencies]\nleaf = "*"\n\n'
+                              '[[package]]\nname = "req"\nversion = "2.0"\n\n[[package]]\nname = "leaf"\nversion = "1.0"\n')
+        r = D.relationship(self.d, {"file": "poetry.lock", "evidence": {"ecosystem": "PyPI", "package": "leaf", "version": "1.0"}})
+        self.assertNotIn("dependency_paths", r)
+        self.assertIn("ambiguous", r["paths_status"])
+
     def test_cargo_same_name_version_two_sources_is_ambiguous(self):
         g = D._lock_graph('[[package]]\nname = "app"\nversion = "1"\ndependencies = [\n "x 1.0",\n]\n\n[[package]]\nname = "x"\nversion = "1.0"\n'
                           'source = "a"\n\n[[package]]\nname = "x"\nversion = "1.0"\nsource = "b"\n', "cargo")

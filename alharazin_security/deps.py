@@ -162,27 +162,43 @@ def declared(manifest: str) -> Optional[Dict[str, str]]:
 
 def pip_compile(text: str) -> Dict[str, Tuple[str, List[str]]]:
     """name -> (relationship, parents) for a requirements file. A `# via` block listing only packages marks the line transitive (pip-compile
-    output); `-r file` / `-c file` parents, or no annotation, mean declared here (direct)."""
-    out, cur, via = {}, None, []
+    output); `-r file` / `-c file` parents, or no annotation, mean declared here (direct). Parents are read only from a `# via X` line or
+    the `#   X` lines that directly follow a bare `# via` (M-17); every name token there is a parent (N-07); any other comment is not an
+    annotation."""
+    req = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(==|>=|~=|<=|!=|<|>|@|;|$)")
+    lines = [ln.strip() for ln in text.splitlines()]
+    names = {_norm("pypi", m.group(1)) for s in lines if s and not s.startswith(("#", "-")) for m in [req.match(s)] if m}
+    out, cur, via, in_block = {}, None, [], False
 
     def flush():
         if cur:
             pk = [v for v in via if not v.startswith(("-r", "-c"))]
             out[cur] = ("transitive", pk) if via and len(pk) == len(via) else ("direct", pk)
-    for line in text.splitlines():
-        s = line.strip()
-        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(==|>=|~=|<=|!=|<|>|@|;|$)", s) if s and not s.startswith(("#", "-")) else None
+
+    def add(tok):
+        # inside a `# via` annotation every package-name token is a parent, also one not pinned in this file (an editable `-e` project
+        # or a local package): dropping it made the line look "direct" (round-2 review N-07, a regression of the M-17 fix). Ordinary
+        # comments never reach here (M-17).
+        if tok.startswith(("-r", "-c")) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tok):
+            via.append(tok)
+    for s in lines:
+        m = req.match(s) if s and not s.startswith(("#", "-")) else None
         if m:
             flush()
-            cur, via = _norm("pypi", m.group(1)), []
+            cur, via, in_block = _norm("pypi", m.group(1)), [], False
             continue
-        v = re.match(r"#\s*via\s*(.*)$", s)
+        v = re.match(r"#\s*via(?:\s+(.*))?$", s)
         if v and cur:
-            via += re.findall(r"-[rc]\s+\S+|\S+", v.group(1).strip())
+            toks = re.findall(r"-[rc]\s+\S+|\S+", (v.group(1) or "").strip())
+            for t in toks:
+                add(t)
+            in_block = not toks                            # a bare `# via` opens a block of `#   X` lines
             continue
-        c = re.match(r"#\s+(-[rc]\s+\S+|[A-Za-z0-9][A-Za-z0-9._-]*)\s*$", s)
-        if c and cur and via is not None and line.startswith("    #"):
-            via.append(c.group(1))
+        c = re.match(r"#\s+(-[rc]\s+\S+|[A-Za-z0-9][A-Za-z0-9._-]*)\s*$", s) if in_block else None
+        if c and cur:
+            add(c.group(1))
+            continue
+        in_block = False
     flush()
     return out
 
@@ -300,16 +316,21 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
     norm = (lambda n: _norm("pypi", n)) if kind == "poetry" else (lambda n: n.lower())
     nodes = {}
     by_name: Dict[str, List[str]] = {}
-    dup = set()
+    count: Dict[str, int] = {}
+    for p in pkgs:
+        if p.get("name"):
+            nv = f"{norm(p['name'])}@{p.get('version', '')}"
+            count[nv] = count.get(nv, 0) + 1
     for p in pkgs:
         if not p.get("name"):
             continue
-        k = f"{norm(p['name'])}@{p.get('version', '')}"
-        if k in nodes:
-            dup.add(k)                                    # same name@version from two sources: identity is ambiguous (codex-orch2 DP-01)
-            continue
-        nodes[k] = p
-        by_name.setdefault(norm(p["name"]), []).append(k)
+        nv = f"{norm(p['name'])}@{p.get('version', '')}"
+        src = (p.get("source") or "").strip().strip('"')
+        # same name@version from several sources (codex-orch2 DP-01, M-16): each copy keeps its source in its key, so it is never merged
+        k = nv if count[nv] == 1 else f"{nv} ({src})"
+        by_name.setdefault(norm(p["name"]), []).append(k)  # a copy whose source is not told apart (poetry's [package.source]) is listed
+        if k not in nodes:                                 # twice, so an edge to it stays ambiguous
+            nodes[k] = p
     out: Dict[str, Tuple[str, List[str], bool]] = {}
     amb = []
     for k, p in nodes.items():
@@ -319,10 +340,14 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
             if not toks:
                 continue                                              # DP-03: an empty entry is skipped, never indexed
             dn, dv = norm(toks[0]), (toks[1] if len(toks) > 1 else None)
+            src = d.split("(", 1)[1].rstrip(")").strip() if "(" in d else None
             if dv is not None:
                 ck = f"{dn}@{dv}"
-                if ck in dup:
-                    amb.append(f"{k}->{d} (same name and version from several sources)")
+                if count.get(ck, 0) > 1:                  # several sources: only an edge naming the source picks one
+                    if src is not None and f"{ck} ({src})" in nodes:
+                        kids.append(f"{ck} ({src})")
+                    else:
+                        amb.append(f"{k}->{d} (same name and version from several sources)")
                 elif ck in nodes:
                     kids.append(ck)
                 else:
@@ -330,7 +355,7 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
             elif len(by_name.get(dn, [])) == 1:
                 kids.append(by_name[dn][0])
             elif by_name.get(dn):
-                amb.append(f"{k}->{dn} (several versions)")
+                amb.append(f"{k}->{dn} (several versions or sources)")
         out[k] = (p.get("version", ""), kids, not p.get("source"))
     if amb:
         out["_ambiguous"] = ("", amb[:50], False)
@@ -352,12 +377,45 @@ def graph_paths(graph: Dict[str, Tuple[str, List[str], bool]], roots: List[str],
                     if d in seen or d not in graph:
                         continue
                     seen.add(d); prev[d] = k; nxt.append(d)
-                    if d == want or (want is None and d.split("@")[0] == name.lower()):
+                    if d == want or (want and d.startswith(want + " (")) or (want is None and d.split("@")[0] == name.lower()):
                         p, c = [], d
                         while c:
                             p.append(c); c = prev[c]
                         out.append(list(reversed(p)))
             q = nxt
+    return sorted(out, key=len)[:limit]
+
+
+def go_paths(text: str, name: str, version: str, module: str, limit: int = 3) -> Optional[List[List[str]]]:
+    """Paths from `go mod graph` output ("parent[@v] child@v" per line; the main module has no version). The only root is `module`, the
+    owning go.mod's module path (M-14): a graph whose unversioned parents are anything else (another module, or a go.work workspace with
+    several main modules) is not this module's graph and gives None. Each edge is a MINIMUM version a module requires (the requirement
+    graph); the version minimal version selection picks for the build can be higher, so a path is not a statement about the build list."""
+    edges: Dict[str, List[str]] = {}
+    for line in text.splitlines()[:500_000]:
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        a, b = parts
+        if "@" not in a and a != module:
+            return None
+        edges.setdefault(a, []).append(b)
+    want = f"{name}@{version}" if version else None
+    out = []
+    prev, seen, q = {module: None}, {module}, [module]
+    while q and len(out) < limit:
+        nxt = []
+        for k in q:
+            for d in edges.get(k, []):
+                if d in seen:
+                    continue
+                seen.add(d); prev[d] = k; nxt.append(d)
+                if d == want or (want is None and d.split("@")[0] == name):
+                    p, c = [], d
+                    while c:
+                        p.append(c); c = prev[c]
+                    out.append(list(reversed(p)))
+        q = nxt
     return sorted(out, key=len)[:limit]
 
 
@@ -391,6 +449,63 @@ def _tree_node(content: str) -> Tuple[Optional[str], Optional[str], bool]:
     return None, None, False
 
 
+def _pom_coords(pom: str) -> Optional[Tuple[str, str]]:
+    """(groupId, artifactId) of the <project> itself, read structurally (M-15) by tracking element nesting: only project/groupId,
+    project/artifactId and, for an inherited groupId, project/parent/groupId count, never a <dependency>'s. No XML parser (no entity
+    expansion on untrusted input, Bandit B314); DOCTYPE, ENTITY, CDATA, unbalanced tags, a second root or a repeated coordinate: None."""
+    if re.search(r"<!(DOCTYPE|ENTITY)|<!\[CDATA\[", pom, re.I):
+        return None
+    t = re.sub(r"<!--.*?-->|<\?.*?\?>", "", pom, flags=re.S)
+    want = ("project/groupId", "project/artifactId", "project/parent/groupId")
+    stack: List[str] = []
+    found: Dict[str, str] = {}
+    open_at, rooted = None, False
+    for m in re.finditer(r"<(/?)(?:[\w.\-]+:)?([\w.\-]+)[^<>]*?(/?)>", t):   # [^<>]: linear (round-2 review N-06: [^>] was quadratic)
+        close, tag, empty = m.groups()
+        if close:
+            if not stack or stack[-1] != tag:
+                return None
+            path = "/".join(stack)
+            if open_at is not None and path in want:
+                if path in found:
+                    return None
+                found[path] = t[open_at:m.start()].strip()
+            stack.pop()
+            open_at = None
+            continue
+        if not stack and (tag != "project" or rooted):
+            return None
+        rooted = True
+        if empty:
+            continue
+        stack.append(tag)
+        open_at = m.end() if "/".join(stack) in want else None
+    g = found.get("project/groupId") or found.get("project/parent/groupId", "")
+    a = found.get("project/artifactId", "")
+    return (g, a) if not stack and g and a and not re.search(r"[\s$&<]", g + a) else None
+
+
+def _tree_matches_pom(tree: str, pom: str) -> bool:
+    """Every project section of the Maven tree (each line without tree drawing) must be THIS pom's groupId:artifactId (M-15): one
+    unrelated or unparseable section line rejects the whole file, because ancestry under it would be ambiguous."""
+    c = _pom_coords(pom)
+    if c is None:
+        return False
+    seen = False
+    for line in tree.splitlines()[:200_000]:
+        m = _TREE_LINE.match(_LOG_PREFIX.sub("", line[:2000], count=1))
+        if not m.group(2).strip():
+            continue
+        if m.group(1).strip(" \t"):
+            if not seen:
+                return False                              # a dependency line before any project line: no root
+            continue
+        if not m.group(2).strip().startswith(f"{c[0]}:{c[1]}:"):
+            return False
+        seen = True
+    return seen
+
+
 def tree_paths(text: str, name: str, version: str, limit: int = 3) -> List[List[str]]:
     """Paths from `mvn dependency:tree` or `gradle dependencies` output saved as dependency-tree.txt next to the manifest. Every tree
     line, recognised or not, takes its place in the indentation stack (DP-02), so a child is never attributed to a sibling; constraints
@@ -417,6 +532,11 @@ def tree_paths(text: str, name: str, version: str, limit: int = 3) -> List[List[
     return out
 
 
+IMPORT_NAMES = {"pyyaml": "yaml", "pillow": "PIL", "beautifulsoup4": "bs4", "scikit-learn": "sklearn", "python-dateutil": "dateutil",
+                "pyjwt": "jwt", "pycryptodome": "Crypto", "python-jose": "jose", "opencv-python": "cv2", "msgpack-python": "msgpack",
+                "attrs": "attr", "protobuf": "google.protobuf", "pymysql": "pymysql", "psycopg2-binary": "psycopg2", "markupsafe": "markupsafe"}
+
+
 def reachability(src: str, eco: str, name: str, max_files: int = 4000) -> Dict[str, object]:
     """Import-level reachability for PyPI and npm packages: is the package imported by name anywhere outside tests and vendored code?
     Being imported is NOT proof that the vulnerable function is reached; not being imported by this name is not proof either (a
@@ -424,6 +544,8 @@ def reachability(src: str, eco: str, name: str, max_files: int = 4000) -> Dict[s
     eco = (eco or "").lower()
     if eco not in ("pypi", "npm"):
         return {"reachability": "not_analysed", "reachability_basis": f"no import-level analysis for {eco or 'this ecosystem'}"}
+    if eco == "pypi" and name.lower() in IMPORT_NAMES:          # distribution name != import name (acceptance run: pyyaml -> yaml)
+        name = IMPORT_NAMES[name.lower()]
     mod = re.escape(name if eco == "npm" else re.sub(r"[-.]", "_", name).lower())
     rx = re.compile(rf"""(?:require\(\s*['"]{mod}(?:/[^'"]*)?['"]|from\s+['"]{mod}(?:/[^'"]*)?['"]|import\s+['"]{mod}(?:/[^'"]*)?['"])""" if eco == "npm"
                     else rf"^[ \t]*(?:import[ \t]+{mod}\b|from[ \t]+{mod}(?:\.[\w.]+)?[ \t]+import\b)", re.M | re.I)
@@ -441,8 +563,35 @@ def reachability(src: str, eco: str, name: str, max_files: int = 4000) -> Dict[s
             if t and rx.search(t):
                 hits.append(os.path.relpath(os.path.join(dp, fn), src))
     if hits:
-        return {"reachability": "imported", "reachability_basis": "imported by name (the vulnerable function is not traced)", "imported_in": sorted(hits)[:10]}
+        return {"reachability": "imported", "reachability_basis": "imported by name (the vulnerable function is not traced)", "imported_in": sorted(hits)[:10],
+                "imported_in_count": len(hits), "_imported_all": sorted(hits)}     # the complete list feeds the symbol search, then is dropped
     return {"reachability": "not_imported_by_name", "reachability_basis": "no import of this name outside tests/vendor; the import name may differ from the package name"}
+
+
+def symbol_reachability(src: str, symbols: List[str], files: List[str], max_files: int = 500) -> Dict[str, object]:
+    """When the advisory names vulnerable symbols: does any file that imports the package contain one of their names? A textual name
+    match, not symbol resolution: referenced is still not proof that attacker input reaches them; not referenced is not proof of safety
+    (dynamic dispatch, re-exports). Every importing file is searched (M-19); more than `max_files`, or an unreadable file, and no match
+    found means `unknown`, never "not referenced"."""
+    if not symbols:
+        return {}
+    names = sorted({s.split(".")[-1] for s in symbols if s})
+    rx = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in names) + r")\b")
+    base = {"symbols": names[:20], "symbol_match": "name match in importing files (textual, not symbol resolution)"}
+    if len(files) > max_files:
+        return dict(base, reachability="unknown", reachability_basis=f"{len(files)} importing files exceed the {max_files}-file symbol search bound; not searched")
+    used, unread = [], 0
+    for rel in files:
+        t = _read(os.path.join(src, rel))
+        if t is None:
+            unread += 1
+        elif rx.search(t):
+            used.append(rel)
+    if not used and unread:
+        return dict(base, reachability="unknown", reachability_basis=f"{unread} importing file(s) could not be read; the name search is incomplete")
+    return dict(base, reachability="symbol-referenced" if used else "imported-symbol-not-referenced", symbol_referenced_in=used[:10],
+                reachability_basis=f"advisory symbol names searched in all {len(files)} importing files: a name match is not proof of reachability, "
+                                   "no match is not proof of safety")
 
 
 def remediation(ev: Dict) -> Dict[str, str]:
@@ -483,6 +632,63 @@ def advisory_units(records: List[dict]) -> List[Dict[str, str]]:
             out.append({"ecosystem": ev.get("ecosystem", ""), "package": ev["package"], "version": ev.get("version", ""), "file": f.get("file", ""),
                         "advisory": canon, "aliases": ids, "record": f.get("id", ""), "original_id": o.get("original_id", "")})   # one per observation (DP-05)
     return out
+
+
+def _poetry_constraints(text: str, name: str) -> List[Optional[str]]:
+    """Every constraint declared for the normalised `name` in a pyproject.toml (Poetry tables and PEP 621 lists). An entry is None when
+    it cannot be evaluated (git/path/url source, multiple-constraint list, no tomllib on Python < 3.11)."""
+    try:
+        import tomllib
+        d = tomllib.loads(text)
+        tool = d.get("tool", {}).get("poetry", {})
+        tables = [tool.get("dependencies"), tool.get("dev-dependencies")] + [g.get("dependencies") for g in (tool.get("group") or {}).values()
+                                                                             if isinstance(g, dict)]
+        out: List[Optional[str]] = []
+        for t in tables:
+            for k, v in (t.items() if isinstance(t, dict) else ()):
+                if _norm("pypi", k) == name:
+                    if isinstance(v, dict) and not set(v) & {"git", "path", "url"}:
+                        v = v.get("version")
+                    out.append(v if isinstance(v, str) else None)
+        proj = d.get("project", {})
+        reqs = list(proj.get("dependencies") or []) + [r for v in (proj.get("optional-dependencies") or {}).values() for r in v]
+        reqs += [r for v in (d.get("dependency-groups") or {}).values() for r in v]
+        for r in reqs:
+            m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;]*)", r) if isinstance(r, str) else None
+            if m and _norm("pypi", m.group(1)) == name:
+                out.append(None if m.group(3).strip().startswith("@") else (m.group(3).strip() or "*"))
+        return out
+    except (ImportError, ValueError, TypeError, AttributeError):
+        return [None]
+
+
+def _admits(constraint: str, version: str) -> Optional[bool]:
+    """Does a Poetry / PEP 440 constraint admit `version` (PEP 440 ordering)? Handles *, exact, ==, !=, <, <=, >, >=, ^, ~, ~= with `,`
+    or space for AND and `||` for OR; anything else (wildcards like 1.*, ===, an unparseable bound or version) is None: not evaluated."""
+    v = _vkey(version, "pypi")
+    if v is None:
+        return None
+    alts = []
+    for alt in constraint.split("||"):
+        ok = True
+        for cl in re.split(r"[,\s]+", re.sub(r"(\^|~=|~|==|!=|>=|<=|>|<|=)\s+", r"\1", alt.strip())):
+            if cl in ("", "*"):
+                continue
+            m = re.fullmatch(r"(\^|~=|~|==|!=|>=|<=|>|<|=)?(\d+(?:\.\d+)*)(.*)", cl)
+            b = _vkey(m.group(2) + m.group(3), "pypi") if m else None
+            if b is None:
+                return None
+            op, parts = m.group(1) or "==", [int(x) for x in m.group(2).split(".")]
+            if op in ("^", "~", "~="):
+                if op == "~=" and len(parts) < 2:
+                    return None
+                i = (next((j for j, x in enumerate(parts) if x), len(parts) - 1) if op == "^" else
+                     min(1, len(parts) - 1) if op == "~" else len(parts) - 2)
+                ok = ok and b <= v < _vkey(".".join(map(str, parts[:i] + [parts[i] + 1])), "pypi")
+            else:
+                ok = ok and {"==": v == b, "=": v == b, "!=": v != b, ">=": v >= b, "<=": v <= b, ">": v > b, "<": v < b}[op]
+        alts.append(ok)
+    return any(alts)
 
 
 def relationship(src: str, f) -> Dict[str, object]:
@@ -534,13 +740,35 @@ def relationship(src: str, f) -> Dict[str, object]:
         kind = "poetry" if base == "poetry.lock" else "cargo"
         g = _lock_graph(text, kind) if text else {}
         names = {k.split("@")[0] for k in g if k != "_ambiguous"}
-        roots = sorted(k for k, v in g.items() if k != "_ambiguous" and v[2]) if kind == "cargo" else sorted(k for k in decl if k in names)
+        if kind == "cargo":
+            roots = sorted(k for k, v in g.items() if k != "_ambiguous" and v[2])
+        else:   # Poetry: a declared name locked at several versions is an ambiguous root, never expanded to all of them
+            vers = {}
+            for k in g:
+                if k != "_ambiguous":
+                    vers.setdefault(k.split("@")[0], []).append(k)
+            roots = sorted(vers[k][0] for k in decl if len(vers.get(k, [])) == 1)
+            if any(len(vers.get(k, [])) > 1 for k in decl):
+                g.setdefault("_ambiguous", ("", [], False))[1].append("declared root locked at several versions")
         want = _norm("pypi", name) if kind == "poetry" else name.lower()
         if out["relationship"] == "direct" and kind == "cargo" and g:
             kids = {c for r in roots for c in g.get(r, ("", [], False))[1]}
-            if f"{want}@{ver}" not in kids:               # declared name, but THIS version is not a member's direct dependency
+            if not any(c == f"{want}@{ver}" or c.startswith(f"{want}@{ver} (") for c in kids):               # declared name, but THIS version is not a member's direct dependency
                 out.update({"relationship": "transitive",
                             "relationship_basis": out["relationship_basis"] + f"; but {want}@{ver} is not a direct dependency of a workspace member in {base}"})
+        if out["relationship"] == "direct" and kind == "poetry":    # M-16: a declared NAME is not a declared VERSION
+            pyp = next((m for m in mans if os.path.basename(m) == "pyproject.toml"), None)
+            cons = (_poetry_constraints(_read(pyp) or "", want) if pyp else []) or [None]
+            seen = [_admits(c, ver) if c is not None else None for c in cons]
+            shown = ", ".join(repr(c) for c in cons if c is not None)
+            if True in seen:
+                out["direct_version_check"] = f"admitted: the declared constraint ({shown}) admits {ver}"
+            elif all(x is False for x in seen):
+                out.update({"relationship": "unknown", "direct_version_check": f"not admitted: the declared constraint ({shown}) excludes {ver}",
+                            "relationship_basis": out["relationship_basis"] + f"; but the declared constraint ({shown}) does not admit the locked "
+                                                  f"{ver} (lockfile out of date, or this copy is not the declared one)"})
+            else:
+                out["direct_version_check"] = "not checked: the declared constraint could not be evaluated (direct by name only)"
         if out["relationship"] == "direct":
             out["paths_status"] = "direct declaration"
         else:
@@ -551,7 +779,12 @@ def relationship(src: str, f) -> Dict[str, object]:
     elif base in ("pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile"):
         d = os.path.dirname(os.path.join(src, rel))
         tf = next((os.path.join(d, t) for t in TREE_FILES if os.path.isfile(os.path.join(d, t)) and not os.path.islink(os.path.join(d, t))), None)
-        paths = tree_paths(_read(tf) or "", name, ver) if tf else []
+        ttext = _read(tf) or "" if tf else ""
+        if tf and base == "pom.xml" and not _tree_matches_pom(ttext, _read(os.path.join(src, rel)) or ""):
+            ttext = ""
+            out["resolver_output_rejected"] = ("dependency-tree.txt is not only this pom's tree: a project section is not this pom's "
+                                               "groupId:artifactId, or the pom's own coordinates could not be read")
+        paths = tree_paths(ttext, name, ver) if ttext else []
         if out["relationship"] == "direct" and not paths:
             out["paths_status"] = "direct declaration"
         elif paths:
@@ -562,8 +795,23 @@ def relationship(src: str, f) -> Dict[str, object]:
             out["paths_status"] = ("not analysed: Maven/Gradle resolve the graph from remote repositories, which this tool never contacts; save "
                                    "`mvn dependency:tree -DoutputFile=dependency-tree.txt` or `gradle dependencies > dependency-tree.txt` next to the manifest")
     elif base in ("go.mod", "go.sum"):
-        out["paths_status"] = ("direct declaration" if out["relationship"] == "direct" else
-                               "not analysed: go.mod marks indirect requirements but holds no graph; `go mod graph` needs the Go toolchain and module downloads")
+        gd = os.path.dirname(os.path.join(src, rel))
+        gf = os.path.join(gd, "go-mod-graph.txt")
+        mm = re.search(r"^\s*module\s+\"?([^\s\"/][^\s\"]*)\"?", _read(os.path.join(gd, "go.mod")) or "", re.M)
+        paths = None
+        if os.path.isfile(gf) and not os.path.islink(gf):
+            paths = go_paths(_read(gf) or "", name, ver, mm.group(1)) if mm else None
+            if paths is None:
+                out["resolver_output_rejected"] = ("go-mod-graph.txt is not the graph of this go.mod's module "
+                                                   f"({mm.group(1) if mm else 'go.mod has no module line'}): another main module is a parent")
+        if out["relationship"] == "direct":
+            out["paths_status"] = "direct declaration"
+        elif paths:
+            out.update({"dependency_paths": paths, "paths_status": f"minimum-version requirement edges from user-supplied `go mod graph` output "
+                        f"{os.path.relpath(gf, src)} (each edge is the minimum version a module requires; the version selected for the build may be higher)"})
+        else:
+            out["paths_status"] = ("not analysed: go.mod marks indirect requirements but holds no graph; save `go mod graph > go-mod-graph.txt` "
+                                   "next to go.mod (this tool never runs the Go toolchain or downloads modules)")
     elif out["relationship"] == "direct":
         out["paths_status"] = "direct declaration"
     else:
@@ -586,23 +834,88 @@ def _ranges(v: dict, name: str) -> Tuple[List[dict], List[str]]:
     return rng, sorted(set(fixed))
 
 
-def _vkey(v: str):
-    """A loose ordering key for common version strings: 1.2 == 1.2.0 < 1.2.1 < 1.2.10; a pre-release (1.2.0-rc.1, 1.2rc1, 1.2.0.M1) sorts
-    before its release. Not a full PEP 440 or Maven ordering: used only to place versions against advisory ranges; raw ranges are kept."""
-    toks = re.findall(r"\d+|[A-Za-z]+", str(v or ""))
-    i = 0
-    while i < len(toks) and toks[i].isdigit():
-        i += 1
-    rel = [int(t) for t in toks[:i]]
-    while rel and rel[-1] == 0:
-        rel.pop()                                         # only the release part is zero-padded
-    rest = [(1, int(t), "") if t.isdigit() else (0, 0, t.lower()) for t in toks[i:]]
-    return tuple((1, n, "") for n in rel) + (tuple(rest) if rest and rest[0][0] == 0 else ((0, 1, ""),) + tuple(rest))
+_PEP440 = re.compile(r"v?(?:(\d+)!)?(\d+(?:\.\d+)*)"
+                     r"(?:[-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?(\d+)?)?"
+                     r"(?:-(\d+)|[-_.]?(post|rev|r)[-_.]?(\d+)?)?"
+                     r"(?:[-_.]?(dev)[-_.]?(\d+)?)?"
+                     r"(?:\+([a-z0-9]+(?:[-_.][a-z0-9]+)*))?", re.I)
+_SEMVER = re.compile(r"[vV]?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+_SEMVER_ECOS = ("npm", "go", "crates.io")
 
 
-def affected(version: str, ranges: List[dict]) -> bool:
-    """True when `version` is inside any ECOSYSTEM/SEMVER interval: [introduced, fixed) or [introduced, last_affected]."""
-    v = _vkey(version)
+def _pep440_key(v: str):
+    m = _PEP440.fullmatch(v.strip())
+    if not m:
+        return None
+    ep, rel, pl, pn, post1, post_l, post2, dev, devn, local = m.groups()
+    r = [int(x) for x in rel.split(".")]
+    while len(r) > 1 and r[-1] == 0:
+        r.pop()                                           # 1.2 == 1.2.0
+    has_post = post1 is not None or post_l is not None
+    post = (0, int(post1 or post2 or 0)) if has_post else (-1,)
+    if pl:
+        pre = (0, {"a": 0, "alpha": 0, "b": 1, "beta": 1}.get(pl.lower(), 2), int(pn or 0))
+    else:
+        pre = (-1,) if dev and not has_post else (1,)     # 1.0.dev1 < 1.0a1; no pre-release sorts after every pre-release
+    loc = tuple((1, int(t), "") if t.isdigit() else (0, 0, t.lower()) for t in re.split(r"[-_.]", local)) if local else ()
+    return (int(ep or 0), tuple(r), pre, post, (0, int(devn or 0)) if dev else (1,), loc)
+
+
+def _semver_key(v: str):
+    m = _SEMVER.fullmatch(v.strip())
+    if not m:
+        return None
+    pre = m.group(4)                                      # build metadata (+...) is ignored for precedence
+    ids = tuple((0, int(t), "") if t.isdigit() else (1, 0, t) for t in pre.split(".")) if pre else None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), (1,) if ids is None else (0, ids))
+
+
+def _vkey(v: str, eco: str = "pypi"):
+    """Ordering key for a version under its ecosystem's scheme, or None when the version does not parse under it (unevaluated, M-18):
+    PyPI = PEP 440 (epoch, release, a/b/rc, post, dev, local); npm, Go and crates.io = SemVer 2.0 precedence (pre-release rules, build
+    metadata ignored); any other ecosystem = purely numeric dotted versions only (1.2 == 1.2.0), anything with a qualifier is None."""
+    v, e = str(v or ""), (eco or "").lower()
+    if e in ("pypi", "python"):
+        return _pep440_key(v)
+    if e in _SEMVER_ECOS:
+        return _semver_key(v)
+    if not re.fullmatch(r"\d+(?:\.\d+)*", v.strip()):
+        return None
+    r = [int(x) for x in v.strip().split(".")]
+    while len(r) > 1 and r[-1] == 0:
+        r.pop()
+    return tuple(r)
+
+
+COMPARATORS = {"pypi": "pep440 (epoch, release, pre, post, dev and local segments)", "npm": "semver 2.0 precedence (build metadata ignored)",
+               "go": "semver 2.0 precedence (v-prefixed, build metadata ignored)", "crates.io": "semver 2.0 precedence (build metadata ignored)",
+               "rubygems": "numeric segments only (qualified versions are not evaluated)",
+               "packagist": "numeric segments only (qualified versions are not evaluated)"}
+
+
+def comparator(eco: str, version: str) -> str:
+    """Which version comparison applies; 'unverified' when the ecosystem has no comparator here or the version does not parse under it
+    (Maven qualifiers, Debian epochs, a non-PEP 440 PyPI version ...): affected/not-affected and upgrade targets are then not evaluated."""
+    e = (eco or "").lower()
+    if e not in COMPARATORS:
+        return "unverified: no comparator for this ecosystem"
+    if _vkey(version, e) is None:
+        return f"unverified: version does not parse under {COMPARATORS[e].split(' (')[0]}"
+    return COMPARATORS[e]
+
+
+def _bound(b, eco):
+    """Key of a range bound; '0' / '' as `introduced` means the beginning of time (False = no lower bound)."""
+    return False if b in ("0", "") else _vkey(b, eco)
+
+
+def affected(version: str, ranges: List[dict], eco: str = "pypi") -> Optional[bool]:
+    """True when `version` is inside any ECOSYSTEM/SEMVER interval: [introduced, fixed) or [introduced, last_affected]. None (not
+    evaluated) when the version, or a bound that could decide it, does not parse; False only when every interval was evaluated."""
+    v = _vkey(version, eco)
+    if v is None:
+        return None
+    unknown = False
     for r in ranges:
         if r.get("type") not in ("ECOSYSTEM", "SEMVER"):
             continue
@@ -611,18 +924,26 @@ def affected(version: str, ranges: List[dict]) -> bool:
             if "introduced" in e:
                 lo = e["introduced"]
             elif lo is not None and ("fixed" in e or "last_affected" in e):
-                low_ok = lo in ("0", "") or _vkey(lo) <= v
-                if low_ok and ("fixed" in e and v < _vkey(e["fixed"]) or "last_affected" in e and v <= _vkey(e["last_affected"])):
+                lk, hk = _bound(lo, eco), _vkey(e.get("fixed", e.get("last_affected")), eco)
+                if lk is None or hk is None:
+                    unknown = True
+                elif (lk is False or lk <= v) and (v < hk if "fixed" in e else v <= hk):
                     return True
                 lo = None
-        if lo is not None and (lo in ("0", "") or _vkey(lo) <= v):
-            return True                                   # introduced with no end: every later version is affected
-    return False
+        if lo is not None:
+            lk = _bound(lo, eco)
+            if lk is None:
+                unknown = True
+            elif lk is False or lk <= v:
+                return True                               # introduced with no end: every later version is affected
+    return None if unknown else False
 
 
-def fix_for(version: str, ranges: List[dict]) -> Optional[str]:
-    """The `fixed` event of the ECOSYSTEM/SEMVER range that contains `version`, if the range data has one."""
-    v = _vkey(version)
+def fix_for(version: str, ranges: List[dict], eco: str = "pypi") -> Optional[str]:
+    """The `fixed` event of the ECOSYSTEM/SEMVER range that contains `version`, if the range data has one (None if unevaluable)."""
+    v = _vkey(version, eco)
+    if v is None:
+        return None
     for r in ranges:
         if r.get("type") not in ("ECOSYSTEM", "SEMVER"):
             continue
@@ -631,20 +952,35 @@ def fix_for(version: str, ranges: List[dict]) -> Optional[str]:
             if "introduced" in e:
                 intro = e["introduced"]
             elif "fixed" in e and intro is not None:
-                if (intro in ("0", "") or _vkey(intro) <= v) and v < _vkey(e["fixed"]):
+                lk, hk = _bound(intro, eco), _vkey(e["fixed"], eco)
+                if lk is not None and hk is not None and (lk is False or lk <= v) and v < hk:
                     return e["fixed"]
                 intro = None
     return None
 
 
+def _symbols(v: dict, name: str) -> List[str]:
+    """Vulnerable symbols when the advisory names them (OSV ecosystem_specific.imports[].symbols, used by the Go vulnerability database,
+    or database_specific.affected_functions)."""
+    out = []
+    for a in v.get("affected") or []:
+        if not isinstance(a, dict) or (a.get("package") or {}).get("name", name).lower() != name.lower():
+            continue
+        for imp in ((a.get("ecosystem_specific") or {}).get("imports") or []):
+            out += [s for s in (imp.get("symbols") or []) if isinstance(s, str)]
+        out += [s for s in ((a.get("database_specific") or {}).get("affected_functions") or []) if isinstance(s, str)]
+    return sorted(set(out))[:50]
+
+
 def observation(ids: List[str], aliases: List[str], severity: str, cwe: str, vulns: List[dict], name: str, rule_id: str = "", fid: str = "") -> dict:
-    rng, fixed = [], []
+    rng, fixed, syms = [], [], []
     for v in vulns:
         r, f = _ranges(v, name)
         rng += r; fixed += f
+        syms += _symbols(v, name)
     return {"ids": sorted(ids), "aliases": sorted(set(aliases)), "severity": severity, "cwe": cwe, "affected_ranges": rng,
             "fixed_versions": sorted(set(fixed)), "summary": next((v.get("summary") for v in vulns if v.get("summary")), "")[:200],
-            "original_rule_id": rule_id, "original_id": fid}
+            "original_rule_id": rule_id, "original_id": fid, "symbols": sorted(set(syms))}
 
 
 def group(findings: list, make_id) -> list:
@@ -674,13 +1010,16 @@ def group(findings: list, make_id) -> list:
         g.evidence["observations"] = obs
         g.evidence["advisory_count"] = len(obs)
         g.evidence["fixed_versions"] = sorted({v for o in obs for v in o.get("fixed_versions") or []} | {v for f in fs for v in f.evidence.get("fix_versions") or []})
-        ver = item[3] or ""
+        ver, eco = item[3] or "", str(item[1] or "")
         for o in obs:
-            o["fixed_for_resolved_version"] = fix_for(ver, o.get("affected_ranges") or [])
+            o["fixed_for_resolved_version"] = fix_for(ver, o.get("affected_ranges") or [], eco)
+        vk = _vkey(ver, eco)                              # None: the resolved version is not evaluated, so no upgrade is ever proposed (M-18)
         cands = sorted({e["fixed"] for o in obs for r in o.get("affected_ranges") or [] if r.get("type") in ("ECOSYSTEM", "SEMVER")
-                        for e in r.get("events") or [] if isinstance(e, dict) and "fixed" in e and _vkey(e["fixed"]) > _vkey(ver)}, key=_vkey)
-        clear = [c for c in cands if not any(affected(c, o.get("affected_ranges") or []) for o in obs)]
-        g.evidence["upgrade_to"] = clear[0] if clear else None   # the lowest fixed version outside EVERY advisory's ranges, or none
+                        for e in r.get("events") or [] if isinstance(e, dict) and "fixed" in e and vk is not None
+                        and _vkey(e["fixed"], eco) is not None and _vkey(e["fixed"], eco) > vk}, key=lambda x: _vkey(x, eco))
+        clear = [c for c in cands if all(affected(c, o.get("affected_ranges") or [], eco) is False for o in obs)]
+        g.evidence["upgrade_to"] = clear[0] if clear else None   # the lowest fixed version shown outside EVERY advisory's ranges, or none
+        g.evidence["version_comparison"] = comparator(eco, ver)
         g.evidence["observations_without_fix_data"] = sum(1 for o in obs if not o["fixed_for_resolved_version"])
         n = len(obs)
         g.message = f"{item[2]} {item[3]}: {n} advisor{'y' if n == 1 else 'ies'} (strongest {top.rule_id})"[:300]
@@ -704,7 +1043,12 @@ def enrich(findings: list, src: str) -> list:
             f.evidence.update({"relationship": "unknown", "relationship_basis": f"manifest could not be read: {type(e).__name__}",
                                "paths_status": "unknown"})
         try:
-            f.evidence.update(reachability(src, f.evidence.get("ecosystem", ""), f.evidence["package"]))
+            r = reachability(src, f.evidence.get("ecosystem", ""), f.evidence["package"])
+            every = r.pop("_imported_all", [])
+            f.evidence.update(r)
+            syms = sorted({s for o in f.evidence.get("observations") or [] for s in o.get("symbols") or []})
+            if syms and f.evidence.get("reachability") == "imported":
+                f.evidence.update(symbol_reachability(src, syms, every))
         except Exception as e:
             f.evidence.update({"reachability": "unknown", "reachability_basis": f"search failed: {type(e).__name__}"})
         f.evidence.update(remediation(f.evidence))

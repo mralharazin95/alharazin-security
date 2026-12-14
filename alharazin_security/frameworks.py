@@ -8,6 +8,8 @@ For each detected framework and each control (csrf, security-headers, hsts, rate
   ineffective   the project configures the control in a way that does not apply it (imported or registered but never enabled, or a
                 setting the framework ignores)
   installed     a package for the control is declared, but nothing in code or configuration applies it (not protection)
+  imported      a package for the control is imported or referenced in code, not declared in a scanned manifest, and never applied
+                (not protection)
   no-default    the framework has no such default and nothing explicit was found: framework presence is NOT protection
 `basis` names the rule; `evidence` gives file:line. Defaults are stated from each framework's documented behaviour for its current major
 versions (see DEFAULTS notes); a project on an old major version can differ. Nothing here proves that a specific route is protected.
@@ -17,6 +19,7 @@ import re
 from typing import Dict, List
 
 from .adapters import _read_manifest
+from .orgcontext import is_org_document
 
 
 def _secret(rel: str) -> bool:
@@ -67,7 +70,8 @@ RULES = [
     ("django", "security-headers", "_listed", r"^(?![ \t]*#).*['\"]django\.middleware\.(security\.SecurityMiddleware|clickjacking\.XFrameOptionsMiddleware)['\"]", "security middleware listed"),
     ("django", "*", "ineffective", r"^[ \t]*MIDDLEWARE_CLASSES\s*=", "MIDDLEWARE_CLASSES is ignored by Django 2.0+ (only MIDDLEWARE is read)"),
     ("django", "hsts", "present", r"SECURE_HSTS_SECONDS\s*=\s*[1-9]", "HSTS seconds set"),
-    ("django", "rate-limit", "present", r"django_ratelimit|@ratelimit\b|DEFAULT_THROTTLE_CLASSES", "rate limiting configured"),
+    ("django", "rate-limit", "present", r"@ratelimit\b|\bratelimit\s*\(|DEFAULT_THROTTLE_CLASSES|\bthrottle_classes\s*=", "rate limiting applied or configured"),
+    ("django", "rate-limit", "_imported", r"django[_-]ratelimit", "django-ratelimit referenced"),
     ("flask", "csrf", "present", r"\bCSRFProtect\s*\(", "Flask-WTF CSRFProtect constructed"),
     ("flask", "csrf", "_imported", r"\bimport\s+CSRFProtect\b|\bCSRFProtect\b(?!\s*\()", "CSRFProtect referenced"),
     ("flask", "csrf", "disabled", r"WTF_CSRF_ENABLED['\"]?\]?\s*[=:]\s*False", "WTF_CSRF_ENABLED = False"),
@@ -75,9 +79,15 @@ RULES = [
     ("flask", "security-headers", "present", r"\bTalisman\s*\(", "Flask-Talisman"),
     ("flask", "hsts", "present", r"\bTalisman\s*\(", "Flask-Talisman (HSTS by default)"),
     ("flask", "rate-limit", "present", r"\bLimiter\s*\(", "Flask-Limiter"),
-    ("fastapi", "rate-limit", "present", r"\bslowapi\b|fastapi[_-]limiter", "slowapi / fastapi-limiter"),
-    ("fastapi", "security-headers", "present", r"\bsecure\.Secure\(|SecureHeaders|secweb", "security-header middleware"),
-    ("fastapi", "csrf", "present", r"fastapi[_-]csrf[_-]protect|CsrfProtect\b|starlette[_-]csrf|CSRFMiddleware", "CSRF middleware"),
+    # M-20 (FW-01): a control is present only where it is applied (middleware added, decorator or dependency used, validation called);
+    # the package name or an import alone is `_imported`
+    ("fastapi", "rate-limit", "present", r"@\w+\.limit\s*\(|add_middleware\(\s*SlowAPI\w*Middleware|\bRateLimiter\s*\(", "rate limit applied (decorator, middleware or dependency)"),
+    ("fastapi", "rate-limit", "_imported", r"\bslowapi\b|fastapi[_-]limiter", "slowapi / fastapi-limiter referenced"),
+    ("fastapi", "security-headers", "present", r"\bSecWeb\s*\(|\.(?:set_headers(?:_async)?|fastapi|starlette)\s*\(\s*response\b|\.framework\.(?:fastapi|starlette)\s*\(|add_middleware\(\s*\w*Secur\w*",
+     "security headers applied to responses"),
+    ("fastapi", "security-headers", "_imported", r"\bsecweb\b|\bSecWeb\b|^[ \t]*(?:import|from)\s+secure\b|SecureHeaders", "security-header package referenced"),
+    ("fastapi", "csrf", "present", r"add_middleware\(\s*CSRFMiddleware|\.validate_csrf\s*\(|\basgi_csrf\s*\(", "CSRF middleware added or token validated"),
+    ("fastapi", "csrf", "_imported", r"fastapi[_-]csrf[_-]protect|\bCsrfProtect\b|starlette[_-]csrf|\bCSRFMiddleware\b|asgi[_-]csrf", "CSRF package referenced"),
     ("express", "security-headers", "present", r"\bhelmet\s*\(", "helmet()"),
     ("express", "hsts", "present", r"\bhelmet\s*\(|\bhsts\s*\(", "helmet()/hsts()"),
     ("express", "security-headers", "_imported", r"require\(\s*['\"]helmet['\"]\s*\)|from\s+['\"]helmet['\"]", "helmet imported"),
@@ -86,14 +96,18 @@ RULES = [
     ("express", "rate-limit", "_imported", r"express-rate-limit", "express-rate-limit referenced (declared or imported)"),
     ("nestjs", "security-headers", "present", r"\bhelmet\s*\(", "helmet()"),
     ("nestjs", "hsts", "present", r"\bhelmet\s*\(", "helmet()"),
-    ("nestjs", "rate-limit", "present", r"ThrottlerModule|ThrottlerGuard", "@nestjs/throttler"),
+    ("nestjs", "rate-limit", "present", r"ThrottlerModule\.forRoot(?:Async)?\s*\(|useClass\s*:\s*ThrottlerGuard|(?:UseGuards|useGlobalGuards)\([^)]*ThrottlerGuard",
+     "@nestjs/throttler configured or guard bound"),
+    ("nestjs", "rate-limit", "_imported", r"@nestjs/throttler|\bThrottler(?:Module|Guard)\b", "@nestjs/throttler referenced"),
     ("nestjs", "csrf", "present", r"\b(doubleCsrf|csrfSync|csurf)\s*\(", "CSRF middleware"),
     ("nextjs", "security-headers", "present", r"async\s+headers\s*\(|Content-Security-Policy|X-Frame-Options", "headers() in next.config"),
     ("nextjs", "csrf", "overridden", r"allowedOrigins\s*:", "serverActions.allowedOrigins widens the Origin check"),
     ("spring-boot", "csrf", "disabled", r"csrf\(\)\s*\.\s*disable\(\)|csrf\(\s*(AbstractHttpConfigurer::disable|\w+\s*->\s*\w+\.disable\(\))\s*\)", "csrf().disable()"),
     ("spring-boot", "csrf", "overridden", r"ignoringRequestMatchers|ignoringAntMatchers", "CSRF ignored for some paths"),
     ("spring-boot", "security-headers", "disabled", r"headers\(\)\s*\.\s*disable\(\)|headers\(\s*(AbstractHttpConfigurer::disable|\w+\s*->\s*\w+\.disable\(\))\s*\)", "headers().disable()"),
-    ("spring-boot", "rate-limit", "present", r"bucket4j|resilience4j-ratelimiter|RateLimiter", "rate limiter"),
+    ("spring-boot", "rate-limit", "present", r"@RateLimiter\s*\(|\.tryConsume\w*\s*\(|[Rr]ate[Ll]imiter\w*\.(?:acquire|tryAcquire|acquirePermission)\s*\(|"
+     r"\bRequestRateLimiter\b|RateLimiter\.decorate\w*\s*\(", "rate limiter applied"),
+    ("spring-boot", "rate-limit", "_imported", r"bucket4j|resilience4j[-.]ratelimiter|\bRateLimiter\b", "rate limiter referenced"),
     ("spring-boot", "*", "_starter_security", r"spring-boot-starter-security", "security starter"),
     ("rails", "csrf", "disabled", r"allow_forgery_protection\s*=\s*false|protect_from_forgery\s+with:\s*:null_session", "forgery protection off / null_session"),
     ("rails", "csrf", "overridden", r"skip_forgery_protection|skip_before_action\s+:verify_authenticity_token", "CSRF skipped for a controller"),
@@ -106,15 +120,19 @@ RULES = [
     ("laravel", "rate-limit", "present", r"throttle:", "throttle middleware"),
     ("symfony", "csrf", "disabled", r"csrf_protection\s*:\s*false|'csrf_protection'\s*=>\s*false", "csrf_protection: false"),
     ("symfony", "csrf", "_needs_pkg", r'"symfony/security-csrf"\s*:', "security-csrf installed"),
-    ("symfony", "rate-limit", "present", r"symfony/rate-limiter|RateLimiterFactory", "rate limiter"),
+    ("symfony", "rate-limit", "present", r"->consume\s*\(|login_throttling\s*:", "rate limiter consumed or login throttling configured"),
+    ("symfony", "rate-limit", "_imported", r"symfony/rate-limiter|RateLimiterFactory|Symfony\\Component\\RateLimiter", "rate limiter referenced"),
     ("aspnetcore", "csrf", "present", r"AutoValidateAntiforgeryToken|\[ValidateAntiForgeryToken\]|UseAntiforgery\(\)", "antiforgery validation enabled"),
     ("aspnetcore", "csrf", "_registered", r"AddAntiforgery\s*\(", "antiforgery services registered"),
     ("aspnetcore", "csrf", "overridden", r"\[IgnoreAntiforgeryToken|DisableAntiforgery\(\)", "antiforgery ignored for some endpoints"),
     ("aspnetcore", "hsts", "present", r"\bUseHsts\s*\(", "UseHsts()"),
     ("aspnetcore", "rate-limit", "present", r"AddRateLimiter\s*\(|UseRateLimiter\s*\(", "rate limiter"),
-    ("gin", "csrf", "present", r"gin-contrib/csrf|utrack/gin-csrf|gorilla/csrf", "CSRF middleware"),
-    ("gin", "security-headers", "present", r"unrolled/secure|gin-contrib/secure", "secure middleware"),
-    ("gin", "rate-limit", "present", r"x/time/rate|ulule/limiter|tollbooth", "rate limiter"),
+    ("gin", "csrf", "present", r"\.Use\((?:[^\n/]|/(?!/))*\bcsrf\.\w+\s*\(|\bcsrf\.Protect\s*\(", "CSRF middleware applied"),
+    ("gin", "csrf", "_imported", r"gin-contrib/csrf|utrack/gin-csrf|gorilla/csrf", "CSRF package imported"),
+    ("gin", "security-headers", "present", r"\.Use\((?:[^\n/]|/(?!/))*\bsecure\.New\s*\(|\bsecure\w*\.(?:Process|Handler|HandlerFuncWithNext)\s*\(", "secure middleware applied"),
+    ("gin", "security-headers", "_imported", r"unrolled/secure|gin-contrib/secure", "secure package imported"),
+    ("gin", "rate-limit", "present", r"[Ll]imiter\w*\.(?:Allow|Wait)\s*\(|\.Use\((?:[^\n/]|/(?!/))*(?:[Ll]imit|mgin\.NewMiddleware)|tollbooth\w*\.Limit\w*\s*\(", "rate limiter applied"),
+    ("gin", "rate-limit", "_imported", r"x/time/rate|ulule/limiter|tollbooth", "rate limiter package imported"),
     ("echo", "csrf", "present", r"middleware\.CSRF(WithConfig)?\(", "Echo CSRF middleware"),
     ("echo", "security-headers", "present", r"middleware\.Secure(WithConfig)?\(", "Echo Secure middleware"),
     ("echo", "hsts", "present", r"HSTSMaxAge\s*:\s*[1-9]", "HSTSMaxAge set"),
@@ -132,7 +150,7 @@ def _files(root: str, max_files: int = 5000):
             if fn.endswith(EXTS) or fn in NAMES:
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, root).replace(os.sep, "/")
-                if os.path.islink(p) or _secret(rel):      # OR-05: credential-like files are never read here
+                if os.path.islink(p) or _secret(rel) or is_org_document(rel):   # OR-05 secrets; M-08: org data is never evidence
                     continue
                 n += 1
                 if n > max_files:
@@ -193,12 +211,14 @@ def _decide(fw: str, c: str, hits: Dict) -> Dict:
             return {"state": "no-default", "basis": "Django is present but the middleware is not listed in MIDDLEWARE", "evidence": []}
     if fw == "flask" and c == "csrf" and h("_imported") and not h("present"):
         return {"state": "ineffective", "basis": "CSRFProtect is imported but never constructed or initialised", "evidence": ev("_imported")}
-    if c == "rate-limit" and h("_imported") and not h("present"):
-        return {"state": "installed", "basis": "the limiter package is declared or imported, but nothing applies it", "evidence": ev("_imported")}
     if fw in ("express", "nestjs") and c == "security-headers" and h("_imported") and not h("present"):
         return {"state": "ineffective", "basis": "helmet is imported but never applied", "evidence": ev("_imported")}
     if fw == "aspnetcore" and c == "csrf" and h("_registered") and not h("present"):
         return {"state": "ineffective", "basis": "antiforgery services are registered but validation is not enabled for MVC or minimal APIs", "evidence": ev("_registered")}
+    if h("_imported") and not h("present"):    # M-20 (FW-01): declared or imported is never present
+        if any(_is_manifest(x["file"]) for x in h("_imported")):
+            return {"state": "installed", "basis": "the package is declared as a dependency (and may be imported), but nothing applies it", "evidence": ev("_imported")}
+        return {"state": "imported", "basis": "the package is imported or referenced in code or configuration, but nothing applies it", "evidence": ev("_imported")}
     if h("overridden") and (default or h("present")):
         return {"state": "overridden", "basis": "on, with exemptions", "evidence": ev("overridden"), "default": default or ""}
     if h("present"):

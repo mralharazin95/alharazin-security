@@ -92,7 +92,7 @@ class Subreaper(unittest.TestCase):
                  "        w = os.open('/proc/%d/fd/%s' % (pp, fd), os.O_WRONLY)\n        os.write(w, b'ALHREAP1 rc=0 left=0 ok=1 mac=' + b'0' * 64 + b'\\n')\n"
                  "        os.close(w)\n    except OSError:\n        pass\n")
         rc, _ = R._run_agent_group([sys.executable, "-c", forge], self.d, 30, self.env, 200)
-        self.assertEqual(rc, R.AGENT_LEFTOVER_RC)
+        self.assertNotEqual(rc, 0)          # never a success; since the RP-01 fix the reaper is non-dumpable and the attempt fails before writing
 
 
     def test_forged_success_then_killed_reaper_is_rejected(self):
@@ -105,6 +105,15 @@ class Subreaper(unittest.TestCase):
         self.assertEqual(rc, R.AGENT_LEFTOVER_RC)
 
 
+    def test_reaper_is_not_dumpable_so_the_agent_cannot_read_its_key(self):
+        """RP-01 residual: with PR_SET_DUMPABLE 0 the reaper's /proc entries are root-owned; a same-user agent cannot open its memory,
+        environment or descriptors (exit 3 would mean it could)."""
+        prog = ("import os, sys\npp = os.getppid()\nfor f in ('mem', 'environ', 'fd'):\n    try:\n"
+                "        (os.listdir if f == 'fd' else open)('/proc/%d/%s' % (pp, f))\n        sys.exit(3)\n    except OSError:\n        pass\n")
+        rc, text = R._run_agent_group([sys.executable, "-c", prog], self.d, 30, self.env, 200)
+        self.assertEqual(rc, 0, text)
+
+
 class ReportDeadline(unittest.TestCase):
     def test_report_read_does_not_block_when_a_writer_stays_open(self):
         r, w = os.pipe()
@@ -115,6 +124,17 @@ class ReportDeadline(unittest.TestCase):
         finally:
             os.close(r)
             os.close(w)
+
+
+class NoSubreaperPlatform(unittest.TestCase):
+    def test_fail_closed_when_containment_is_required_and_unavailable(self):
+        from unittest import mock
+        with mock.patch.object(R, "subreaper_available", return_value=False), mock.patch.dict(os.environ, {"ALHARAZIN_REQUIRE_CONTAINMENT": "1"}):
+            rc, text = R._run_agent_group([sys.executable, "-c", "print(1)"], tempfile.gettempdir(), 10, {"PATH": "/usr/bin:/bin"}, 200)
+        self.assertEqual(rc, 126)
+        self.assertIn("refused", text)
+        with mock.patch.object(R, "subreaper_available", return_value=False):
+            self.assertIn("NOT contained", R.containment())
 
 
 if __name__ == "__main__":
