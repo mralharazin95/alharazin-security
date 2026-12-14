@@ -658,8 +658,37 @@ def _poetry_constraints(text: str, name: str) -> List[Optional[str]]:
             if m and _norm("pypi", m.group(1)) == name:
                 out.append(None if m.group(3).strip().startswith("@") else (m.group(3).strip() or "*"))
         return out
-    except (ImportError, ValueError, TypeError, AttributeError):
+    except ImportError:                                   # Python 3.9/3.10 (CI): a line reader for Poetry tables (CI found the gap)
+        return _poetry_constraints_lines(text, name)
+    except (ValueError, TypeError, AttributeError):
         return [None]
+
+
+def _poetry_constraints_lines(text: str, name: str) -> List[Optional[str]]:
+    """Without tomllib: `name = "constraint"` or `name = {version = "...", ...}` under [tool.poetry.dependencies], [tool.poetry.dev-dependencies]
+    or [tool.poetry.group.<g>.dependencies]. Anything else (PEP 621 arrays, multi-line values, git/path/url sources) is None (not evaluated)."""
+    out: List[Optional[str]] = []
+    in_tbl = False
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("["):
+            in_tbl = bool(re.fullmatch(r"\[tool\.poetry\.(?:dependencies|dev-dependencies|group\.[\w.-]+\.dependencies)\]", s))
+            continue
+        m = re.match(r"""["']?([A-Za-z0-9][A-Za-z0-9._-]*)["']?\s*=\s*(.+)$""", s) if in_tbl else None
+        if not m or _norm("pypi", m.group(1)) != name:
+            continue
+        v = m.group(2).split("#", 1)[0].strip()
+        q = re.fullmatch(r"""["']([^"']*)["']""", v)
+        if q:
+            out.append(q.group(1))
+        elif v.startswith("{") and not re.search(r"\b(?:git|path|url)\s*=", v):
+            vm = re.search(r"""\bversion\s*=\s*["']([^"']*)["']""", v)
+            out.append(vm.group(1) if vm else None)
+        else:
+            out.append(None)
+    if re.search(r"(?m)^\s*\[project\]", text) and not out:
+        out.append(None)                                   # PEP 621 arrays are not parsed here: not evaluated
+    return out
 
 
 def _admits(constraint: str, version: str) -> Optional[bool]:

@@ -53,7 +53,7 @@ def _check_root(p: str, home: str) -> str:
         raise ValueError(f"refusing reviewer root {r}: it contains the home directory")
     # round-2 review N-01: also shared, temporary and whole-volume locations, and the user's own top-level folders; a tool under the
     # home directory must live in a dot-directory (~/.codex, ~/.local, ...). A CLI installed elsewhere is refused (fail closed), not exposed.
-    for shared in ("/Users/Shared", "/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp", "/private/var/tmp"):
+    for shared in ("/Users/Shared", "/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp", "/private/var/tmp"):  # nosec B108 - a denylist of temporary locations, never used as a path
         if r == shared or r.startswith(shared + "/"):
             raise ValueError(f"refusing reviewer root {r}: shared or temporary location")
     if r.startswith("/Volumes/") and r.count("/") <= 2:
