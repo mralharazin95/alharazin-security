@@ -1006,3 +1006,47 @@ if __name__ == "__main__":
         print(json.dumps(r, indent=2))
         sys.exit(0 if r["ok"] else 4)
     unittest.main()
+
+
+class PdfLeakCheckScope(unittest.TestCase):
+    """CI 49333362299 (Linux, Python 3.11): the Arabic PDF was refused because random bytes in an embedded font stream matched a
+    credential pattern. The leak check must read the PDF's text parts (dictionaries, metadata, text streams) and skip binary streams,
+    while a credential in a text stream is still found."""
+
+    def _pdf(self, body: bytes) -> bytes:
+        import zlib
+        return b"%PDF-1.4\n1 0 obj\n<< /Length 9 >>\nstream\n" + zlib.compress(body) + b"\nendstream\nendobj\n%%EOF\n"
+
+    def test_binary_stream_noise_is_not_a_credential_but_text_is(self):
+        import random
+        rk, rn = random.Random(7), random.Random(3)
+        key = "AKIA" + "".join(rk.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(16))   # synthetic, built at run time
+        noise = bytes(rn.randrange(256) for _ in range(4096))
+        binary = noise[:2000] + key.encode() + noise[2000:]
+        self.assertNotIn(key, RR.pdf_streams_text(self._pdf(binary)))
+        self.assertIn(key, RR.pdf_streams_text(self._pdf(b"BT /F1 12 Tf (" + key.encode() + b") Tj ET\n")))
+        self.assertIn(key, RR.pdf_streams_text(b"%PDF-1.4\n1 0 obj\n<< /URI (" + key.encode() + b") >>\nendobj\n"))
+
+
+class VerifierKFindings(unittest.TestCase):
+    """Independent five-format verification of 0.5.0rc1 (agent K): SARIF run properties carry the executive summary and coverage
+    (spec section 5); no doubled period in SARIF messages; chart bar colours >= 3:1 on white (WCAG 1.4.11); numbers isolated LTR in RTL
+    tables; the Arabic remediation label avoids the forbidden word for certification."""
+
+    def test_sarif_run_properties_and_messages(self):
+        with tempfile.TemporaryDirectory() as d:
+            RR.render_all(fixture_model(), d, ["sarif"])
+            run = json.load(open(os.path.join(d, "alharazin-report.sarif"), encoding="utf-8"))["runs"][0]
+        self.assertIn("executive_summary", run["properties"])
+        self.assertIn("units_total", run["properties"]["coverage"])
+        self.assertFalse(any(".." in r["message"]["text"] for r in run["results"]))
+
+    def test_bar_colours_and_ltr_numbers_and_arabic_label(self):
+        def lum(h):
+            c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        for k, col in RR._BAR.items():
+            self.assertGreaterEqual(1.05 / (lum(col) + 0.05), 3.0, k)
+        self.assertIn("direction:ltr", RR.CSS if hasattr(RR, "CSS") else open(RR.__file__, encoding="utf-8").read())
+        self.assertNotIn("معتمد", json.dumps(RM.ENUM if hasattr(RM, "ENUM") else {}, ensure_ascii=False))

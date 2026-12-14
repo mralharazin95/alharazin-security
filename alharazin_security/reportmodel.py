@@ -171,7 +171,7 @@ ENUM = {
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
-           "open": "مفتوح", "approved": "معتمد للإصلاح", "corrected": "مُصحَّح (محدد النطاق)", "accepted_risk": "خطر مقبول",
+           "open": "مفتوح", "approved": "موافَق على إصلاحه", "corrected": "مُصحَّح (محدد النطاق)", "accepted_risk": "خطر مقبول",
            "false_positive": "إيجابي كاذب", "not_run": "لم يُشغَّل", "passed_scoped": "نجح (محدد النطاق)", "failed": "فشل",
            "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "استُنفدت الميزانية",
            "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غائب تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",

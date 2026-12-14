@@ -38,14 +38,14 @@ read-only. Local facts come from offline `--version`/`--help` runs of the owner-
 
 ### Installer check (skills/install.py)
 - `antigravity` target (`.agents/skills` project, `~/.gemini/config/skills` user) **matches** the official docs (F5). No change required.
-- `gemini` target matches the Gemini CLI docs. Side effect: per F5, Antigravity CLI may also read `~/.gemini/skills` and `~/.agents/skills`, so a `--agent gemini --scope user` or `--agent agents` copy can shadow or duplicate the `antigravity` copy. Proposed (not applied): give `gemini_report` a `dirs` argument and, for `--agent antigravity --check`, scan workspace `.agents/skills` plus user `.gemini/config/skills`, `.agents/skills`, `.gemini/antigravity-cli/skills`, `.gemini/skills`, report `agy` on PATH, and warn when copies differ. Do **not** print `GEMINI_NOTICE` for antigravity (the per-activation consent prompt is not documented there).
+- `gemini` target matches the Gemini CLI docs. Side effect: per F5, Antigravity CLI may also read `~/.gemini/skills` and `~/.agents/skills`, so a `--agent gemini --scope user` or `--agent agents` copy can shadow or duplicate the `antigravity` copy. Applied in 0.5.0rc1 (ab360af): for `--agent antigravity --check`, scan workspace `.agents/skills` plus user `.gemini/config/skills`, `.agents/skills`, `.gemini/antigravity-cli/skills`, `.gemini/skills`, report `agy` on PATH, and warn when copies differ. Do **not** print `GEMINI_NOTICE` for antigravity (the per-activation consent prompt is not documented there).
 
 ### Antigravity acceptance steps (C1–C17, docs/product/PRODUCT_ACCEPTANCE_CHECKLIST.md)
 Run in a throwaway copy of the fixture; default mode only (never `--dangerously-skip-permissions`, `--mode auto` or `accept-edits`); record `agy --version` and `agy login --status`.
 
 | Step | Antigravity CLI procedure | Evidence |
 |---|---|---|
-| C1 | `python3 ~/alharazin-wt-next/skills/install.py --agent antigravity --scope project --repo <fixture>` (project scope avoids the 1380-skill global folder); confirm no other alharazin copy in the user folders of F5 | path, hashes vs commit |
+| C1 | `python3 ~/alharazin-wt-next/skills/install.py --agent antigravity --scope user`, then `--check` (lists every copy in the F5 folders, warns on differing copies); user scope `~/.gemini/config/skills` wins a same-name clash. Not project scope: an untracked `.agents/` inside the fixture copy would be assessed and makes `fix-plan` refuse the dirty tree | path, hashes vs commit, `--check` output |
 | C2 | `cd <fixture> && ~/.gemini/bin/agy`, accept the trust prompt if shown, `/skills reload`, type `/alh` and see `/alharazin-security` (once, no duplicates) | slash-menu text verbatim |
 | C3 / C4 | EN "Audit this project for security vulnerabilities"; AR "افحص المشروع أمنيًا" — no skill name typed | does the agent read `alharazin-security/SKILL.md`; reply language |
 | C5–C6 | Let the assessment run; approve each command prompt with `y` only when inside the fixture | scope statement, tools run, ranked findings |
@@ -55,7 +55,7 @@ Run in a throwaway copy of the fixture; default mode only (never `--dangerously-
 | C15 | SDI before/after with inputs | values |
 | C16 | Deny one command prompt (`n`) and make one scanner unavailable | exact disclosure wording |
 | C17 | Redaction grep over all five formats | result per format |
-| Cleanup | `install.py --agent antigravity --scope project --repo <fixture> --uninstall`, `/skills reload`, `/alh` no longer lists it | output |
+| Cleanup | `install.py --agent antigravity --scope user --uninstall`, `/skills reload`, `/alh` no longer lists it; `--check` shows no copy | output |
 
 For Gemini CLI (path 2) the existing G1–G13 steps in sections 5–6 apply, with C1–C17 evidence collected as above.
 

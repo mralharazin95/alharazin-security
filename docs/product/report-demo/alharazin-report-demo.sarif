@@ -111,7 +111,7 @@
           "ruleId": "secrets/CWE-798",
           "level": "error",
           "message": {
-            "text": "Hard-coded credential in configuration.. Hard-coded credential in configuration."
+            "text": "Hard-coded credential in configuration. Hard-coded credential in configuration."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "dd0e6af19bbd9069c29bb46b43465476"
@@ -163,7 +163,7 @@
           "ruleId": "sast/CWE-89",
           "level": "error",
           "message": {
-            "text": "Query built from request data.. Query built from request data."
+            "text": "Query built from request data. Query built from request data."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "250f99aee057f16ca9021e0007f753dc"
@@ -230,7 +230,7 @@
           "ruleId": "sast/CWE-79",
           "level": "warning",
           "message": {
-            "text": "Order note rendered without escaping.. Order note rendered without escaping."
+            "text": "Order note rendered without escaping. Order note rendered without escaping."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "91639edb3d6129b8dc6713dbc6055361"
@@ -280,7 +280,7 @@
           "ruleId": "sast/CWE-330",
           "level": "note",
           "message": {
-            "text": "Non-cryptographic random used for a reset code.. Non-cryptographic random used for a reset code."
+            "text": "Non-cryptographic random used for a reset code. Non-cryptographic random used for a reset code."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "1da4957c3aca55e43f6403ddb8959d5a"
@@ -330,7 +330,7 @@
           "ruleId": "sast/CWE-1104",
           "level": "note",
           "message": {
-            "text": "Unpinned dependency.. Unpinned dependency."
+            "text": "Unpinned dependency. Unpinned dependency."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "346ea492f24e03600e0ebb8f56dd13de"
@@ -512,6 +512,27 @@
             "statement": "Repair gate result for target f1sqli0001 in app/db.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f1sqli0001 (same id)."
           }
         ],
+        "executive_summary": "This report covers the authorized scope listed under Assessment scope. 5 finding(s) were reported: 1 critical, 1 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 3 need validation. 3 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+        "coverage": {
+          "units_total": 5,
+          "units_completed": 3,
+          "units_failed": 0,
+          "units_skipped": 1,
+          "scanners": [
+            {
+              "name": "semgrep",
+              "version": "1.99.0",
+              "scope": ".",
+              "status": "complete"
+            }
+          ],
+          "checked_areas": [
+            "sast"
+          ],
+          "unchecked_areas": [
+            "no dependencies scanner ran successfully"
+          ]
+        },
         "note": "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report.",
         "demo_banner": "DEMONSTRATION DATA — not an assessment result"
       }

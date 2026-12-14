@@ -86,8 +86,8 @@ H = {
            "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة"},
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
-_BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#c98a00", "low": "#36507a", "informational": "#5f6b7a",
-        "open": "#b42318", "approved": "#c98a00", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "not_applicable": "#8a93a6"}
+_BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#9a6700", "low": "#36507a", "informational": "#5f6b7a",
+        "open": "#b42318", "approved": "#9a6700", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "not_applicable": "#8a93a6"}
 
 
 def _nm(v, lang, signed=False):
@@ -133,7 +133,7 @@ table{width:100%;border-collapse:collapse;margin:.5em 0 1.3em;font-size:.95rem}
 caption{text-align:start;font-weight:600;color:var(--mute);padding:4px 0}
 th,td{border:1px solid var(--line);padding:6px 10px;text-align:start;vertical-align:top;overflow-wrap:anywhere}
 thead th{background:var(--tint);color:var(--navy)}tbody tr:nth-child(even){background:var(--zebra)}
-.num{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.num{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
 .chip{display:inline-block;padding:0 9px;border-radius:4px;font-weight:600;font-size:.85rem;white-space:nowrap;line-height:1.6}
 .sev-critical{background:#7a0916;color:#fff}.sev-high{background:#b42318;color:#fff}.sev-medium{background:#ffd666;color:#0A0E1A}
 .sev-low{background:#36507a;color:#fff}.sev-informational{background:#5f6b7a;color:#fff}
@@ -214,6 +214,12 @@ def _table(caption: str, head: List[str], rows: List[List[str]], num_cols=()) ->
     th = "".join(f'<th scope="col"{" class=num" if i in num_cols else ""}>{h}</th>' for i, h in enumerate(head))
     body = "".join("<tr>" + "".join(f'<td{" class=num" if i in num_cols else ""}>{c}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows)
     return f"<table><caption>{caption}</caption><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _chartnum(v):
+    """Chart label with the table's number format (11, not 11.0)."""
+    v = round(float(v), 2)
+    return int(v) if v.is_integer() else v
 
 
 def _bars(rows, aria: str, rtl: bool, empty: str, note: str) -> str:
@@ -356,7 +362,7 @@ def render_html(m: dict) -> str:
     if cov["units_total"] is None:                  # no coverage ledger: said, never shown as zeros (table and chart)
         p.append(f'<h3>{E(L["units"])}</h3><p class="callout">{E(TL["no_ledger"])}</p>')
     else:
-        p.append(_bars([(L[k], cov[k], "#0050FF") for k in ("units_completed", "units_failed", "units_skipped")], L["units_chart"], rtl,
+        p.append(_bars([(L[k], cov[k], "#0050FF") for k in ("units_total", "units_completed", "units_failed", "units_skipped")], L["units_chart"], rtl,
                        L["chart_empty"], L["same_numbers"]))
         p.append(_table(E(L["units"]), [E(L["units_total"]), E(L["units_completed"]), E(L["units_failed"]), E(L["units_skipped"])],
                         [[str(cov["units_total"]), str(cov["units_completed"]), str(cov["units_failed"]), str(cov["units_skipped"])]], (0, 1, 2, 3)))
@@ -379,7 +385,7 @@ def render_html(m: dict) -> str:
             [E(L["comparability"]), E(label(lang, sd["comparability"]))]]
     p.append(_table(E(L["s10"]), [E(L["metric"]), E(L["value"])], rows, (1,)))
     if sd["baseline"]["value"] is not None and sd["current"]["value"] is not None:
-        p.append(_bars([(T[lang]["before"], round(sd["baseline"]["value"], 2), "#5f6b7a"), (T[lang]["after"], round(sd["current"]["value"], 2), "#0050FF")],
+        p.append(_bars([(T[lang]["before"], _chartnum(sd["baseline"]["value"]), "#5f6b7a"), (T[lang]["after"], _chartnum(sd["current"]["value"]), "#0050FF")],
                        L["sdi_chart"], rtl, L["chart_empty"], L["same_numbers"]))
     if sd["comparability"] == "not_comparable":
         p.append(f'<p class="callout warn">{E(TL["not_comparable"])}</p>')
@@ -569,7 +575,7 @@ def render_sarif(m: dict) -> dict:
                  "evidence_refs": f["evidence_refs"], "impact": f["impact"], "recommended_correction": f["recommended_correction"],
                  "remediation": f["remediation"], "verification": f["verification"], "drift_state": f["drift_state"],
                  "security-severity": _SECSEV[up], "report_id": m["report_id"], "data_class": m["data_class"]}
-        base = {"ruleId": rid, "level": _LEVEL[up], "message": {"text": f["title"] + ". " + f["description"]},
+        base = {"ruleId": rid, "level": _LEVEL[up], "message": {"text": f["title"].rstrip(". ") + ". " + f["description"]},
                 "partialFingerprints": {"alharazinFindingId/v1": hashlib.sha256(f["id"].encode()).hexdigest()[:32]}, "properties": props}
         for loc in f["locations"] or [None]:
             r = dict(base)
@@ -587,6 +593,9 @@ def render_sarif(m: dict) -> dict:
     props = {"report_id": m["report_id"], "report_schema": m["schema"], "data_class": m["data_class"], "completion_status": a["completion_status"],
              "headline": m["summary"]["headline"], "counts": m["summary"]["counts"], "limitations": m["coverage"]["limitations"],
              "isolation": m["coverage"]["isolation"], "security_drift": m["security_drift"], "repair_gates": m.get("repair_gates") or [],
+             "executive_summary": m["summary"]["executive_summary"],
+             "coverage": {k: m["coverage"][k] for k in ("units_total", "units_completed", "units_failed", "units_skipped", "scanners",
+                                                     "checked_areas", "unchecked_areas")},
              "note": H[m["language"]]["sarif_note"]}
     if m["data_class"] == "demonstration":
         props["demo_banner"] = T["en"]["demo_banner"]
@@ -620,14 +629,27 @@ def clean_pdf_metadata(data: bytes) -> bytes:
     return _META.sub(lambda mt: b" " * len(mt.group(0)), data)
 
 
+_PDF_STREAM = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.S)
+
+
+def _texty(b: bytes) -> bool:
+    sample = b[:65536]
+    return bool(sample) and sum(32 <= c < 127 or c in (9, 10, 13) for c in sample) / len(sample) >= 0.9
+
+
 def pdf_streams_text(data: bytes) -> str:
-    """Raw bytes plus every Flate stream, as text, for leak checks."""
-    parts = [data.decode("latin-1")]
-    for mt in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+    """Text parts of a PDF for leak checks: everything outside stream bodies (object dictionaries, metadata, annotations, URIs) plus
+    every stream, raw or Flate-decoded, that is text (content streams, ToUnicode maps, XMP). Binary streams (embedded fonts, images) are
+    skipped: they are not text a reader sees, and random bytes in them matched credential patterns (CI 49333362299, Arabic PDF on Linux)."""
+    parts = [_PDF_STREAM.sub(b"stream\nendstream", data).decode("latin-1")]
+    for mt in _PDF_STREAM.finditer(data):
+        body = mt.group(1)
         try:
-            parts.append(zlib.decompress(mt.group(1)).decode("latin-1"))
+            body = zlib.decompress(body)
         except zlib.error:
-            continue
+            pass
+        if _texty(body):
+            parts.append(body.decode("latin-1"))
     return "\n".join(parts)
 
 
