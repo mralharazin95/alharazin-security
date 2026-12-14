@@ -69,7 +69,7 @@ Identical rows C1–C17, executed on Codex, with these platform-specific notes:
 
 ### 2.3 Google Antigravity CLI (primary) and Gemini CLI (eligible users)
 
-Antigravity CLI rows A1–A17 = C1–C17 on `agy`, run per `docs/product/GEMINI_CLI_COMPATIBILITY.md` §0 (official install, `agy login` by the owner, folder trust, project-scope install into `.agents/skills` of the fixture copy, `/skills reload`, per-action approvals in default mode). No compatibility claim before a genuine run on the owner's account and the exact candidate. Gemini CLI rows G1–G16 below apply only to an account that is still eligible for Gemini CLI (paid API key, Code Assist Standard/Enterprise, Vertex).
+Antigravity CLI rows A1–A17 = C1–C17 on `agy`, run per `docs/product/GEMINI_CLI_COMPATIBILITY.md` §0 (official install, `agy login` by the owner, folder trust, user-scope install (`skills/install.py --agent antigravity --scope user`, so no untracked `.agents/` enters the assessed copy), `/skills reload`, per-action approvals in default mode). No compatibility claim before a genuine run on the owner's account and the exact candidate. Gemini CLI rows G1–G16 below apply only to an account that is still eligible for Gemini CLI (paid API key, Code Assist Standard/Enterprise, Vertex).
 
 
 Identical rows C1–C17, executed on Gemini CLI, with these platform-specific notes:

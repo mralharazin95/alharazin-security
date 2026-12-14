@@ -60,7 +60,23 @@
       "f2cred0002",
       "f3xss00003",
       "f4rand0004"
-    ]
+    ],
+    "overview": {
+      "total_findings": 5,
+      "corrected_scoped": 1,
+      "unresolved": 3,
+      "false_positives": 1,
+      "confirmed_with_evidence": 1,
+      "assessment_completeness": {
+        "status": "partial",
+        "reason": "Areas with no successful scanner: dependencies."
+      },
+      "sdi_comparison": {
+        "status": "comparable",
+        "delta": -0.75,
+        "reason": null
+      }
+    }
   },
   "findings": [
     {
@@ -456,7 +472,15 @@
       },
       {
         "term": "Confidence",
-        "definition": "How strongly the finding is supported. Confirmed requires a documented evidence record."
+        "definition": "How strongly the finding is supported. Confirmed requires a documented evidence record. Not rated: confidence was not assessed (hardening notes and findings rejected by triage)."
+      },
+      {
+        "term": "Remediation status",
+        "definition": "What has been done about the finding: open, approved for repair, corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."
+      },
+      {
+        "term": "Scoped verification",
+        "definition": "The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a project-wide verdict."
       },
       {
         "term": "Repair gate",

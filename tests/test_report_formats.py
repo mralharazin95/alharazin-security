@@ -1050,3 +1050,190 @@ class VerifierKFindings(unittest.TestCase):
             self.assertGreaterEqual(1.05 / (lum(col) + 0.05), 3.0, k)
         self.assertIn("direction:ltr", RR.CSS if hasattr(RR, "CSS") else open(RR.__file__, encoding="utf-8").read())
         self.assertNotIn("معتمد", json.dumps(RM.ENUM if hasattr(RM, "ENUM") else {}, ensure_ascii=False))
+
+
+class PresentationInvariants(unittest.TestCase):
+    """Owner review 2026-12-14 23:03 (presentation only): first-page executive figures in every format, severity / confidence /
+    remediation status / scoped verification as four distinct labelled concepts, Arabic typography, and the honesty invariants
+    (an incomplete assessment never renders as complete; a non-comparable or baseline-less SDI never renders as a delta)."""
+
+    OV_KEYS = ("total_findings", "corrected_scoped", "unresolved", "false_positives", "confirmed_with_evidence", "assessment_completeness",
+               "sdi_comparison")
+
+    def not_comparable(self, lang="en"):
+        cur, base, fix, ledger = docs()
+        base["tools"][0]["version"] = "1.98.0"
+        return RM.build_model(cur, baseline_doc=base, fix_report=fix, coverage_ledger=ledger, lang=lang, report_id=RID, generated_at=GEN)
+
+    def test_first_page_executive_overview_in_every_format(self):
+        for lang in ("en", "ar"):
+            m = fixture_model(lang=lang)
+            ov = m["summary"]["overview"]
+            c = m["summary"]["counts"]
+            self.assertEqual(tuple(ov), self.OV_KEYS)
+            self.assertEqual((ov["total_findings"], ov["corrected_scoped"], ov["unresolved"], ov["false_positives"], ov["confirmed_with_evidence"]),
+                             (c["total"], c["by_remediation"]["corrected"], c["unresolved"], c["by_remediation"]["false_positive"],
+                              c["by_confidence"]["confirmed"]))
+            self.assertEqual((ov["total_findings"], ov["corrected_scoped"], ov["unresolved"], ov["false_positives"], ov["confirmed_with_evidence"]),
+                             (5, 1, 3, 1, 1))
+            self.assertEqual(ov["assessment_completeness"]["status"], "partial")
+            self.assertTrue(ov["assessment_completeness"]["reason"])
+            self.assertEqual(ov["sdi_comparison"]["status"], "comparable")
+            self.assertEqual(ov["sdi_comparison"]["delta"], m["security_drift"]["delta"])
+            t = RR.render_texts(m, TEXT_FORMATS)
+            L = RR.H[lang]
+            page1_html = t["html"].split('<section id="s2"')[0]
+            page1_md = t["md"].split("## 2. ")[0]
+            for k in ("overview", "ov_total", "ov_corrected", "ov_unresolved", "ov_fp", "ov_confirmed", "ov_completeness", "ov_sdi"):
+                self.assertIn(RR.E(L[k]), page1_html, (lang, k))
+                self.assertIn(RR._md(L[k]), page1_md, (lang, k))
+            self.assertEqual(json.loads(t["json"])["summary"]["overview"], ov)
+            self.assertEqual(json.loads(t["sarif"])["runs"][0]["properties"]["executive_overview"], ov)
+
+    def test_confidence_never_reuses_a_severity_word(self):
+        for lang in ("en", "ar"):
+            sev = {RM.label(lang, s) for s in RM.SEVERITIES}
+            conf = {RM.conf_label(lang, c) for c in RM.CONFIDENCES}
+            self.assertEqual(sev & conf, set(), lang)
+            m = fixture_model(lang=lang)
+            hard = [f for f in m["findings"] if f["confidence"] == "informational"]
+            self.assertTrue(hard)
+            t = RR.render_texts(m, ["html", "md"])
+            L = RR.H[lang]
+            for f in hard:
+                block = t["md"].split("### " + RR._mtitle(f))[1].split("\n\n")[1]
+                self.assertIn(f"- **{RR._md(L['confidence'])}:** {RR._md(RM.conf_label(lang, 'informational'))}", block)
+                self.assertNotIn(f"**{RR._md(L['confidence'])}:** {RR._md(RM.label(lang, 'informational'))}", t["md"])
+        self.assertEqual(RM.CONFIDENCES, ("confirmed", "probable", "needs_validation", "informational"))   # stored JSON values unchanged
+
+    def test_four_distinct_labelled_lines_in_finding_detail(self):
+        for lang in ("en", "ar"):
+            m = fixture_model(lang=lang)
+            L = RR.H[lang]
+            labels = [L[k] for k in ("severity", "confidence", "remediation", "verification")]
+            self.assertEqual(len(set(labels)), 4)
+            t = RR.render_texts(m, ["html", "md"])
+            f = next(x for x in m["findings"] if x["verification"]["status"] == "passed_scoped")
+            block = t["md"].split("### " + RR._mtitle(f))[1].split("\n\n")[1].split("\n")
+            starts = [ln.split(":**")[0] for ln in block]
+            for lab in labels:
+                self.assertIn("- **" + RR._md(lab), starts, (lang, lab))
+            ver = next(ln for ln in block if ln.startswith("- **" + RR._md(L["verification"]) + ":**"))
+            self.assertEqual(ver, f"- **{RR._md(L['verification'])}:** {RR._md(RM.label(lang, 'passed_scoped'))}")    # verdict word alone
+            scope = next(ln for ln in block if RR._md(L["ver_scope"]) in ln)
+            self.assertIn(RR._mdr(f["verification"]["scope"]), scope)                             # full scope text kept, on its own line
+            self.assertIn(RR._md(RM.T[lang]["h05"]), t["md"])                                     # H-05 restriction text kept
+            art = t["html"].split(f'id="f-{f["id"]}"')[1].split("</article>")[0]
+            for lab in labels + [L["ver_scope"]]:
+                self.assertIn(f"<dt>{RR.E(lab)}</dt>", art)
+
+    def test_incomplete_assessment_never_renders_complete(self):
+        tools = [{"tool": "semgrep", "category": "sast", "status": "ok", "version": "1.99.0"},
+                 {"tool": "bandit", "category": "sast", "status": "not_installed", "version": "unknown"}]
+        cur, *_ = docs()
+        for lang in ("en", "ar"):
+            with self.assertRaises(RM.ReportError):      # an override cannot upgrade an incomplete assessment to complete
+                RM.build_model(fdoc(cur["findings"], tools=tools), completion="complete", lang=lang, report_id=RID, generated_at=GEN)
+            for st in ("partial", "failed", "budget_exhausted", "refused"):
+                m = RM.build_model(fdoc(cur["findings"], tools=tools), completion=None if st == "partial" else st, lang=lang,
+                                   report_id=RID, generated_at=GEN)
+                self.assertEqual(m["assessment"]["completion_status"], st)
+                self.assertEqual(m["summary"]["overview"]["assessment_completeness"]["status"], st)
+                t = RR.render_texts(m, TEXT_FORMATS)
+                L, done = RR.H[lang], RM.label(lang, "complete")
+                for fmt in ("html", "md"):
+                    first = t[fmt].split('<section id="s2"' if fmt == "html" else "## 2. ")[0]
+                    vis = _visible(first, fmt).replace("*", "")
+                    self.assertNotRegex(vis, re.escape(L["completion"]) + r"\s*:?\s*" + re.escape(done) + r"(?!\w)")
+                    self.assertNotRegex(vis, re.escape(L["ov_completeness"]) + r"\s*\|?\s*" + re.escape(done) + r"(?!\w)")
+                    self.assertIn(RM.label(lang, st), vis)
+                self.assertNotEqual(json.loads(t["sarif"])["runs"][0]["properties"]["executive_overview"]["assessment_completeness"]["status"], "complete")
+            forged = copy.deepcopy(m)                    # a re-rendered model edited to say complete with a scanner that did not run
+            forged["assessment"]["completion_status"] = "complete"
+            forged["summary"]["overview"] = RM.executive_overview(forged)
+            self.assertTrue(RM.validate_model(forged))
+            with self.assertRaises(RM.ReportError):
+                RR.render_texts(forged, TEXT_FORMATS)
+
+    def test_non_comparable_or_missing_baseline_sdi_is_never_a_delta(self):
+        for lang in ("en", "ar"):
+            m = self.not_comparable(lang)
+            sd = m["security_drift"]
+            self.assertEqual(sd["comparability"], "not_comparable")
+            self.assertIsNone(sd["delta"])                                   # not a number anywhere, JSON and SARIF included
+            raw = round(sd["current"]["value"] - sd["baseline"]["value"], 4)
+            ov = m["summary"]["overview"]["sdi_comparison"]
+            self.assertEqual((ov["status"], ov["delta"]), ("not_comparable", None))
+            self.assertTrue(ov["reason"])
+            t = RR.render_texts(m, TEXT_FORMATS)
+            for fmt in ("html", "md"):
+                self.assertNotIn(RR._nm(raw, lang, True), t[fmt])
+                self.assertNotIn(RR._nm(-raw, lang, True), t[fmt])
+                self.assertIn(RR._md(RM.T[lang]["ov_not_comparable"].split("{")[0].strip()) if fmt == "md" else
+                              RR.E(RM.T[lang]["ov_not_comparable"].split("{")[0].strip()), t[fmt])
+            self.assertNotIn(RR.E(RR.H[lang]["sdi_chart"]), t["html"])       # no before/after bars that read as an improvement
+            for fmt in ("json", "sarif"):
+                self.assertNotIn(f'"delta": {raw}', t[fmt])
+            ov_txt = (t["html"].split('<section id="s2"')[0] + t["md"].split("## 2. ")[0]).lower()
+            for word in ("improv", "reduced risk", "lower risk", "تحسّن", "انخفاض المخاطر"):
+                self.assertNotIn(word, ov_txt)
+            forged = copy.deepcopy(m)
+            forged["security_drift"]["delta"] = raw
+            self.assertTrue(RM.validate_model(forged))
+            with self.assertRaises(RM.ReportError):
+                RR.render_texts(forged, TEXT_FORMATS)
+            cur, *_ = docs()
+            nb = RM.build_model(cur, lang=lang, report_id=RID, generated_at=GEN)
+            self.assertEqual(nb["summary"]["overview"]["sdi_comparison"]["status"], "no_baseline")
+            tn = RR.render_texts(nb, ["html", "md"])
+            self.assertIn(RR.E(RM.T[lang]["ov_no_baseline"]), tn["html"].split('<section id="s2"')[0])
+
+    def test_arabic_typography(self):
+        for m in (fixture_model(lang="ar"), self.not_comparable("ar")):
+            t = RR.render_texts(m, ["html", "md", "json"])
+            for fmt in ("html", "md"):
+                vis = _visible(t[fmt], fmt)
+                self.assertNotRegex(t[fmt], "[٠-٩۰-۹]")                    # one digit system: Latin digits
+                self.assertNotIn(";", vis, fmt)                                               # Arabic semicolon
+                self.assertNotRegex(vis, "[؀-ۿ][^\\S\\n]*,|,[^\\S\\n]*[؀-ۿ]")   # Arabic comma between Arabic words
+                for old in ("محدد النطاق", "الخطورة", "إيجابي كاذب", "غائب تحت الماسح", "منصة التشغيل", "نطاق الاعتماد"):
+                    self.assertNotIn(old, vis, (fmt, old))
+            self.assertIn("الشدة", t["html"])
+            self.assertIn("التحقق المحدود النطاق", t["html"])
+            self.assertIn("حالة المعالجة", t["html"])
+        md = RR.render_texts(fixture_model(lang="ar"), ["md"])["md"]
+        d = fixture_model(lang="ar")["security_drift"]["delta"]
+        self.assertIn("⁦" + RR._nm(d, "ar", True) + "⁩", md)           # signed numbers isolated left-to-right in RTL Markdown
+
+    def test_arabic_forbidden_claims_lint(self):
+        for claim in ("المشروع آمن.", "التطبيق آمن تماماً", "الشيفرة آمنة الآن", "أصبح المشروع آمناً", "النتيجة مضمونة", "نضمن سلامة المشروع",
+                      "المشروع خالٍ من الثغرات", "الشيفرة خالية من الثغرات", "لا توجد ثغرات", "هذه ثغرة حقيقية", "إصدار مُعتمَد",
+                      "المشروع متوافق مع المعايير"):
+            self.assertTrue(RM.lint_claims(claim), claim)
+        for ok in ("هذا ليس حكماً أمنياً على المشروع", "تقرير التقييم الأمني والمعالجة", "بيانات اعتماد مضمَّنة في الشيفرة", "مكوّن بثغرات معروفة",
+                   "ولا يعني هذا أن المشروع خالٍ من العيوب.", "ما يتضمنه التقرير", "الثغرات المرشَّحة تحتاج إلى تحقق"):
+            self.assertEqual(RM.lint_claims(ok), [], ok)
+        for m in (fixture_model(lang="ar"), fixture_model(lang="ar", demo=True), self.not_comparable("ar")):
+            t = RR.render_texts(m, TEXT_FORMATS)
+            for fmt in TEXT_FORMATS:
+                self.assertEqual(RM.lint_claims(t[fmt]), [], fmt)        # the whole Arabic output, not only the lint copy
+        m = fixture_model(lang="ar")
+        m["summary"]["headline"] = "المشروع آمن تماماً."
+        with self.assertRaises(RM.ReportError):
+            RR.render_texts(m, ["html"])
+
+    def test_no_coverage_ledger_is_never_complete(self):
+        cur, _, _, ledger = docs()
+        for lang in ("en", "ar"):
+            m = RM.build_model(fdoc(cur["findings"]), lang=lang, report_id=RID, generated_at=GEN)    # every scanner ran, no ledger
+            self.assertEqual(m["assessment"]["completion_status"], "partial")
+            self.assertEqual(m["summary"]["overview"]["assessment_completeness"]["reason"], RM.T[lang]["no_ledger"])
+            with self.assertRaises(RM.ReportError):
+                RM.build_model(fdoc(cur["findings"]), completion="complete", lang=lang, report_id=RID, generated_at=GEN)
+            forged = copy.deepcopy(m)
+            forged["assessment"]["completion_status"] = "complete"
+            forged["summary"]["overview"] = RM.executive_overview(forged)
+            self.assertTrue(RM.validate_model(forged))
+            full = dict(ledger, units=[dict(u, status="covered") for u in ledger["units"]])
+            ok = RM.build_model(fdoc(cur["findings"]), coverage_ledger=full, lang=lang, report_id=RID, generated_at=GEN)
+            self.assertEqual(ok["assessment"]["completion_status"], "complete")                     # positive control

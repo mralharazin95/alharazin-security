@@ -18,7 +18,8 @@ from typing import Dict, Iterable, List, Optional
 from urllib.parse import quote
 
 from . import _io
-from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, Redactor, ReportError, finalize, label, lint_claims, lint_copy,
+from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, COMMA, SEMI, Redactor, ReportError, finalize, label, conf_label,
+                          lint_claims, lint_copy,
                           validate_model, build_model, git_ref, mode_from, project_version_from, read_data_file)
 
 FORMATS = ("html", "pdf", "md", "json", "sarif")
@@ -32,7 +33,7 @@ H = {
            "mode": "Assessment mode", "host": "Host platform", "none": "none", "not_recorded": "not recorded", "sev_dist": "Findings by severity",
            "conf_dist": "Findings by confidence", "rem_dist": "Findings by remediation state", "count": "Count", "severity": "Severity",
            "confidence": "Confidence", "status": "Status", "id": "ID", "title": "Title", "location": "Location", "evidence": "Evidence",
-           "remediation": "Remediation", "verification": "Verification", "category": "Category", "kind": "Kind", "cwe": "CWE", "evidence_status": "Evidence status",
+           "remediation": "Remediation status", "verification": "Scoped verification", "category": "Category", "kind": "Kind", "cwe": "CWE", "evidence_status": "Evidence status",
            "evidence_refs": "Evidence references", "locations": "Locations", "description": "Description", "impact": "Impact",
            "correction": "Recommended correction", "approval": "Approval scope", "changed": "Changed locations", "notes": "Notes",
            "ver_scope": "Verification scope", "scanners": "Scanners", "tests": "Tests", "human": "Human review required", "yes": "yes", "no": "no",
@@ -53,27 +54,31 @@ H = {
            "sdi_chart": "Weighted score before and after", "same_numbers": "chart; the table holds the same numbers", "finding_count": "Findings counted", "sarif_note":
            "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report.",
            "sdi_inputs": "SDI method inputs", "formula": "Formula", "multiplier": "Severity multiplier", "weight": "CWE weight",
-           "other_cwe": "Any other CWE (default weight)", "units_chart": "Coverage units by state"},
+           "other_cwe": "Any other CWE (default weight)", "units_chart": "Coverage units by state",
+           "overview": "Executive summary: key figures", "ov_total": "Total findings", "ov_corrected": "Corrected (scoped)",
+           "ov_unresolved": "Unresolved (open or approved for repair)", "ov_fp": "False positives",
+           "ov_confirmed": "Confirmed (documented evidence)", "ov_completeness": "Assessment completeness",
+           "ov_sdi": "Before/after comparison (SDI)"},
     "ar": {"s2": "الملخص التنفيذي", "s3": "نطاق التقييم", "s4": "نظرة عامة على النتائج", "s5": "تفاصيل النتائج", "s6": "ملخص المعالجة",
-           "s7": "التحقق", "s8": "النتائج غير المعالجة", "s9": "التغطية والقيود", "s10": "مؤشر الانجراف الأمني (SDI)",
+           "s7": "التحقق", "s8": "النتائج غير المعالَجة", "s9": "التغطية والقيود", "s10": "مؤشر الانجراف الأمني (SDI)",
            "s11": "التوصيات حسب الأولوية", "s12": "الملحق", "project": "المشروع", "date": "التاريخ", "data_class": "نوع البيانات",
            "report_id": "معرّف التقرير", "completion": "حالة الاكتمال", "generated": "تاريخ الإنشاء", "project_version": "إصدار المشروع",
            "repo_ref": "مرجع المستودع", "baseline_ref": "مرجع خط الأساس", "authorized": "النطاق المصرَّح به", "excluded": "النطاق المستبعد",
-           "mode": "نمط التقييم", "host": "منصة التشغيل", "none": "لا يوجد", "not_recorded": "غير مسجَّل", "sev_dist": "النتائج حسب الخطورة",
-           "conf_dist": "النتائج حسب الثقة", "rem_dist": "النتائج حسب حالة المعالجة", "count": "العدد", "severity": "الخطورة",
+           "mode": "نمط التقييم", "host": "المنصة المضيفة", "none": "لا يوجد", "not_recorded": "غير مسجَّل", "sev_dist": "النتائج حسب الشدة",
+           "conf_dist": "النتائج حسب الثقة", "rem_dist": "النتائج حسب حالة المعالجة", "count": "العدد", "severity": "الشدة",
            "confidence": "الثقة", "status": "الحالة", "id": "المعرّف", "title": "العنوان", "location": "الموضع", "evidence": "الدليل",
-           "remediation": "المعالجة", "verification": "التحقق", "category": "الفئة", "kind": "النوع", "cwe": "CWE", "evidence_status": "حالة الدليل",
+           "remediation": "حالة المعالجة", "verification": "التحقق المحدود النطاق", "category": "الفئة", "kind": "النوع", "cwe": "CWE", "evidence_status": "حالة الدليل",
            "evidence_refs": "مراجع الأدلة", "locations": "المواضع", "description": "الوصف", "impact": "الأثر",
-           "correction": "التصحيح الموصى به", "approval": "نطاق الاعتماد", "changed": "المواضع المعدَّلة", "notes": "ملاحظات",
+           "correction": "التصحيح الموصى به", "approval": "نطاق الموافقة", "changed": "المواضع المعدَّلة", "notes": "ملاحظات",
            "ver_scope": "نطاق التحقق", "scanners": "الماسحات", "tests": "الاختبارات", "human": "المراجعة البشرية مطلوبة", "yes": "نعم", "no": "لا",
-           "drift": "حالة الانجراف", "no_verification": "لم يُشغَّل أي فحص لبوابة الإصلاح أو تحقق في هذا التقييم.",
-           "gates": "نتائج بوابة الإصلاح", "target": "الهدف", "result": "النتيجة", "matched": "طُبِّقت على",
+           "drift": "حالة الانجراف", "no_verification": "لم يُجرَ في هذا التقييم أي فحص لبوابة الإصلاح ولا أي تحقق.",
+           "gates": "نتائج بوابة الإصلاح", "target": "الهدف", "result": "الحصيلة", "matched": "طُبِّقت على",
            "units": "وحدات التغطية", "units_total": "الإجمالي", "units_completed": "المكتملة", "units_failed": "الفاشلة",
            "units_skipped": "المتخطاة أو المؤجلة", "scanner": "الماسح", "version": "الإصدار", "scope": "النطاق", "checked": "المجالات المفحوصة",
            "unchecked": "المجالات غير المفحوصة", "limitations": "القيود", "isolation": "العزل", "iso_mode": "النمط", "iso_class": "التصنيف",
            "metric": "المقياس", "value": "القيمة", "before": "قبل (درجة موزونة)", "after": "بعد (درجة موزونة)", "delta": "الفرق (SDI)",
-           "new": "جديدة", "persistent": "مستمرة", "absent": "غائبة تحت الماسح", "comparability": "قابلية المقارنة",
-           "no_recs": "لا توصيات: لا توجد نتائج غير معالجة في هذا التقييم محدد النطاق.", "effort": "الجهد", "findings": "النتائج",
+           "new": "جديدة", "persistent": "مستمرة", "absent": "غير ظاهرة تحت الماسح", "comparability": "قابلية المقارنة",
+           "no_recs": "لا توصيات: لا توجد نتائج غير معالَجة في هذا التقييم المحدود النطاق.", "effort": "الجهد", "findings": "النتائج",
            "methodology": "المنهجية", "evidence_index": "فهرس الأدلة", "glossary": "مسرد المصطلحات", "redaction": "الحجب",
            "redaction_stmt": "طُبِّق الحجب قبل الإخراج (القواعد {v})؛ عدد الحقول المحجوبة: {n}. تُستبدل بيانات الاعتماد والمسارات المحلية المطلقة وأسماء "
                              "المستخدم والجهاز المحلية وعناوين البريد وأرقام الهواتف بالعلامة [REDACTED:kind].",
@@ -81,9 +86,12 @@ H = {
            "top": "الأولويات العليا", "skip": "انتقل إلى الملخص التنفيذي", "report": "التقرير", "page": "صفحة",
            "pdf_note": "ملف PDF تصدير مرئي لتقرير HTML هذا؛ صيغتا HTML وMarkdown هما صيغتا القراءة الميسَّرة.",
            "sdi_chart": "الدرجة الموزونة قبل وبعد", "same_numbers": "رسم بياني؛ الجدول يتضمن الأرقام نفسها", "finding_count": "عدد النتائج", "sarif_note":
-           "صيغة SARIF إسقاط لتبادل النتائج من التقرير الأساسي؛ ولا تعني ضماناً أوسع مما في ذلك التقرير.",
-           "sdi_inputs": "مدخلات طريقة حساب SDI", "formula": "المعادلة", "multiplier": "معامل الخطورة", "weight": "وزن CWE",
-           "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة"},
+           "صيغة SARIF إسقاط لتبادل النتائج من التقرير الأساسي؛ ولا تدل على أكثر مما يتضمنه ذلك التقرير.",
+           "sdi_inputs": "مدخلات طريقة حساب SDI", "formula": "المعادلة", "multiplier": "معامل الشدة", "weight": "وزن CWE",
+           "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة",
+           "overview": "الملخص التنفيذي: الأرقام الرئيسية", "ov_total": "إجمالي النتائج", "ov_corrected": "مُصحَّحة (محدودة النطاق)",
+           "ov_unresolved": "غير معالَجة (مفتوحة أو موافَق على إصلاحها)", "ov_fp": "إنذارات كاذبة",
+           "ov_confirmed": "مؤكَّدة (بدليل موثَّق)", "ov_completeness": "اكتمال التقييم", "ov_sdi": "مقارنة قبل/بعد (SDI)"},
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
 _BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#9a6700", "low": "#36507a", "informational": "#5f6b7a",
@@ -104,6 +112,26 @@ def _sdi_input_rows(lang: str, mi: dict):
     rows = [[k, _nm(mi["severity_multipliers"].get(k), lang), _nm(comp["before"]["by_severity"][k] if comp["before"] else None, lang),
              _nm(comp["after"]["by_severity"][k], lang)] for k in SEVERITIES]
     return head, rows
+
+
+def _bidi(lang: str, s: str) -> str:
+    """Markdown has no dir attribute: a signed number in an Arabic (RTL) line is wrapped in Unicode isolates (LRI ... PDI) so -4.5 never reads 4.5-."""
+    return "\u2066" + s + "\u2069" if lang == "ar" else s
+
+
+def _ov(m: dict):
+    """First-page executive figures from model['summary']['overview'] (reportmodel.executive_overview): five (label, count) rows, the
+    completeness (status word, one-line reason) and the SDI comparison as a template, its {d} delta or None, and its reason."""
+    lang = m["language"]
+    L, TL, ov = H[lang], T[lang], m["summary"]["overview"]
+    counts = [(L[k], ov[f]) for k, f in (("ov_total", "total_findings"), ("ov_corrected", "corrected_scoped"), ("ov_unresolved", "unresolved"),
+                                         ("ov_fp", "false_positives"), ("ov_confirmed", "confirmed_with_evidence"))]
+    ac, sdi = ov["assessment_completeness"], ov["sdi_comparison"]
+    if sdi["status"] == "comparable":
+        text, d = TL["ov_comparable"], _nm(sdi["delta"], lang, True)
+    else:                               # not comparable / no baseline: a reason, never a number
+        text, d = (TL["ov_not_comparable"].format(r=sdi["reason"]) if sdi["status"] == "not_comparable" else TL["ov_no_baseline"]), None
+    return counts, (label(lang, ac["status"]), ac["reason"]), text, d
 
 
 def _fname(model: dict, ext: str) -> str:
@@ -145,6 +173,7 @@ thead th{background:var(--tint);color:var(--navy)}tbody tr:nth-child(even){backg
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
 .card{border:1px solid var(--line);border-radius:8px;padding:8px 14px}.card b{display:block;font-size:1.55rem;color:var(--navy);font-variant-numeric:tabular-nums}
 .card span{color:var(--mute);font-size:.85rem}
+table.overview th{width:44%;background:var(--tint);color:var(--navy)}
 .finding{border:1px solid var(--line);border-radius:8px;padding:2px 18px 10px;margin:14px 0}
 td code{word-break:normal}td:first-child code{white-space:nowrap}
 .finding .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
@@ -203,7 +232,7 @@ def _sev(lang, s) -> str:
 
 
 def _conf(lang, c) -> str:
-    return f'<span class="badge">{E(label(lang, c))}</span>'
+    return f'<span class="badge">{E(conf_label(lang, c))}</span>'
 
 
 def _state(lang, s) -> str:
@@ -243,6 +272,16 @@ def _bars(rows, aria: str, rtl: bool, empty: str, note: str) -> str:
     return "".join(g)
 
 
+def _ov_html(m: dict) -> str:
+    L = H[m["language"]]
+    counts, (st, why), sdi, d = _ov(m)
+    rows = "".join(f'<tr><th scope="row">{E(k)}</th><td class=num>{v}</td></tr>' for k, v in counts)
+    sdi_html = _rich(sdi).replace("{d}", f'<bdi dir="ltr">{E(d)}</bdi>') if d is not None else _rich(sdi)
+    rows += (f'<tr><th scope="row">{E(L["ov_completeness"])}</th><td><span class="state">{E(st)}</span> — {_rich(why)}</td></tr>'
+             f'<tr><th scope="row">{E(L["ov_sdi"])}</th><td>{sdi_html}</td></tr>')
+    return f'<table class="overview"><caption>{E(L["overview"])}</caption><tbody>{rows}</tbody></table>'
+
+
 def render_html(m: dict) -> str:
     lang = m["language"]
     L, TL = H[lang], T[lang]
@@ -268,7 +307,7 @@ def render_html(m: dict) -> str:
              f'<dt>{E(L["project"])}</dt><dd>{_u(a["project_name"])}</dd><dt>{E(L["date"])}</dt><dd>{_ltr(a["date"])}</dd>'
              f'<dt>{E(L["data_class"])}</dt><dd>{E(label(lang, m["data_class"]))}</dd><dt>{E(L["report_id"])}</dt><dd>{_ltr(m["report_id"])}</dd>'
              f'<dt>{E(L["completion"])}</dt><dd><span class="state">{E(label(lang, a["completion_status"]))}</span></dd></dl>'
-             f'<div class="callout{" warn" if warn else ""}" role="status"><strong>{E(L["completion"])}: {E(label(lang, a["completion_status"]))}.</strong> {_rich(a["completion_detail"])}</div>'
+             f'{_ov_html(m)}<div class="callout{" warn" if warn else ""}" role="status"><strong>{E(L["completion"])}: {E(label(lang, a["completion_status"]))}.</strong> {_rich(a["completion_detail"])}</div>'
              "</section>")
     # 2 summary
     p.append(f'<section id="s2"><h2>{E(L["s2"])}</h2>{dtag}<p class="headline">{E(s["headline"])}</p><p>{E(s["executive_summary"])}</p>')
@@ -305,16 +344,17 @@ def render_html(m: dict) -> str:
     for f in m["findings"]:
         locs = "<br>".join(_ltr(x["path"] + (f":{x['start_line']}" if x["start_line"] else "")) for x in f["locations"]) or E(L["not_recorded"])
         r, v = f["remediation"], f["verification"]
-        p.append(f'<article class="finding" id="f-{E(f["id"])}"><h3>{_title(lang, f)}</h3><div class="chips">{_sev(lang, f["severity"])}{_conf(lang, f["confidence"])}'
-                 f'{_state(lang, r["status"])}</div><dl class="kv"><dt>{E(L["id"])}</dt><dd>{_ltr(f["id"])}</dd>'
+        p.append(f'<article class="finding" id="f-{E(f["id"])}"><h3>{_title(lang, f)}</h3><dl class="kv"><dt>{E(L["id"])}</dt><dd>{_ltr(f["id"])}</dd>'
+                 f'<dt>{E(L["severity"])}</dt><dd>{_sev(lang, f["severity"])}</dd><dt>{E(L["confidence"])}</dt><dd>{_conf(lang, f["confidence"])}</dd>'
+                 f'<dt>{E(L["remediation"])}</dt><dd>{_state(lang, r["status"])}{(" — " + _rich(r["approval_scope"])) if r["approval_scope"] else ""}'
+                 f'{("<br>" + _rich(r["notes"])) if r["notes"] else ""}</dd>'
+                 f'<dt>{E(L["verification"])}</dt><dd>{_state(lang, v["status"])}</dd>'
+                 + (f'<dt>{E(L["ver_scope"])}</dt><dd>{_rich(v["scope"])}</dd>' if v["scope"] else "") +
                  f'<dt>{E(L["category"])}</dt><dd>{E(label(lang, f["category"]))}</dd><dt>{E(L["cwe"])}</dt><dd>{" ".join(_ltr(x) for x in f["cwe"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["evidence_status"])}</dt><dd>{E(label(lang, f["evidence_status"]))}</dd>'
                  f'<dt>{E(L["evidence_refs"])}</dt><dd>{" ".join(_ltr(x) for x in f["evidence_refs"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["locations"])}</dt><dd>{locs}</dd><dt>{E(L["description"])}</dt><dd>{_u(f["description"])}</dd>'
                  f'<dt>{E(L["impact"])}</dt><dd>{_u(f["impact"])}</dd><dt>{E(L["correction"])}</dt><dd>{_u(f["recommended_correction"])}</dd>'
-                 f'<dt>{E(L["remediation"])}</dt><dd>{E(label(lang, r["status"]))}{(" — " + _rich(r["approval_scope"])) if r["approval_scope"] else ""}'
-                 f'{("<br>" + _rich(r["notes"])) if r["notes"] else ""}</dd>'
-                 f'<dt>{E(L["verification"])}</dt><dd>{E(label(lang, v["status"]))}{(" — " + _rich(v["scope"])) if v["scope"] else ""}</dd>'
                  f'<dt>{E(L["human"])}</dt><dd>{E(L["yes"] if v["human_review_required"] else L["no"])}</dd>'
                  f'<dt>{E(L["drift"])}</dt><dd>{E(label(lang, f["drift_state"]))}</dd></dl></article>')
     p.append("</section>")
@@ -378,13 +418,14 @@ def render_html(m: dict) -> str:
     # 10 SDI
     p.append(f'<section id="s10"><h2>{E(L["s10"])}</h2>{dtag}')
     rows = [[E(L["before"]), _nm(sd["baseline"]["value"], lang)], [E(L["after"]), _nm(sd["current"]["value"], lang)],
-            [E(L["delta"]) + (" — " + E(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""), _nm(sd["delta"], lang, True)],
+            [E(L["delta"]) + (" — " + E(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""),
+             E(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else _nm(sd["delta"], lang, True)],
             [E(L["finding_count"]) + " (" + E(T[lang]["before"]) + ")", _nm(sd["baseline"]["finding_count"], lang)],
             [E(L["finding_count"]) + " (" + E(T[lang]["after"]) + ")", _nm(sd["current"]["finding_count"], lang)],
             [E(L["new"]), _nm(sd["new"], lang)], [E(L["persistent"]), _nm(sd["persistent"], lang)], [E(L["absent"]), _nm(sd["absent_under_scanner"], lang)],
             [E(L["comparability"]), E(label(lang, sd["comparability"]))]]
     p.append(_table(E(L["s10"]), [E(L["metric"]), E(L["value"])], rows, (1,)))
-    if sd["baseline"]["value"] is not None and sd["current"]["value"] is not None:
+    if sd["comparability"] == "comparable" and sd["baseline"]["value"] is not None and sd["current"]["value"] is not None:
         p.append(_bars([(T[lang]["before"], _chartnum(sd["baseline"]["value"]), "#5f6b7a"), (T[lang]["after"], _chartnum(sd["current"]["value"]), "#0050FF")],
                        L["sdi_chart"], rtl, L["chart_empty"], L["same_numbers"]))
     if sd["comparability"] == "not_comparable":
@@ -401,7 +442,7 @@ def render_html(m: dict) -> str:
     # 11 recommendations
     p.append(f'<section id="s11"><h2>{E(L["s11"])}</h2>{dtag}')
     if m["recommendations"]:
-        p.append("<ol>" + "".join(f'<li><strong>{_rich(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(label(lang, r["effort"]))}; {E(L["findings"])}: '
+        p.append("<ol>" + "".join(f'<li><strong>{_rich(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(label(lang, r["effort"]))}{SEMI[lang]}{E(L["findings"])}: '
                                   f'{" ".join(_ltr(i) for i in r["finding_ids"])})</li>' for r in m["recommendations"]) + "</ol>")
     else:
         p.append(f"<p>{E(L['no_recs'])}</p>")
@@ -447,12 +488,17 @@ def _mt(head: List[str], rows: List[List[str]]) -> List[str]:
 def render_markdown(m: dict) -> str:
     lang = m["language"]
     L, TL = H[lang], T[lang]
+    cm, sc = COMMA[lang], SEMI[lang]
     a, s, c, cov, sd = m["assessment"], m["summary"], m["summary"]["counts"], m["coverage"], m["security_drift"]
     demo = ["> **" + _md(TL["demo_banner"]) + "**", ""] if m["data_class"] == "demonstration" else []
     o: List[str] = (['<div dir="rtl">', ""] if lang == "ar" else []) + ["# Alharazin Security", "", "*Audit. Fix. Verify. Protect.*", ""] + demo
     o += [f"## 1. {_md(a['title'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["project"]), _md(a["project_name"])], [_md(L["date"]), _mc(a["date"])], [_md(L["data_class"]), _md(label(lang, m["data_class"]))],
         [_md(L["report_id"]), _mc(m["report_id"])], [_md(L["completion"]), "**" + _md(label(lang, a["completion_status"])) + "**"]])
+    ov_counts, (ac_st, ac_why), ov_sdi, ov_d = _ov(m)
+    o += [f"**{_md(L['overview'])}**", ""] + _mt([_md(L["metric"]), _md(L["value"])], [[_md(k), str(v)] for k, v in ov_counts] + [
+        [_md(L["ov_completeness"]), f"**{_md(ac_st)}** — {_mdr(ac_why)}"],
+        [_md(L["ov_sdi"]), _mdr(ov_sdi).replace("{d}", _bidi(lang, _md(ov_d))) if ov_d is not None else _mdr(ov_sdi)]])
     o += [f"> **{_md(L['completion'])}: {_md(label(lang, a['completion_status']))}.** {_mdr(a['completion_detail'])}", ""]
     o += [f"## 2. {_md(L['s2'])}", ""] + demo + [f"**{_md(s['headline'])}**", "", _md(s["executive_summary"]), ""]
     o += _mt([_md(L["metric"]), _md(L["count"])], [[_md(L["findings"]), str(c["total"])], [_md(L["s8"]), str(c["unresolved"])]])
@@ -461,28 +507,29 @@ def render_markdown(m: dict) -> str:
         o += [f"**{_md(L['top'])}**", ""] + [f"{n}. {_md(label(lang, byid[i]['severity']))}: {_mtitle(byid[i])} ({_mc(i)})" for n, i in enumerate(s["top_priorities"], 1)] + [""]
     nr = L["not_recorded"]
     o += [f"## 3. {_md(L['s3'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
-        [_md(L["authorized"]), ", ".join(_mc(x) for x in a["authorized_scope"]) or _md(L["none"])],
-        [_md(L["excluded"]), ", ".join(_mc(x) for x in a["excluded_scope"]) or _md(L["none"])],
+        [_md(L["authorized"]), cm.join(_mc(x) for x in a["authorized_scope"]) or _md(L["none"])],
+        [_md(L["excluded"]), cm.join(_mc(x) for x in a["excluded_scope"]) or _md(L["none"])],
         [_md(L["mode"]), _md(label(lang, a["assessment_mode"]))], [_md(L["host"]), _md(label(lang, a["host_platform"]))],
         [_md(L["project_version"]), _mc(a["project_version"]) if a["project_version"] else _md(nr)],
         [_md(L["repo_ref"]), _mc(a["repository_ref"]) if a["repository_ref"] else _md(nr)],
         [_md(L["baseline_ref"]), _mc(a["baseline_ref"]) if a["baseline_ref"] else _md(nr)]])
     o += [f"## 4. {_md(L['s4'])}", ""] + demo + ([_md(TL["empty"]), ""] if not m["findings"] else [])
     o += _mt([_md(L["severity"]), _md(L["count"])], [[_md(label(lang, k)), str(c["by_severity"][k])] for k in SEVERITIES])
-    o += _mt([_md(L["confidence"]), _md(L["count"])], [[_md(label(lang, k)), str(c["by_confidence"][k])] for k in CONFIDENCES])
+    o += _mt([_md(L["confidence"]), _md(L["count"])], [[_md(conf_label(lang, k)), str(c["by_confidence"][k])] for k in CONFIDENCES])
     o += _mt([_md(L["remediation"]), _md(L["count"])], [[_md(label(lang, k)), str(c["by_remediation"][k])] for k in REMEDIATIONS])
     o += [f"## 5. {_md(L['s5'])}", ""] + demo + ([_md(TL["empty"]), ""] if not m["findings"] else [])
     for f in m["findings"]:
         r, v = f["remediation"], f["verification"]
         o += [f"### {_mtitle(f)}", "",
               f"- **{_md(L['id'])}:** {_mc(f['id'])}",
-              f"- **{_md(L['severity'])}:** {_md(label(lang, f['severity']))} · **{_md(L['confidence'])}:** {_md(label(lang, f['confidence']))} · "
-              f"**{_md(L['evidence_status'])}:** {_md(label(lang, f['evidence_status']))}",
-              f"- **{_md(L['category'])}:** {_md(label(lang, f['category']))} · **{_md(L['cwe'])}:** {', '.join(_mc(x) for x in f['cwe']) or _md(L['none'])}",
-              f"- **{_md(L['evidence_refs'])}:** {', '.join(_mc(x) for x in f['evidence_refs']) or _md(L['none'])}",
-              f"- **{_md(L['locations'])}:** " + (", ".join(_mc(x["path"] + (f":{x['start_line']}" if x["start_line"] else "")) for x in f["locations"]) or _md(nr)),
+              f"- **{_md(L['severity'])}:** {_md(label(lang, f['severity']))}",
+              f"- **{_md(L['confidence'])}:** {_md(conf_label(lang, f['confidence']))}",
+              f"- **{_md(L['evidence_status'])}:** {_md(label(lang, f['evidence_status']))}",
               f"- **{_md(L['remediation'])}:** {_md(label(lang, r['status']))}" + (f" — {_mdr(r['approval_scope'])}" if r["approval_scope"] else "") + (f" — {_mdr(r['notes'])}" if r["notes"] else ""),
-              f"- **{_md(L['verification'])}:** {_md(label(lang, v['status']))}" + (f" — {_mdr(v['scope'])}" if v["scope"] else ""),
+              f"- **{_md(L['verification'])}:** {_md(label(lang, v['status']))}"] + ([f"- **{_md(L['ver_scope'])}:** {_mdr(v['scope'])}"] if v["scope"] else []) + [
+              f"- **{_md(L['category'])}:** {_md(label(lang, f['category']))} · **{_md(L['cwe'])}:** {cm.join(_mc(x) for x in f['cwe']) or _md(L['none'])}",
+              f"- **{_md(L['evidence_refs'])}:** {cm.join(_mc(x) for x in f['evidence_refs']) or _md(L['none'])}",
+              f"- **{_md(L['locations'])}:** " + (cm.join(_mc(x["path"] + (f":{x['start_line']}" if x["start_line"] else "")) for x in f["locations"]) or _md(nr)),
               f"- **{_md(L['human'])}:** {_md(L['yes'] if v['human_review_required'] else L['no'])} · **{_md(L['drift'])}:** {_md(label(lang, f['drift_state']))}", "",
               f"**{_md(L['description'])}:** {_md(f['description'])}", "", f"**{_md(L['impact'])}:** {_md(f['impact'])}", "",
               f"**{_md(L['correction'])}:** {_md(f['recommended_correction'])}", ""]
@@ -491,20 +538,20 @@ def render_markdown(m: dict) -> str:
     if rem:
         o += _mt([_md(L["id"]), _md(L["status"]), _md(L["approval"]), _md(L["changed"])],
                  [[_mc(f["id"]), _md(label(lang, f["remediation"]["status"])), _mdr(f["remediation"]["approval_scope"] or L["none"]),
-                   ", ".join(_mc(x) for x in f["remediation"]["changed_locations"]) or _md(L["none"])] for f in rem])
+                   cm.join(_mc(x) for x in f["remediation"]["changed_locations"]) or _md(L["none"])] for f in rem])
     o += [f"## 7. {_md(L['s7'])}", ""] + demo
     ver = [f for f in m["findings"] if f["verification"]["status"] != "not_run"]
     if ver:
         o += _mt([_md(L["id"]), _md(L["status"]), _md(L["ver_scope"]), _md(L["scanners"]), _md(L["tests"]), _md(L["human"])],
                  [[_mc(f["id"]), _md(label(lang, f["verification"]["status"])), _mdr(f["verification"]["scope"]),
-                   "; ".join(f"{_mc(x['name'])} ({_mc(x['version'])}): {_md(x['result'])}" for x in f["verification"]["scanners"]) or _md(L["none"]),
-                   "; ".join(f"{_md(x['name'])}: {_md(label(lang, x['result']))}" for x in f["verification"]["tests"]) or _md(L["none"]),
+                   sc.join(f"{_mc(x['name'])} ({_mc(x['version'])}): {_md(x['result'])}" for x in f["verification"]["scanners"]) or _md(L["none"]),
+                   sc.join(f"{_md(x['name'])}: {_md(label(lang, x['result']))}" for x in f["verification"]["tests"]) or _md(L["none"]),
                    _md(L["yes"] if f["verification"]["human_review_required"] else L["no"])] for f in ver])
     gates = m.get("repair_gates") or []
     if gates:
         o += [f"**{_md(L['gates'])}**", ""] + _mt([_md(L["target"]), _md(L["location"]), _md(L["result"]), _md(L["matched"])],
                                                     [[_mc(g["target_id"]), _mc(g["file"] + (f":{g['line']}" if g["line"] else "")),
-                                                      _md(label(lang, g["result"])), ", ".join(_mc(i) for i in g["matched_finding_ids"]) or _md(L["none"])]
+                                                      _md(label(lang, g["result"])), cm.join(_mc(i) for i in g["matched_finding_ids"]) or _md(L["none"])]
                                                      for g in gates]) + [f"- {_mdr(g['statement'])}" for g in gates] + [""]
     if not ver and not gates:
         o += [_md(L["no_verification"]), ""]
@@ -512,8 +559,8 @@ def render_markdown(m: dict) -> str:
     o += [f"## 8. {_md(L['s8'])}", ""] + demo
     un = [f for f in m["findings"] if f["remediation"]["status"] in ("open", "approved")]
     o += _mt([_md(L["id"]), _md(L["title"]), _md(L["severity"]), _md(L["confidence"]), _md(L["location"])],
-             [[_mc(f["id"]), _mtitle(f), _md(label(lang, f["severity"])), _md(label(lang, f["confidence"])),
-               ", ".join(_mc(x["path"]) for x in f["locations"]) or _md(nr)] for f in un]) if un else [_md(TL["none_unresolved"]), ""]
+             [[_mc(f["id"]), _mtitle(f), _md(label(lang, f["severity"])), _md(conf_label(lang, f["confidence"])),
+               cm.join(_mc(x["path"]) for x in f["locations"]) or _md(nr)] for f in un]) if un else [_md(TL["none_unresolved"]), ""]
     iso = cov["isolation"]
     o += [f"## 9. {_md(L['s9'])}", ""] + demo + ([f"**{_md(L['units'])}:** {_md(TL['no_ledger'])}", ""] if cov["units_total"] is None else
                                                  _mt([_md(L["units_total"]), _md(L["units_completed"]), _md(L["units_failed"]), _md(L["units_skipped"])],
@@ -527,7 +574,8 @@ def render_markdown(m: dict) -> str:
     o += [f"**{_md(L['isolation'])}:** {_mc(iso['mode'])} — **{_md(label(lang, iso['classification']))}**", ""] + [f"- {_mdr(x)}" for x in iso["limitations"]] + [""]
     o += [f"## 10. {_md(L['s10'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["before"]), _md(_nm(sd["baseline"]["value"], lang))], [_md(L["after"]), _md(_nm(sd["current"]["value"], lang))],
-        [_md(L["delta"]) + (" — " + _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""), _md(_nm(sd["delta"], lang, True))],
+        [_md(L["delta"]) + (" — " + _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""),
+         _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else _bidi(lang, _md(_nm(sd["delta"], lang, True)))],
         [_md(L["finding_count"]) + " (" + _md(T[lang]["before"]) + ")", _md(_nm(sd["baseline"]["finding_count"], lang))],
         [_md(L["finding_count"]) + " (" + _md(T[lang]["after"]) + ")", _md(_nm(sd["current"]["finding_count"], lang))],
         [_md(L["new"]), _md(_nm(sd["new"], lang))], [_md(L["persistent"]), _md(_nm(sd["persistent"], lang))],
@@ -543,8 +591,8 @@ def render_markdown(m: dict) -> str:
         o += _mt([_md(L["cwe"]), _md(L["weight"])], [[_mc(c), _md(_nm(v, lang))] for c, v in mi["cwe_weights"].items()]
                  + [[_md(L["other_cwe"]), _md(_nm(mi["unknown_cwe_weight"], lang))]])
     o += [f"## 11. {_md(L['s11'])}", ""] + demo
-    o += [f"{r['priority']}. **{_mdr(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}; {_md(L['findings'])}: "
-          f"{', '.join(_mc(i) for i in r['finding_ids'])})" for r in m["recommendations"]] or [_md(L["no_recs"])]
+    o += [f"{r['priority']}. **{_mdr(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}{sc}{_md(L['findings'])}: "
+          f"{cm.join(_mc(i) for i in r['finding_ids'])})" for r in m["recommendations"]] or [_md(L["no_recs"])]
     ap, rd = m["appendix"], m["redaction"]
     o += ["", f"## 12. {_md(L['s12'])}", ""] + demo + [f"### {_md(L['methodology'])}", "", _md(ap["methodology"]), "", f"### {_md(L['evidence_index'])}", ""]
     o += _mt([_md(L["id"]), _md(L["kind"]), _md(L["evidence_refs"])], [[_mc(x["id"]), _md(label(lang, x["kind"])), _mc(x["redacted_ref"])] for x in ap["evidence_index"]]) \
@@ -593,7 +641,7 @@ def render_sarif(m: dict) -> dict:
     props = {"report_id": m["report_id"], "report_schema": m["schema"], "data_class": m["data_class"], "completion_status": a["completion_status"],
              "headline": m["summary"]["headline"], "counts": m["summary"]["counts"], "limitations": m["coverage"]["limitations"],
              "isolation": m["coverage"]["isolation"], "security_drift": m["security_drift"], "repair_gates": m.get("repair_gates") or [],
-             "executive_summary": m["summary"]["executive_summary"],
+             "executive_summary": m["summary"]["executive_summary"], "executive_overview": m["summary"]["overview"],
              "coverage": {k: m["coverage"][k] for k in ("units_total", "units_completed", "units_failed", "units_skipped", "scanners",
                                                      "checked_areas", "unchecked_areas")},
              "note": H[m["language"]]["sarif_note"]}

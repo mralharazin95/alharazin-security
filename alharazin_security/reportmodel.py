@@ -84,66 +84,72 @@ T = {
         "no_ledger": "Coverage ledger not provided: this report has no coverage-unit counts (not zero).",
         "sdi_formula": "SDI = S(after) - S(before); S = sum over counted findings of CWE weight x severity multiplier (divided by kLOC only when lines "
                        "of code are known); findings rejected by triage are not counted.",
+        "ov_comparable": "Comparable: SDI delta {d}",
+        "ov_not_comparable": "Not comparable: {r}",
+        "ov_no_baseline": "No baseline: no before/after comparison was made.",
     },
     "ar": {
         "title": "تقرير التقييم الأمني والمعالجة",
         "demo_banner": "بيانات توضيحية — ليست نتيجة تقييم (DEMONSTRATION DATA — not an assessment result)",
-        "empty": "لم تُسجَّل أي نتائج ضمن النطاق والتغطية المذكورين. المناطق غير المفحوصة مدرجة في قسم التغطية والقيود.",
-        "none_unresolved": "لا شيء في هذا التقييم محدد النطاق.",
-        "not_measured": "غير مقيس",
+        "empty": "لم تُسجَّل أي نتائج ضمن النطاق والتغطية المذكورين. المجالات غير المفحوصة مدرجة في قسم «التغطية والقيود».",
+        "none_unresolved": "لا توجد نتائج غير معالَجة في هذا التقييم المحدود النطاق.",
+        "not_measured": "لم يُقَس",
         "not_comparable": "غير قابل للمقارنة: هذا الفرق ليس دليلاً على تحسّن أو تراجع.",
-        "h05": "التحقق الموثوق (H-05) مقيَّد: النموذج الأولي H-05 ليس حلاً إنتاجياً متكاملاً. نتائج بوابة الإصلاح فحوص محددة النطاق، وليست تحققاً "
+        "h05": "التحقق الموثوق (H-05) مقيَّد: النموذج الأولي H-05 ليس حلاً إنتاجياً متكاملاً. نتائج بوابة الإصلاح فحوص محدودة النطاق، وليست تحققاً "
                "مقاوماً للعبث في مواجهة وكيل معادٍ يعمل بصلاحيات المستخدم نفسه. المراجعة البشرية مطلوبة.",
         "sandbox": "عزل os-sandbox على macOS مقيَّد (RESTRICTED) وليس عزلاً كاملاً بسبب القيود المسماة أدناه؛ استخدم مسار الحاويات حيث تهم هذه القيود.",
-        "container": "أبلغ التشغيل عن عزل بالحاويات؛ لم يتحقق هذا التقرير من ذلك بشكل مستقل.",
+        "container": "أبلغ التشغيل عن عزل بالحاويات، ولم يتحقق هذا التقرير من ذلك تحققاً مستقلاً.",
         "host": "وكيل مضيف: عمل وكيل البرمجة بصلاحيات الجهاز المضيف نفسها، ولم تعزله Alharazin Security.",
         "score_note": "قيم SDI درجات موزونة تقديرية، وليست تصنيفاً للمخاطر.",
-        "partial_units": "{n} وحدة تغطية مخطط لها أو قيد التنفيذ أو محجوبة أو مؤجلة ولم تُراجَع؛ ولا تُعرض على أنها سليمة.",
+        "partial_units": "وحدات تغطية مخطط لها أو قيد التنفيذ أو محجوبة أو مؤجلة لم تُراجَع (العدد: {n})، ولا تُعرض على أنها سليمة.",
         "headline_empty": "لم تُسجَّل نتائج ضمن النطاق المذكور؛ حالة التقييم: {status}.",
-        "headline": "{total} نتيجة ضمن النطاق المذكور، منها {unresolved} غير معالجة؛ حالة التقييم: {status}.",
-        "exec": ("يغطي هذا التقرير النطاق المصرَّح به المذكور في قسم نطاق التقييم. سُجِّلت {total} نتيجة: {crit} حرجة، {high} مرتفعة، {med} متوسطة، "
-                 "{low} منخفضة، {info} معلوماتية. {confirmed} مؤكدة بدليل موثق؛ {nv} تحتاج إلى تحقق. {unresolved} ما زالت غير معالجة. "
-                 "غياب النتيجة ليس دليلاً على عدم وجودها؛ راجع قسم التغطية والقيود."),
-        "complete": "عملت كل الماسحات المطلوبة ولم تبقَ وحدة تغطية مفتوحة. هذا لا يعني أن المشروع خالٍ من العيوب.",
+        "headline": "عدد النتائج ضمن النطاق المذكور: {total}، غير المعالَجة منها: {unresolved}؛ حالة التقييم: {status}.",
+        "exec": ("يغطي هذا التقرير النطاق المصرَّح به المذكور في قسم «نطاق التقييم». عدد النتائج المسجَّلة: {total} (حسب الشدة: حرجة {crit}، "
+                 "مرتفعة {high}، متوسطة {med}، منخفضة {low}، معلوماتية {info}). المؤكَّدة بدليل موثَّق: {confirmed}؛ والتي تحتاج إلى تحقق: {nv}؛ "
+                 "وغير المعالَجة: {unresolved}. غياب النتيجة ليس دليلاً على عدم وجودها؛ راجع قسم «التغطية والقيود»."),
+        "complete": "اكتمل عمل جميع الماسحات المطلوبة، ولم تبقَ أي وحدة تغطية مفتوحة. ولا يعني هذا أن المشروع خالٍ من العيوب.",
         "failed_tools": "ماسحات لم تكتمل: {x}. غياب نتائجها ليس دليلاً على عدم وجود نتائج.",
         "required_missing": "ماسحات مطلوبة غير متوفرة: {x}.",
         "cat_missing": "مجالات لم يعمل فيها أي ماسح بنجاح: {x}.",
         "no_tools": "لم يكتمل أي ماسح بنجاح.",
-        "rec_title": "معالجة {n} نتيجة من فئة {category}{cwe}",
-        "rec_rationale": "أعلى خطورة: {sev}؛ الثقة: {conf}. طبّق التصحيح الموصى به ثم أعد تشغيل الفحوص محددة النطاق؛ المراجعة البشرية مطلوبة.",
-        "impact": "إذا كان قابلاً للاستغلال فقد يؤثر هذا الضعف على السرية أو السلامة أو التوفر داخل المكوّن المتأثر. الأثر غير مؤكد حتى يتم التحقق.",
+        "rec_title": "معالجة نتائج فئة «{category}»{cwe} — العدد: {n}",
+        "rec_rationale": "أعلى شدة: {sev}؛ الثقة: {conf}. طبّق التصحيح الموصى به، ثم أعد تشغيل الفحوص المحدودة النطاق؛ المراجعة البشرية مطلوبة.",
+        "impact": "إن كان هذا الضعف قابلاً للاستغلال، فقد يمسّ سرية البيانات أو سلامتها أو توافرها داخل المكوّن المتأثر. ويظل الأثر غير مؤكَّد إلى أن يُتحقَّق منه.",
         "fix_generic": "راجع الموضع المذكور، وطبّق التصحيح الذي توصي به القاعدة، وأضف اختبار انحدار.",
-        "method": ("تأتي النتائج من الماسحات والمراجعات المذكورة في قسم التغطية. مخرجات الماسح وحدها لا تجعل النتيجة مؤكدة؛ التأكيد يتطلب سجل دليل موثقاً. "
-                   "نتائج المعالجة فحوص بوابة إصلاح محددة النطاق. يقارن مؤشر الانجراف الأمني درجات موزونة تقديرية لفحصين، ولا تصح المقارنة إلا عند تطابق "
+        "method": ("تأتي النتائج من الماسحات والمراجعات المذكورة في قسم «التغطية والقيود». مخرجات الماسح وحدها لا تجعل النتيجة مؤكَّدة؛ فالتأكيد يتطلب سجل دليل موثَّقاً. "
+                   "نتائج المعالجة فحوص بوابة إصلاح محدودة النطاق. يقارن مؤشر الانجراف الأمني درجات موزونة تقديرية لفحصين، ولا تصح المقارنة إلا عند تطابق "
                    "الماسح وإصداره وقواعده ونطاقه."),
-        "absent": "غائب تحت الماسح {s}، والاختبارات ناجحة، والمراجعة البشرية مطلوبة.",
+        "absent": "غير ظاهر تحت الماسح {s}، والاختبارات ناجحة، ويلزم مراجعة بشرية.",
         "approval": "خطة إصلاح مصرَّح بها {p}",
         "gate_failed": "رفضت بوابة الإصلاح التعديل: {x}",
         "fp_note": "رُفض عند الفرز: {x}",
-        "file_downgrade": "لم يُعَد التحقق من حالة التأكيد في هذه العملية؛ تُعرض كـ«يحتاج إلى تحقق» (الحد نفسه المستخدم في sarif-export).",
+        "file_downgrade": "لم يُعَد التحقق من حالة التأكيد في هذه العملية، لذا تُعرض بالحالة «يحتاج إلى تحقق» (الحد نفسه المستخدم في `sarif-export`).",
         "baseline_none": "لم يُقدَّم خط أساس.",
-        "scope_changed": "تغيّر نطاق الفحص ({a} -> {b}).",
+        "scope_changed": "تغيّر نطاق الفحص من {a} إلى {b}.",
         "before": "قبل", "after": "بعد",
-        "test_cmd": "أمر اختبارات المشروع", "sec_tests": "اختبارات أمنية", "res_absent": "غائب تحت الماسح", "res_rejected": "رفضته البوابة",
+        "test_cmd": "أمر اختبارات المشروع", "sec_tests": "اختبارات أمنية", "res_absent": "غير ظاهر تحت الماسح", "res_rejected": "رفضته البوابة",
         "scanner_default": "الماسح المهيأ", "unnamed": "مشروع بلا اسم",
         "gate_unmatched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}، ولم تُطابَق مع نتيجة مدرجة.",
-        "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ طُبِّقت على النتيجة/النتائج {ids} ({basis}).",
-        "sdi_rejected": "لا تشمل أعداد SDI {n} نتيجة رفضها الفرز.",
+        "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ وطُبِّقت على النتائج: {ids} (أساس المطابقة: {basis}).",
+        "sdi_rejected": "لا تشمل أعداد SDI النتائج التي رُفضت عند الفرز (العدد: {n}).",
         "head_differs": "{ref} (رأس المستودع الآن {head})",
         "no_sandbox": "لم يعمل أي مراجِع داخل os-sandbox على macOS في هذا التقييم؛ وحيث يُستخدم فهو مقيَّد (RESTRICTED) وليس عزلاً كاملاً.",
         "gap_authz": "عيوب التفويض ومنطق العمل والتصميم (مثل IDOR وغياب فحوص الوصول) لا تكشفها هذه الماسحات؛ وتحتاج إلى مراجعة بشرية أو تدقيق مخصص.",
-        "gap_rules": "تبلغ الماسحات عمّا تعرفه قواعدها فقط. غياب النتيجة يعني أن هذه القواعد لم تبلغ عن شيء، وليس غياب الثغرات.",
-        "no_ledger": "لم يُقدَّم سجل التغطية: لم تُسجَّل وحدات التغطية لهذا التقرير (وهذا ليس صفراً).",
-        "sdi_formula": "SDI = S(بعد) - S(قبل)؛ S = مجموع (وزن CWE × معامل الخطورة) لكل نتيجة محسوبة (يُقسم على آلاف أسطر الشيفرة فقط عند معرفة عددها)؛ "
+        "gap_rules": "لا تُبلغ الماسحات إلا عمّا تعرفه قواعدها؛ فغياب النتيجة يعني أن هذه القواعد لم تُبلغ عن شيء، لا أن الثغرات غائبة.",
+        "no_ledger": "لم يُقدَّم سجل التغطية؛ لذا لا يتضمن هذا التقرير أعداد وحدات التغطية (فهي غير مسجَّلة، وليست صفراً).",
+        "sdi_formula": "SDI = S(بعد) - S(قبل)؛ S = مجموع (وزن CWE × معامل الشدة) لكل نتيجة محسوبة (يُقسم على آلاف أسطر الشيفرة فقط عند معرفة عددها)؛ "
                        "النتائج التي رفضها الفرز لا تُحسب.",
-        "gate_scope": "قبلت بوابة الإصلاح التعديل ضمن نطاق محدد: النتيجة المستهدفة غائبة تحت قواعد الماسح {s} والاختبارات ناجحة؛ هذا ليس حكماً أمنياً على "
-                      "المشروع، والمراجعة البشرية مطلوبة. نص حكم البوابة كما سجّلته الأداة: {v}",
+        "gate_scope": "قبلت بوابة الإصلاح التعديل ضمن نطاق محدود: النتيجة المستهدفة غير ظاهرة تحت قواعد الماسح {s}، والاختبارات ناجحة؛ وهذا ليس حكماً "
+                      "أمنياً على المشروع، ويلزم مراجعة بشرية. نص حكم البوابة كما سجّلته الأداة: {v}",
         "gap_category": "لم يعمل بنجاح أي ماسح من فئة {c}؛ غياب النتائج هنا ليس دليلاً على السلامة.",
         "gap_tool": "الماسح {t} لم يكتمل ({st})؛ السبب كما سجّلته الأداة: {x}",
         "gap_iac": "توجد ملفات بنية تحتية كشيفرة ولم يعمل لها أي ماسح بنجاح؛ التفاصيل كما سجّلتها الأداة: {x}",
         "gap_other": "فجوة تغطية مسجَّلة ({k})؛ النص كما سجّلته الأداة: {x}",
         "engine_note": "ملاحظة مسجَّلة من الأداة: {x}",
         "agent_iso": "حالة عزل الوكيل كما سجّلها فحص الإصلاح: {x}",
+        "ov_comparable": "قابل للمقارنة: فرق SDI يساوي {d}",
+        "ov_not_comparable": "غير قابل للمقارنة — {r}",
+        "ov_no_baseline": "لا يوجد خط أساس: لم تُجرَ مقارنة قبل/بعد.",
         "restrictions": ("بيانات المسارات الوصفية (الوجود والحجم والأوقات) مرئية في كل مكان؛ أما المحتويات وقوائم الملفات فليست مرئية.",
                          "الشبكة مقيّدة بالمنفذ (TCP 443 وDNS) وليس بالجهة المقصودة.",
                          "مجلد إعدادات وبيانات اعتماد أداة سطر الأوامر نفسها (`CODEX_HOME`) قابل للقراءة والكتابة: رمز الدخول فيه مكشوف لعملية المراجِع.",
@@ -167,28 +173,64 @@ ENUM = {
            "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive", "not_recorded": "not recorded",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "other", "small": "Small", "large": "Large",
            "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE",
-           "evidence-record": "Evidence record"},
+           "evidence-record": "Evidence record", "conf_informational": "Not rated"},
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
-           "open": "مفتوح", "approved": "موافَق على إصلاحه", "corrected": "مُصحَّح (محدد النطاق)", "accepted_risk": "خطر مقبول",
-           "false_positive": "إيجابي كاذب", "not_run": "لم يُشغَّل", "passed_scoped": "نجح (محدد النطاق)", "failed": "فشل",
-           "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "استُنفدت الميزانية",
-           "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غائب تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
-           "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (بشكل مستقل)", "restricted": "مقيَّد (RESTRICTED)",
+           "open": "مفتوح", "approved": "موافَق على إصلاحه", "corrected": "مُصحَّح (محدود النطاق)", "accepted_risk": "خطر مقبول",
+           "false_positive": "إنذار كاذب", "not_run": "لم يُشغَّل", "passed_scoped": "ناجح (محدود النطاق)", "failed": "فاشل",
+           "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "الميزانية مستنفَدة",
+           "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غير ظاهر تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
+           "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (تحققاً مستقلاً)", "restricted": "مقيَّد (RESTRICTED)",
            "unverified": "غير متحقَّق منه", "actual": "نتائج فعلية", "demonstration": "بيانات توضيحية",
-           "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي",
+           "pass": "ناجح", "fail": "فاشل", "skipped": "متخطّى",
            "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل", "not_recorded": "غير مسجَّل",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "أخرى", "small": "صغير", "large": "كبير",
            "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه",
            "evidence-record": "سجل دليل", "manual": "مراجعة يدوية", "sast": "تحليل ثابت للشيفرة", "secrets": "أسرار وبيانات اعتماد",
            "dependencies": "التبعيات", "iac": "البنية التحتية كشيفرة", "hardening": "تحصين",
-           "tool_failed": "فشل", "tool_not_installed": "غير مثبَّت", "tool_skipped": "تم التخطي"},
+           "tool_failed": "فاشل", "tool_not_installed": "غير مثبَّت", "tool_skipped": "متخطّى", "conf_informational": "غير مُقدَّر"},
 }
 
 
 def label(lang: str, value) -> str:
     return ENUM[lang].get(str(value), str(value))
+
+
+def conf_label(lang: str, value) -> str:
+    """Confidence display label. The stored value `informational` stays (JSON compatibility) but is never shown with the severity word."""
+    return label(lang, "conf_informational") if value == "informational" else label(lang, value)
+
+
+COMMA = {"en": ", ", "ar": "، "}
+SEMI = {"en": "; ", "ar": "؛ "}
+
+
+def _first_sentence(s: str) -> str:
+    """The first sentence of a product sentence string; a period inside `verbatim engine text` does not end it."""
+    out = ""
+    for i, part in enumerate(re.split(r"(`[^`]*`)", s)):
+        hit = None if i % 2 else re.search(r"[.!?؟](?=\s|$)", part)
+        if hit:
+            return out + part[:hit.end()]
+        out += part
+    return out.strip()
+
+
+def executive_overview(m: dict) -> dict:
+    """First-page executive figures, derived only from the model's counts, completion status and SDI block (never stored independently:
+    validate_model refuses a model whose overview differs). A non-comparable or baseline-less SDI carries no delta."""
+    c, sd, a = m["summary"]["counts"], m["security_drift"], m["assessment"]
+    if sd["comparability"] == "comparable" and sd["delta"] is not None:
+        sdi = {"status": "comparable", "delta": sd["delta"], "reason": None}
+    elif sd["baseline"]["value"] is None:
+        sdi = {"status": "no_baseline", "delta": None, "reason": T[m["language"]]["baseline_none"]}
+    else:
+        sdi = {"status": "not_comparable", "delta": None, "reason": (sd["comparability_notes"] or [label(m["language"], "not_comparable")])[0]}
+    return {"total_findings": c["total"], "corrected_scoped": c["by_remediation"]["corrected"], "unresolved": c["unresolved"],
+            "false_positives": c["by_remediation"]["false_positive"], "confirmed_with_evidence": c["by_confidence"]["confirmed"],
+            "assessment_completeness": {"status": a["completion_status"], "reason": _first_sentence(a["completion_detail"])},
+            "sdi_comparison": sdi}
 
 
 def verbatim(x) -> str:
@@ -335,8 +377,23 @@ FORBIDDEN = [
 ]
 
 
+# Arabic equivalents, matched on the text without diacritics/tatweel. Whole words only: "أمني" (security-related), "اعتماد" (credentials),
+# "يتضمن" and "مضمَّنة" (embedded) are not claims; "آمن" (secure), "مضمون/ضمان" (guaranteed), "معتمد" (certified) and "متوافق" (compliant) are.
+_AR_MARKS = re.compile("[\u064b-\u0652\u0670\u0640]")
+_AW = "\u0621-\u064a"
+AR_FORBIDDEN = [
+    (re.compile(f"(?<![{_AW}])(?:ال|و|ف)?آمن(?:ة|ا|ان|تان|ون|ين)?(?![{_AW}])"), "secure (ar)"),
+    (re.compile(f"مضمون|(?<![{_AW}])[نيت]ضمن(?![{_AW}])|(?<![{_AW}])(?:ال|ب|و)?ضمان"), "guaranteed (ar)"),
+    (re.compile(f"خال(?:ي|ية)? من (?:أي |أية )?(?:ال)?ثغر|(?:لا توجد|لا يوجد|بلا|خلو من|عدم وجود) (?:أي |أية )?(?:ال)?ثغر"), "no vulnerabilities (ar)"),
+    (re.compile("ثغر(?:ة|ات) حقيقي"), "unvalidated finding called real (ar)"),
+    (re.compile(f"(?<![{_AW}])(?:ال)?معتمد(?:ة)?(?![{_AW}])"), "certified (ar)"),
+    (re.compile(f"(?<![{_AW}])(?:ال)?متوافق(?:ة)?(?![{_AW}])"), "compliant (ar)"),
+]
+
+
 def lint_claims(text: str) -> List[str]:
-    return [name for rx, name in FORBIDDEN if rx.search(text)]
+    bare = _AR_MARKS.sub("", text)
+    return [name for rx, name in FORBIDDEN if rx.search(text)] + [name for rx, name in AR_FORBIDDEN if rx.search(bare)]
 
 
 def lint_copy(model: dict) -> dict:
@@ -432,6 +489,14 @@ def validate_model(m) -> List[str]:
                 errs.append(f"finding {f['id']}: location is not repository-relative")
     if m["summary"]["counts"] != derive_counts(m["findings"]):
         errs.append("summary counts do not match the findings (derive_counts); refusing to render")
+    # honesty invariants (owner review 2026-12-14): never complete with a scanner that did not complete; never a delta when not comparable
+    if m["assessment"]["completion_status"] == "complete" and (any(s["status"] != "complete" for s in m["coverage"]["scanners"])
+                                                                or m["coverage"]["units_total"] is None):
+        errs.append("completion_status is complete but a scanner did not complete or no coverage ledger was supplied; refusing to render")
+    if m["security_drift"]["delta"] is not None and m["security_drift"]["comparability"] != "comparable":
+        errs.append("security_drift.delta is set for a non-comparable SDI; refusing to render")
+    if m["summary"].get("overview") != executive_overview(m):
+        errs.append("summary.overview does not match the counts, completion status and SDI block; refusing to render")
     known = set(ids)
     if not set(m["summary"]["top_priorities"]) <= known or any(not set(r["finding_ids"]) <= known for r in m["recommendations"]) \
             or any(not set(g["matched_finding_ids"]) <= known for g in m.get("repair_gates", [])):
@@ -683,7 +748,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         verdict = str(fx.get("verdict") or ("accepted by the repair gate (scoped check)" if fx.get("accepted") else "rejected by the repair gate")).rstrip(".")
         tid, tfile = str(t.get("id") or "?"), str(t.get("file") or "?")
         basis = MATCH_BASIS[best] if best is not None else "none"
-        st = L["gate_matched"].format(id=q(tid), file=q(tfile), verdict=q(verdict), ids=", ".join(q(sid(i)) for i in ids),
+        st = L["gate_matched"].format(id=q(tid), file=q(tfile), verdict=q(verdict), ids=COMMA[lang].join(q(sid(i)) for i in ids),
                                       basis=label(lang, "match_" + basis)) if ids else L["gate_unmatched"].format(id=q(tid), file=q(tfile), verdict=q(verdict))
         repair_gates.append({"target_id": tid, "file": tfile, "line": t["line"] if isinstance(t.get("line"), int) and t["line"] >= 1 else None,
                              "rule": str(t["rule"]) if t.get("rule") else None, "cwe": str(t["cwe"]) if t.get("cwe") else None,
@@ -739,20 +804,24 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     bad = [t["tool"] for t in tools if t.get("status") != "ok"]
     why = []
     if bad:
-        why.append(L["failed_tools"].format(x=", ".join(map(q, bad))))
+        why.append(L["failed_tools"].format(x=COMMA[lang].join(map(q, bad))))
     if run.get("required_missing"):
-        why.append(L["required_missing"].format(x=", ".join(map(q, map(str, run["required_missing"])))))
+        why.append(L["required_missing"].format(x=COMMA[lang].join(map(q, map(str, run["required_missing"])))))
     cats = [label(lang, str(g.get("category"))) for g in gaps if g.get("kind") == "category_not_covered"]
     if cats:
-        why.append(L["cat_missing"].format(x=", ".join(cats)))
+        why.append(L["cat_missing"].format(x=COMMA[lang].join(cats)))
     if open_units:
         why.append(L["partial_units"].format(n=open_units))
+    if not coverage_ledger:             # coverage not established: never complete (owner review 2026-12-14)
+        why.append(L["no_ledger"])
     if tools and not any(t.get("status") == "ok" for t in tools):
         status = "failed"
         why.insert(0, L["no_tools"])
     else:
         status = "partial" if why else "complete"
     if completion:
+        if completion == "complete" and status != "complete":
+            raise ReportError("refusing to mark an incomplete assessment complete: " + " ".join(why))
         status = completion
     if completion_note:
         why.insert(0, q(completion_note))
@@ -809,20 +878,30 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     recs = []
     for (cat, cwe), fs in sorted(groups.items(), key=lambda kv: (min(_RANK[f["severity"]] for f in kv[1]), -len(kv[1]), kv[0])):
         top = min(fs, key=lambda f: _RANK[f["severity"]])
-        recs.append({"priority": len(recs) + 1, "title": L["rec_title"].format(n=len(fs), category=label(lang, cat), cwe=(" (" + ", ".join(map(q, cwe)) + ")") if cwe else ""),
-                     "rationale": L["rec_rationale"].format(sev=label(lang, top["severity"]), conf=label(lang, top["confidence"])),
+        recs.append({"priority": len(recs) + 1, "title": L["rec_title"].format(n=len(fs), category=label(lang, cat), cwe=(" (" + COMMA[lang].join(map(q, cwe)) + ")") if cwe else ""),
+                     "rationale": L["rec_rationale"].format(sev=label(lang, top["severity"]), conf=conf_label(lang, top["confidence"])),
                      "finding_ids": [f["id"] for f in fs], "effort": "unknown"})
         if len(recs) == 10:
             break
     glossary_en = [("Severity", "How harmful the weakness could be if exploitable; separate from confidence."),
-                   ("Confidence", "How strongly the finding is supported. Confirmed requires a documented evidence record."),
+                   ("Confidence", "How strongly the finding is supported. Confirmed requires a documented evidence record. Not rated: confidence was "
+                                  "not assessed (hardening notes and findings rejected by triage)."),
+                   ("Remediation status", "What has been done about the finding: open, approved for repair, corrected (scoped), accepted risk, false "
+                                          "positive or not applicable. Separate from severity and confidence."),
+                   ("Scoped verification", "The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a "
+                                           "project-wide verdict."),
                    ("Repair gate", "Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict."),
                    ("Absent under scanner", "The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone."),
                    ("Security Drift Index (SDI)", "Difference between heuristic weighted finding scores of two comparable scans.")]
-    glossary_ar = [("الخطورة", "مدى الضرر المحتمل إذا كان الضعف قابلاً للاستغلال؛ وهي منفصلة عن الثقة."),
-                   ("الثقة", "مدى قوة الدعم للنتيجة. التأكيد يتطلب سجل دليل موثقاً."),
-                   ("بوابة الإصلاح", "فحوص آلية محددة النطاق على التعديل: غياب النتائج المستهدفة تحت قواعد الماسح المهيأة ونجاح الاختبارات. ليست حكماً على المشروع كله."),
-                   ("غائب تحت الماسح", "لم يعد الماسح يبلغ عن النتيجة بالقواعد نفسها؛ وهذا ليس إثباتاً لزوال الضعف."),
+    glossary_ar = [("الشدة", "مدى الضرر المحتمل إن كان الضعف قابلاً للاستغلال؛ وهي مستقلة عن الثقة."),
+                   ("الثقة", "مدى قوة الأدلة الداعمة للنتيجة. لا تكون النتيجة «مؤكَّدة» إلا بسجل دليل موثَّق. «غير مُقدَّر»: لم تُقدَّر الثقة "
+                             "(ملاحظات التحصين والنتائج المرفوضة عند الفرز)."),
+                   ("حالة المعالجة", "ما اتُّخذ بشأن النتيجة: مفتوحة، أو موافَق على إصلاحها، أو مُصحَّحة (محدودة النطاق)، أو خطر مقبول، أو إنذار "
+                                     "كاذب، أو لا تنطبق. وهي مستقلة عن الشدة والثقة."),
+                   ("التحقق المحدود النطاق", "حصيلة فحص بوابة الإصلاح المحدود النطاق لنتيجة ما، معروضةً مع النطاق الدقيق الذي يغطيه. وليس حكماً على المشروع كله."),
+                   ("بوابة الإصلاح", "فحوص آلية محدودة النطاق على التعديل: عدم ظهور النتائج المستهدفة تحت قواعد الماسح المهيَّأة، ونجاح الاختبارات. "
+                                     "وليست حكماً على المشروع كله."),
+                   ("غير ظاهر تحت الماسح", "لم يعد الماسح يُبلغ عن النتيجة بالقواعد نفسها؛ وهذا ليس إثباتاً لزوال الضعف."),
                    ("مؤشر الانجراف الأمني (SDI)", "الفرق بين درجات النتائج الموزونة التقديرية لفحصين قابلين للمقارنة.")]
     name = project_name or os.path.basename(str(run.get("repo_root") or run.get("target") or "").rstrip("/")) or L["unnamed"]
     cur_ref = _ref(doc)
@@ -856,11 +935,18 @@ def finalize(model: dict, identifiers: Iterable[str] = ()) -> dict:
     """Redact every string, then validate. Raises ReportError when invalid or when anything sensitive survives redaction."""
     r = Redactor(identifiers)
     out = r.walk(model)
+    sd = out.get("security_drift")
+    if isinstance(sd, dict) and sd.get("comparability") != "comparable":
+        sd["delta"] = None              # a non-comparable or baseline-less SDI is never presented as a delta, in any format
     out["redaction"] = {"applied": True, "rules_version": RULES_VERSION, "redacted_field_count": r.count + int((model.get("redaction") or {}).get("redacted_field_count") or 0)}
     for f in out.get("findings", []):
         for loc in f.get("locations", []):
             if "[REDACTED" in loc["path"] and loc["path"].startswith("[REDACTED:path]"):
                 loc["path"] = "[REDACTED:path]"
+    try:
+        out["summary"]["overview"] = executive_overview(out)
+    except (KeyError, TypeError, AttributeError):  # malformed model: validate_model names what is missing
+        pass
     errs = validate_model(out)
     if errs:
         raise ReportError("invalid report model: " + "; ".join(errs[:5]))

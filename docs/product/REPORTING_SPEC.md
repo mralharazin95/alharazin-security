@@ -216,7 +216,8 @@ Derived tints must preserve contrast. No gold.
   informational grey. Each swatch must meet contrast requirements on its
   background.
 - Confidence uses text badges (Confirmed / Probable / Needs validation /
-  Informational), visually distinct from severity chips.
+  Not rated), visually distinct from severity chips. The stored value of the last
+  one stays `informational`; it is never displayed with the severity word.
 - Typography: clean sans-serif with Arabic-capable fallback; monospace only for
   paths, code identifiers, hashes, and IDs. Minimum body size 11pt PDF / 16px
   HTML equivalent; line height at least 1.5 for body text.
@@ -509,3 +510,34 @@ than or differs from the text above:
   `report_id` is a random UUID unless one is given.
 - Estimator output is not included in reports.
 - Output file names are `alharazin-report[-demo].{html,pdf,md,json,sarif}`.
+
+### Presentation and honesty invariants (owner review 2026-12-14, 0.5.0rc1)
+
+- First-page executive figures: `summary.overview` (schema optional, always written; `finalize` recomputes it with
+  `reportmodel.executive_overview` and `validate_model` refuses a model whose overview differs). Fields:
+  `total_findings`, `corrected_scoped` (remediation `corrected`), `unresolved` (`open` + `approved`),
+  `false_positives`, `confirmed_with_evidence` (confidence `confirmed`), `assessment_completeness` {`status`,
+  `reason` = first sentence of `completion_detail`} and `sdi_comparison` {`status`: `comparable` | `not_comparable` |
+  `no_baseline`, `delta` (only when comparable, else null), `reason` (first comparability note, or the no-baseline
+  sentence)}. HTML/PDF show it as the table "Executive summary: key figures" in section 1 (page 1), Markdown right
+  after the section-1 table, SARIF under run `properties.executive_overview`.
+- Labels: Severity, Confidence, Remediation status, Scoped verification are four separate labelled lines in every
+  finding detail; the verification status word stands alone and the scope (repair-gate verdict, H-05 text) is on its
+  own "Verification scope" line. Confidence `informational` displays as "Not rated" / «غير مُقدَّر».
+- Completeness: `complete` requires every scanner complete, no category gap, no open ledger unit and a coverage
+  ledger. Without a ledger the status is `partial` with the reason "Coverage ledger not provided ...". A
+  `completion="complete"` override of an incomplete assessment raises `ReportError`; `validate_model` refuses
+  `complete` with a scanner that did not complete or without coverage units (also for `report --model`).
+- SDI: a non-comparable or baseline-less SDI carries `delta: null` in the model (and so in JSON and SARIF); `finalize`
+  nulls it and `validate_model` refuses a non-null delta that is not comparable. The SDI table shows "Not comparable"
+  in the delta cell and no before/after chart is drawn; the first page says "Not comparable: <reason>" or "No
+  baseline". Before/after weighted scores remain in the table as method inputs.
+- Forbidden-claims lint also has Arabic patterns, matched on text without diacritics, whole words only: آمن (secure),
+  مضمون / نضمن / ضمان (guaranteed), خالٍ من الثغرات / لا توجد ثغرات (no vulnerabilities), ثغرة حقيقية (unvalidated
+  finding called real), معتمد (certified), متوافق (compliant). أمني, اعتماد, مضمَّن and يتضمن are not matched.
+- Arabic typography: Modern Standard Arabic terms used consistently: الشدة (severity), الثقة (confidence), حالة المعالجة
+  (remediation status), التحقق المحدود النطاق (scoped verification), "محدود النطاق" for scoped, إنذار كاذب (false
+  positive), غير ظاهر تحت الماسح (absent under scanner, same wording as the skills). Arabic comma «،» and semicolon
+  «؛» in product lists; Latin digits throughout (no Arabic-Indic digits); counts in sentences are given as
+  "label: N" to avoid number-noun agreement errors; IDs, hashes, paths and engine text stay in LTR code spans; a signed
+  number is isolated LTR (`<bdi dir="ltr">` in HTML, U+2066/U+2069 in Markdown).

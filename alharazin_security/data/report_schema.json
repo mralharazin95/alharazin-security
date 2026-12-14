@@ -64,7 +64,23 @@
             "unresolved": {"type": "integer", "minimum": 0}
           }
         },
-        "top_priorities": {"type": "array", "items": {"type": "string"}}
+        "top_priorities": {"type": "array", "items": {"type": "string"}},
+        "overview": {
+          "type": "object", "additionalProperties": false,
+          "required": ["total_findings", "corrected_scoped", "unresolved", "false_positives", "confirmed_with_evidence", "assessment_completeness",
+                       "sdi_comparison"],
+          "properties": {
+            "total_findings": {"type": "integer", "minimum": 0}, "corrected_scoped": {"type": "integer", "minimum": 0},
+            "unresolved": {"type": "integer", "minimum": 0}, "false_positives": {"type": "integer", "minimum": 0},
+            "confirmed_with_evidence": {"type": "integer", "minimum": 0},
+            "assessment_completeness": {"type": "object", "additionalProperties": false, "required": ["status", "reason"],
+                                        "properties": {"status": {"enum": ["complete", "partial", "failed", "refused", "budget_exhausted"]},
+                                                       "reason": {"type": "string"}}},
+            "sdi_comparison": {"type": "object", "additionalProperties": false, "required": ["status", "delta", "reason"],
+                               "properties": {"status": {"enum": ["comparable", "not_comparable", "no_baseline"]},
+                                              "delta": {"type": ["number", "null"]}, "reason": {"type": ["string", "null"]}}}
+          }
+        }
       }
     },
     "findings": {

@@ -16,6 +16,18 @@
 | Report ID | `0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69` |
 | Completion status | **Partial** |
 
+**Executive summary: key figures**
+
+| Metric | Value |
+|---|---|
+| Total findings | 5 |
+| Corrected (scoped) | 1 |
+| Unresolved (open or approved for repair) | 3 |
+| False positives | 1 |
+| Confirmed (documented evidence) | 1 |
+| Assessment completeness | **Partial** — Areas with no successful scanner: dependencies. |
+| Before/after comparison (SDI) | Comparable: SDI delta -0.75 |
+
 > **Completion status: Partial.** Areas with no successful scanner: dependencies. 1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.
 
 ## 2. Executive summary
@@ -68,9 +80,9 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 | Confirmed | 1 |
 | Probable | 0 |
 | Needs validation | 3 |
-| Informational | 1 |
+| Not rated | 1 |
 
-| Remediation | Count |
+| Remediation status | Count |
 |---|---|
 | Open | 3 |
 | Approved for repair | 0 |
@@ -86,12 +98,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 ### Hard-coded credential in configuration.
 
 - **ID:** `f2cred0002`
-- **Severity:** Critical · **Confidence:** Confirmed · **Evidence status:** Documented
+- **Severity:** Critical
+- **Confidence:** Confirmed
+- **Evidence status:** Documented
+- **Remediation status:** Open
+- **Scoped verification:** Not run
 - **Category:** secrets · **CWE:** `CWE-798`
 - **Evidence references:** `EV-0001-fixture`
 - **Locations:** `config/settings.py:4`
-- **Remediation:** Open
-- **Verification:** Not run
 - **Human review required:** yes · **Drift state:** Persistent
 
 **Description:** Hard-coded credential in configuration.
@@ -103,12 +117,15 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 ### Query built from request data.
 
 - **ID:** `f1sqli0001`
-- **Severity:** High · **Confidence:** Needs validation · **Evidence status:** Missing
+- **Severity:** High
+- **Confidence:** Needs validation
+- **Evidence status:** Missing
+- **Remediation status:** Corrected (scoped) — Authorized repair plan abababababababab
+- **Scoped verification:** Passed (scoped)
+- **Verification scope:** REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.
 - **Category:** sast · **CWE:** `CWE-89`
 - **Evidence references:** none
 - **Locations:** `app/db.py:12`
-- **Remediation:** Corrected (scoped) — Authorized repair plan abababababababab
-- **Verification:** Passed (scoped) — REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.
 - **Human review required:** yes · **Drift state:** Persistent
 
 **Description:** Query built from request data.
@@ -120,12 +137,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 ### Order note rendered without escaping.
 
 - **ID:** `f3xss00003`
-- **Severity:** Medium · **Confidence:** Needs validation · **Evidence status:** Missing
+- **Severity:** Medium
+- **Confidence:** Needs validation
+- **Evidence status:** Missing
+- **Remediation status:** Open
+- **Scoped verification:** Not run
 - **Category:** sast · **CWE:** `CWE-79`
 - **Evidence references:** none
 - **Locations:** `web/templates/order.html:31`
-- **Remediation:** Open
-- **Verification:** Not run
 - **Human review required:** yes · **Drift state:** New
 
 **Description:** Order note rendered without escaping.
@@ -137,12 +156,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 ### Non-cryptographic random used for a reset code.
 
 - **ID:** `f4rand0004`
-- **Severity:** Low · **Confidence:** Needs validation · **Evidence status:** Missing
+- **Severity:** Low
+- **Confidence:** Needs validation
+- **Evidence status:** Missing
+- **Remediation status:** Open
+- **Scoped verification:** Not run
 - **Category:** sast · **CWE:** `CWE-330`
 - **Evidence references:** none
 - **Locations:** `app/tokens.py:8`
-- **Remediation:** Open
-- **Verification:** Not run
 - **Human review required:** yes · **Drift state:** New
 
 **Description:** Non-cryptographic random used for a reset code.
@@ -154,12 +175,14 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 ### Unpinned dependency.
 
 - **ID:** `f5info0005`
-- **Severity:** Informational · **Confidence:** Informational · **Evidence status:** Missing
+- **Severity:** Informational
+- **Confidence:** Not rated
+- **Evidence status:** Missing
+- **Remediation status:** False positive — Rejected by triage: pinned by the lock file
+- **Scoped verification:** Not run
 - **Category:** sast · **CWE:** `CWE-1104`
 - **Evidence references:** none
 - **Locations:** `requirements.txt`
-- **Remediation:** False positive — Rejected by triage: pinned by the lock file
-- **Verification:** Not run
 - **Human review required:** yes · **Drift state:** New
 
 **Description:** Unpinned dependency.
@@ -172,7 +195,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 
 > **DEMONSTRATION DATA — not an assessment result**
 
-| Remediation | Count |
+| Remediation status | Count |
 |---|---|
 | Open | 3 |
 | Approved for repair | 0 |
@@ -324,7 +347,9 @@ Findings come from the scanners and reviews listed under Coverage. Scanner outpu
 ### Glossary
 
 - **Severity:** How harmful the weakness could be if exploitable; separate from confidence.
-- **Confidence:** How strongly the finding is supported. Confirmed requires a documented evidence record.
+- **Confidence:** How strongly the finding is supported. Confirmed requires a documented evidence record. Not rated: confidence was not assessed (hardening notes and findings rejected by triage).
+- **Remediation status:** What has been done about the finding: open, approved for repair, corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence.
+- **Scoped verification:** The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a project-wide verdict.
 - **Repair gate:** Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict.
 - **Absent under scanner:** The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone.
 - **Security Drift Index (SDI):** Difference between heuristic weighted finding scores of two comparable scans.

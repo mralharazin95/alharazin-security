@@ -513,6 +513,22 @@
           }
         ],
         "executive_summary": "This report covers the authorized scope listed under Assessment scope. 5 finding(s) were reported: 1 critical, 1 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 3 need validation. 3 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+        "executive_overview": {
+          "total_findings": 5,
+          "corrected_scoped": 1,
+          "unresolved": 3,
+          "false_positives": 1,
+          "confirmed_with_evidence": 1,
+          "assessment_completeness": {
+            "status": "partial",
+            "reason": "Areas with no successful scanner: dependencies."
+          },
+          "sdi_comparison": {
+            "status": "comparable",
+            "delta": -0.75,
+            "reason": null
+          }
+        },
         "coverage": {
           "units_total": 5,
           "units_completed": 3,
