@@ -682,7 +682,8 @@ class AcceptanceDefects(unittest.TestCase):
                 _io.jdump(obj, paths[name])
             out = os.path.join(d, "out")
             rc = PdfAndCli._cli(self, ["report", "--findings", paths["f"], "--baseline", paths["b"], "--fix-report", paths["x"], "--out", out,
-                                       "--formats", "json,md", "--repo", repo, "--host-platform", "claude-code", "--project-version", "1.2.3"])
+                                       "--formats", "json,md", "--repo", repo, "--host-platform", "claude-code", "--project-version", "1.2.3",
+                                       "--mode", "standard"])   # C10: an unrecorded mode is now shown as "not recorded"
             self.assertEqual(rc, 0)
             m = _io.jload(os.path.join(out, "alharazin-report.json"))
             md = _io.oread(os.path.join(out, "alharazin-report.md"), encoding="utf-8")
@@ -716,6 +717,140 @@ class AcceptanceDefects(unittest.TestCase):
         mt = re.search(rb"/Title\s*<([0-9A-Fa-f]+)>", data)
         self.assertIsNotNone(mt, "Arabic title is stored as a UTF-16 hex string")
         self.assertIn(RM.T["ar"]["title"], bytes.fromhex(mt.group(1).decode()).decode("utf-16"))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Live-acceptance report gaps C10-C12 (run 20261214-1755-c8b2789): mode, project name, macOS isolation line, project version.
+NO_SANDBOX_EN = "No reviewer ran in the macOS os-sandbox in this assessment; where it is used it is RESTRICTED (not complete isolation)."
+
+
+class AcceptanceReportGaps(unittest.TestCase):
+    def build(self, **kw):
+        b, a, x = accept_docs()
+        return RM.build_model(a, baseline_doc=b, fix_report=x, report_id=RID, generated_at=GEN, **kw)
+
+    def cli(self, *extra, repo_name="notesapp-checkout", files=None, findings_dir=None):
+        """Run `report` on the accept_docs inputs with a real git checkout as --repo; returns (rc, model, markdown, tmpdir)."""
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        b, a, x = accept_docs()
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        repo = os.path.join(d, repo_name)
+        os.mkdir(repo)
+        for name, body in (files or {}).items():
+            _io.owrite(body, os.path.join(repo, name), "w", encoding="utf-8")
+        g = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"] + list(args),
+                                         cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+        g("init", "-q"); g("add", "-A"); g("commit", "-q", "--allow-empty", "-m", "c")
+        fdir = findings_dir(d) if findings_dir else d
+        os.makedirs(fdir, exist_ok=True)
+        paths = {}
+        for name, obj in (("findings", a), ("b", b), ("x", x)):
+            paths[name] = os.path.join(fdir, name + ".json")
+            _io.jdump(obj, paths[name])
+        out = os.path.join(d, "out")
+        rc = PdfAndCli._cli(self, ["report", "--findings", paths["findings"], "--baseline", paths["b"], "--fix-report", paths["x"], "--out", out,
+                                   "--formats", "json,md", "--repo", repo] + list(extra))
+        if rc:
+            return rc, None, None, d
+        return rc, _io.jload(os.path.join(out, "alharazin-report.json")), _io.oread(os.path.join(out, "alharazin-report.md"), encoding="utf-8"), d
+
+    # (a) assessment mode: never defaulted
+    def test_c10_mode_not_defaulted_to_quick(self):
+        m = self.build()
+        self.assertEqual(m["assessment"]["assessment_mode"], "not_recorded")
+        self.assertIn("not recorded", RR.render_texts(m, ["md"])["md"].split("Assessment mode")[1].split("\n")[0])
+        self.assertEqual(RM.label("ar", "not_recorded"), "غير مسجَّل")
+        self.assertEqual(self.build(coverage_ledger={"profile": "deep", "units": []})["assessment"]["assessment_mode"], "comprehensive")
+        b, a, x = accept_docs()
+        a["run"]["profile"] = "standard"
+        self.assertEqual(RM.build_model(a, report_id=RID, generated_at=GEN)["assessment"]["assessment_mode"], "standard")
+
+    def test_c10_mode_flag_and_ledger_beside_the_findings(self):
+        rc, m, md, _ = self.cli("--mode", "standard")
+        self.assertEqual(rc, 0)
+        self.assertEqual(m["assessment"]["assessment_mode"], "standard")
+        def with_ledger(d):
+            fd = os.path.join(d, "audit")
+            os.makedirs(fd)
+            _io.jdump({"schema": "sdi-coverage-ledger/1", "profile": "standard", "units": []}, os.path.join(fd, "coverage-ledger.json"))
+            return fd
+        rc, m, md, _ = self.cli(findings_dir=with_ledger)
+        self.assertEqual((rc, m["assessment"]["assessment_mode"]), (0, "standard"))
+        rc, m, md, _ = self.cli()
+        self.assertEqual((rc, m["assessment"]["assessment_mode"]), (0, "not_recorded"))
+
+    def test_c10_mode_flag_through_the_real_cli(self):
+        """`--mode` must not clobber the subcommand dest (`mode`) of the real alharazin-security parser."""
+        import contextlib, io
+        from alharazin_security.cli import main
+        b, a, x = accept_docs()
+        with tempfile.TemporaryDirectory() as d:
+            fp = os.path.join(d, "findings.json")
+            _io.jdump(a, fp)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = main(["report", "--findings", fp, "--out", os.path.join(d, "o"), "--formats", "json", "--mode", "standard"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(_io.jload(os.path.join(d, "o", "alharazin-report.json"))["assessment"]["assessment_mode"], "standard")
+
+    # (b) project name from --repo (basename only)
+    def test_c10_project_name_from_repo_basename(self):
+        rc, m, md, d = self.cli()
+        self.assertEqual(rc, 0)
+        self.assertEqual(m["assessment"]["project_name"], "notesapp-checkout")
+        self.assertNotIn("Unnamed project", md)
+        self.assertNotIn(d, json.dumps(m) + md)
+        rc, m, md, _ = self.cli("--project-name", "Given name")
+        self.assertEqual(m["assessment"]["project_name"], "Given name")
+
+    # (c) macOS reviewer isolation always stated
+    def test_c10_macos_isolation_line_always_present(self):
+        lim = self.build()["coverage"]["limitations"]
+        self.assertIn(NO_SANDBOX_EN, lim)
+        ar = self.build(lang="ar")["coverage"]["limitations"]
+        self.assertNotIn(NO_SANDBOX_EN, ar)
+        self.assertTrue(any("os-sandbox" in x and "RESTRICTED" in x and "macOS" in x for x in ar))
+        s = self.build(isolation_mode="os-sandbox")["coverage"]["limitations"]
+        self.assertNotIn(NO_SANDBOX_EN, s)
+        self.assertIn(RM.T["en"]["sandbox"], s)
+        for r in RESTRICTIONS:
+            self.assertIn(r, s)
+        md = RR.render_texts(self.build(), ["md"])["md"]
+        self.assertIn(NO_SANDBOX_EN, md)
+
+    # (d) project version read as data from the checkout
+    def test_c10_project_version_from_manifest(self):
+        cases = [({"pyproject.toml": '[build-system]\nrequires = ["x"]\n\n[project]\nname = "n"\nversion = "1.4.2"\n'}, "1.4.2"),
+                 ({"pyproject.toml": '[tool.poetry]\nname = "n"\nversion = "0.9.0b1"\n'}, "0.9.0b1"),
+                 ({"package.json": json.dumps({"name": "n", "version": "3.2.1"})}, "3.2.1"),
+                 ({"setup.cfg": "[metadata]\nname = n\nversion = 2.0.0\n"}, "2.0.0"),
+                 ({"setup.cfg": "[metadata]\nversion = attr: pkg.__version__\n"}, None),
+                 ({"pyproject.toml": '[project]\nname = "n"\ndynamic = ["version"]\n[tool.x]\nversion = "9.9.9"\n'}, None),
+                 ({"package.json": json.dumps({"version": "$(rm -rf /)"})}, None),
+                 ({}, None)]
+        for files, want in cases:
+            with self.subTest(files=list(files)):
+                rc, m, md, _ = self.cli(files=files)
+                self.assertEqual(rc, 0)
+                self.assertEqual(m["assessment"]["project_version"], want)
+                if want is None:
+                    self.assertIn("not recorded", md.split("Project version")[1].split("\n")[0])
+        rc, m, md, _ = self.cli("--project-version", "7.0", files={"package.json": json.dumps({"version": "3.2.1"})})
+        self.assertEqual(m["assessment"]["project_version"], "7.0")
+
+    def test_c10_oversized_or_symlinked_manifest_is_not_read(self):
+        big = {"package.json": json.dumps({"version": "1.0.0", "pad": "x" * (300 * 1024)})}
+        rc, m, md, _ = self.cli(files=big)
+        self.assertEqual((rc, m["assessment"]["project_version"]), (0, None))
+        with tempfile.TemporaryDirectory() as t:
+            tgt = os.path.join(t, "package.json")
+            _io.owrite(json.dumps({"version": "5.5.5"}), tgt, "w")
+            self.assertIsNone(RM.project_version_from(t + "-missing"))
+            self.assertEqual(RM.project_version_from(t), "5.5.5")
+            repo = os.path.join(t, "r")
+            os.mkdir(repo)
+            os.symlink(tgt, os.path.join(repo, "package.json"))
+            self.assertIsNone(RM.project_version_from(repo))
 
 
 if __name__ == "__main__":

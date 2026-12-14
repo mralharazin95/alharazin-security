@@ -215,7 +215,11 @@ def _main(argv: Optional[List[str]] = None) -> int:
     fp.add_argument("--security-test-cmd", action="append", default=[])
     fp.add_argument("--security-test-file", action="append", default=[], help="committed security test file (its sha256 at the base is frozen)")
     fp.add_argument("--config-file", action="append", default=[], help="scanner config / rule file (its sha256 is frozen)")
-    fp.add_argument("--target", action="append", default=[], help="finding id in scope (repeatable; default: every finding of the base scan)")
+    fp.add_argument("--target", action="append", default=[], help="finding id in scope (repeatable; default: every finding of the base scan). "
+                    "An audit finding id is resolved to the one matching scanner finding (same file, line within 3, same CWE or rule; else same "
+                    "file and CWE) and the mapping is recorded in the plan; ambiguous or unmatched ids are refused")
+    fp.add_argument("--findings", help="audit findings.json used to resolve audit ids given to --target "
+                    "(default: <repo>/sdi-drift-out/audit/findings.json, then <repo>/sdi-drift-out/findings.json)")
     fp.add_argument("--max-lines", type=int, default=200)
     fp.add_argument("--timeout", type=int, default=900)
     fp.add_argument("--protect", action="append", default=[])
@@ -490,7 +494,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
             res = make_plan(a.repo, a.scan_cmd, a.test_cmd, out_dir=a.out, security_tests=a.security_test_cmd, security_test_files=a.security_test_file,
                             config_files=a.config_file, targets=a.target or None, max_lines=a.max_lines, timeout=a.timeout, sandbox=a.sandbox,
                             sandbox_scope=a.sandbox_scope, sandbox_image=a.sandbox_image, scanner_image=a.scanner_image, pass_env=a.pass_env,
-                            protect=a.protect, create_branch=a.create_branch)
+                            protect=a.protect, create_branch=a.create_branch, findings_path=a.findings)
         except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as e:
             print(f"alharazin-security: error: {e}", file=sys.stderr)
             return 2

@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from . import _io
 from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, Redactor, ReportError, finalize, label, lint_claims, lint_copy,
-                          validate_model, build_model, git_ref)
+                          validate_model, build_model, git_ref, mode_from, project_version_from, read_data_file)
 
 FORMATS = ("html", "pdf", "md", "json", "sarif")
 E = _html.escape
@@ -670,12 +670,15 @@ def add_parser(sub):
     p.add_argument("--formats", default=",".join(FORMATS), help="comma-separated subset of html,pdf,md,json,sarif")
     p.add_argument("--lang", choices=("en", "ar"), default="en")
     p.add_argument("--demo", action="store_true", help="demonstration report: inputs must carry data_class=demonstration (mixing is refused)")
-    p.add_argument("--project-name", help="display name (redacted like every other field)")
+    p.add_argument("--project-name", help="display name (redacted like every other field; default with --repo: the checkout directory's name)")
     p.add_argument("--isolation", choices=("container", "os-sandbox", "host", "unknown"), help="isolation mode of the run, when known")
     p.add_argument("--repo", help="git checkout the findings were produced for: only its short HEAD hash and branch name are recorded (no path)")
     p.add_argument("--host-platform", choices=("claude-code", "codex", "gemini-cli", "other"), default="unknown",
                    help="coding-agent host the assessment ran in")
-    p.add_argument("--project-version", help="project version shown in the assessment scope")
+    p.add_argument("--project-version", help="project version shown in the assessment scope (default with --repo: a plain version string from "
+                   "its pyproject.toml, package.json or setup.cfg, read as data; else not recorded)")
+    p.add_argument("--mode", dest="assessment_mode", choices=("focused", "quick", "standard", "comprehensive"),   # `mode` is the subcommand dest
+                   help="assessment mode (default: as recorded by the coverage ledger or the findings; else not recorded)")
     return p
 
 
@@ -694,10 +697,20 @@ def run(args) -> int:
                 ref = git_ref(args.repo)
                 if ref is None:
                     raise ReportError("--repo is not a readable git checkout (only its HEAD hash and branch name would be recorded)")
+            name, version, mode = args.project_name, getattr(args, "project_version", None), getattr(args, "assessment_mode", None)
+            if getattr(args, "repo", None):
+                name = name or os.path.basename(os.path.abspath(args.repo).rstrip(os.sep)) or None      # the directory name only, never a path
+                version = version or project_version_from(args.repo)
+            if not mode and not args.coverage:   # the audit's coverage ledger beside findings.json records the profile (read for that only)
+                led = read_data_file(os.path.join(os.path.dirname(os.path.abspath(args.findings)), "coverage-ledger.json"), 16 * 1024 * 1024)
+                try:
+                    mode = mode_from(json.loads(led)) if led else None
+                except ValueError:
+                    mode = None
             model = build_model(load(args.findings), baseline_doc=load(args.baseline), fix_report=load(args.fix_report),
-                                coverage_ledger=load(args.coverage), demo=args.demo, lang=args.lang, project_name=args.project_name,
+                                coverage_ledger=load(args.coverage), demo=args.demo, lang=args.lang, project_name=name,
                                 isolation_mode=args.isolation, host_platform=getattr(args, "host_platform", "unknown"),
-                                project_version=getattr(args, "project_version", None), repo_ref=ref)
+                                project_version=version, assessment_mode=mode, repo_ref=ref)
         res = render_all(model, args.out, [f.strip() for f in args.formats.split(",") if f.strip()])
     except (ReportError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"alharazin-security: report refused: {e}", file=sys.stderr)

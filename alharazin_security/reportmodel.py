@@ -80,6 +80,7 @@ T = {
         "gate_matched": "Repair gate result for target {id} in {file}: {verdict}; applied to finding(s) {ids} ({basis}).",
         "sdi_rejected": "SDI counts exclude {n} finding(s) rejected by triage.",
         "head_differs": "{ref} (repository HEAD now {head})",
+        "no_sandbox": "No reviewer ran in the macOS os-sandbox in this assessment; where it is used it is RESTRICTED (not complete isolation).",
     },
     "ar": {
         "title": "تقرير التقييم الأمني والمعالجة",
@@ -126,6 +127,7 @@ T = {
         "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ طُبِّقت على النتيجة/النتائج {ids} ({basis}).",
         "sdi_rejected": "لا تشمل أعداد SDI {n} نتيجة رفضها الفرز.",
         "head_differs": "{ref} (رأس المستودع الآن {head})",
+        "no_sandbox": "لم يعمل أي مراجِع داخل os-sandbox على macOS في هذا التقييم؛ وحيث يُستخدم فهو مقيَّد (RESTRICTED) وليس عزلاً كاملاً.",
         "gap_authz": "عيوب التفويض ومنطق العمل والتصميم (مثل IDOR وغياب فحوص الوصول) لا تكشفها هذه الماسحات؛ وتحتاج إلى مراجعة بشرية أو تدقيق مخصص.",
         "gap_rules": "تبلغ الماسحات عمّا تعرفه قواعدها فقط. غياب النتيجة يعني أن هذه القواعد لم تبلغ عن شيء، وليس غياب الثغرات.",
     },
@@ -141,7 +143,7 @@ ENUM = {
            "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (independently)", "restricted": "RESTRICTED",
            "unverified": "Unverified", "actual": "Actual results", "demonstration": "Demonstration data",
            "pass": "pass", "fail": "fail", "skipped": "skipped",
-           "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive",
+           "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive", "not_recorded": "not recorded",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "other", "small": "Small", "large": "Large",
            "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE"},
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
@@ -154,7 +156,7 @@ ENUM = {
            "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (بشكل مستقل)", "restricted": "مقيَّد (RESTRICTED)",
            "unverified": "غير متحقَّق منه", "actual": "نتائج فعلية", "demonstration": "بيانات توضيحية",
            "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي",
-           "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل",
+           "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل", "not_recorded": "غير مسجَّل",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "أخرى", "small": "صغير", "large": "كبير",
            "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه"},
 }
@@ -418,6 +420,83 @@ def git_ref(repo: str, timeout: int = 20) -> Optional[dict]:
     return {"head": h.stdout.strip(), "branch": b.stdout.strip()}
 
 
+MODE_MAP = {"focused": "focused", "quick": "quick", "standard": "standard", "deep": "comprehensive", "comprehensive": "comprehensive"}
+
+
+def mode_from(*docs) -> Optional[str]:
+    """Assessment mode recorded by an input (a coverage ledger's `profile`, or a findings run block's `assessment_mode` / `profile`), else None.
+    Never defaulted (acceptance C10: a standard audit was shown as quick)."""
+    for d in docs:
+        if isinstance(d, dict):
+            for k in ("assessment_mode", "profile"):
+                if str(d.get(k)) in MODE_MAP:
+                    return MODE_MAP[str(d[k])]
+    return None
+
+
+def read_data_file(path: str, cap: int) -> Optional[bytes]:
+    """Bytes of a regular file read as data, or None when it is missing, a symlink (final component), not a regular file or over `cap` bytes."""
+    import stat as _st
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not _st.S_ISREG(st.st_mode) or st.st_size > cap:
+            return None
+        data = fh.read(cap + 1)
+    return data if len(data) <= cap else None
+
+
+_VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+!_-]{0,63}")
+MAX_MANIFEST_BYTES = 256 * 1024
+
+
+def project_version_from(repo: str) -> Optional[str]:
+    """A plain version string from the checkout's pyproject.toml ([project] or [tool.poetry]), package.json or setup.cfg ([metadata]), read as
+    data only: nothing is executed or imported, `attr:` / `file:` / dynamic versions are not resolved, files are size-capped and never followed
+    through a symlink. None when no plain version is recorded."""
+    import configparser
+    for name in ("pyproject.toml", "package.json", "setup.cfg"):
+        data = read_data_file(os.path.join(repo, name), MAX_MANIFEST_BYTES)
+        if data is None:
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        v = None
+        if name == "pyproject.toml":
+            sec = None
+            for line in text.splitlines():
+                ln = line.strip()
+                if ln.startswith("["):
+                    m = re.fullmatch(r"\[\s*([A-Za-z0-9_.\-]+)\s*\]\s*(#.*)?", ln)
+                    sec = m.group(1) if m else None
+                elif sec in ("project", "tool.poetry"):
+                    m = re.fullmatch(r"""version\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(#.*)?""", ln)
+                    if m:
+                        v = m.group(1) if m.group(1) is not None else m.group(2)
+                        break
+        elif name == "package.json":
+            try:
+                doc = json.loads(text)
+            except ValueError:
+                continue
+            v = doc.get("version") if isinstance(doc, dict) else None
+        else:
+            cp = configparser.ConfigParser(interpolation=None)
+            try:
+                cp.read_string(text)
+                v = cp.get("metadata", "version", fallback=None)
+            except configparser.Error:
+                continue
+        if isinstance(v, str) and _VERSION_RE.fullmatch(v.strip()):
+            return v.strip()
+    return None
+
+
 def _tool_status(st: str) -> str:
     return {"ok": "complete", "failed": "failed"}.get(st, "not_run")
 
@@ -572,6 +651,8 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         iso = {"mode": mode, "classification": "unverified", "limitations": [L["host"]] + ([str(fx["agent_isolation"])] if fx.get("agent_isolation") else [])}
     else:
         iso = {"mode": "unknown", "classification": "not_applicable", "limitations": []}
+    if mode != "os-sandbox":            # C10: the macOS reviewer isolation is always stated, also when it was not used
+        limitations.append(L["no_sandbox"])
 
     # completion
     bad = [t["tool"] for t in tools if t.get("status") != "ok"]
@@ -654,14 +735,13 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         head = f"{repo_ref['branch']}@{repo_ref['head']}" if repo_ref.get("branch") not in (None, "", "HEAD") else repo_ref["head"]
         cur_ref = head if not cur_ref or cur_ref.startswith(repo_ref["head"]) or repo_ref["head"].startswith(cur_ref) \
             else L["head_differs"].format(ref=cur_ref, head=head)
-    mode_map = {"quick": "quick", "standard": "standard", "deep": "comprehensive"}
     model = {
         "schema": SCHEMA_ID, "report_id": report_id or str(uuid.uuid4()), "generated_at": gen, "language": lang, "data_class": want,
         "product": {**PRODUCT, "version": __version__, "candidate_commit": None},
         "assessment": {"title": L["title"], "date": day, "project_name": name, "project_version": project_version or None,
                        "repository_ref": cur_ref, "baseline_ref": _ref(base) if base else None,
                        "authorized_scope": [str(run.get("scan_root") or ".")], "excluded_scope": excluded,
-                       "assessment_mode": assessment_mode or mode_map.get(str((coverage_ledger or {}).get("profile")), "quick"),
+                       "assessment_mode": assessment_mode or mode_from(coverage_ledger, run) or "not_recorded",
                        "host_platform": host_platform, "completion_status": status, "completion_detail": detail},
         "summary": {"headline": headline, "executive_summary": exec_s, "counts": counts, "top_priorities": [f["id"] for f in unresolved[:5]]},
         "findings": findings,

@@ -27,6 +27,7 @@ from . import _io
 
 SCHEMA = "alharazin-fix-plan/1"
 PLAN_DIR = "fix-plan"
+OWN_OUT = "sdi-drift-out"                      # the tool's own output root inside a repository (default --out)
 HOST_IDENTITY = ["-c", "user.name=host-agent (via alharazin-security fix-commit)", "-c", "user.email=host-agent@alharazin-security.invalid"]
 
 
@@ -85,14 +86,94 @@ def _rel_out(repo: str, out_dir: str) -> Optional[str]:
     return None if rel.startswith("..") else rel.replace(os.sep, "/")
 
 
+def _own_out(repo: str) -> bool:
+    """True when the tool's own output root `<repo>/sdi-drift-out` is a real directory (not a symlink). Its untracked contents are the tool's
+    output (audit / scan / plan written with `--out sdi-drift-out/...`), not changes to the project (acceptance D11); the repair gates keep
+    patches out of it too (repair.DEFAULT_PROTECT)."""
+    d = os.path.join(repo, OWN_OUT)
+    return os.path.isdir(d) and not os.path.islink(d)
+
+
 def _dirty(repo: str, out_rel: Optional[str]) -> List[str]:
+    own = _own_out(repo)
     paths = []
     for ln in _git(repo, "status", "--porcelain", "--untracked-files=all").splitlines():
         p = ln[3:].strip().strip('"')
         if out_rel and (p == out_rel or p.startswith(out_rel.rstrip("/") + "/")):
             continue
+        if own and ln.startswith("?? ") and p.startswith(OWN_OUT + "/"):   # untracked only: a tracked file changed there still refuses
+            continue
         paths.append(p)
     return paths
+
+
+AUDIT_FINDINGS = (OWN_OUT + "/audit/findings.json", OWN_OUT + "/findings.json")
+MAX_FINDINGS_BYTES = 16 * 1024 * 1024
+
+
+def _audit_findings(repo: str, path: Optional[str]) -> (Optional[str], List[dict]):
+    """The audit findings document used to resolve audit ids given to --target: `path` when given, else the first of AUDIT_FINDINGS inside the
+    repository's own output root. Read as JSON data only (no symlink at the final component, size-capped)."""
+    from .reportmodel import read_data_file
+    if path:
+        cands = [os.path.abspath(path)]
+    elif _own_out(repo):
+        cands = [os.path.join(repo, p) for p in AUDIT_FINDINGS]
+    else:
+        cands = []
+    for c in cands:
+        data = read_data_file(c, MAX_FINDINGS_BYTES)
+        if data is None:
+            if path:
+                raise RuntimeError("audit findings document is missing, a symlink, too large or unreadable: " + path)
+            continue
+        try:
+            doc = json.loads(data)
+        except ValueError:
+            raise RuntimeError("audit findings document is not JSON: " + c)
+        fs = doc.get("findings") if isinstance(doc, dict) else None
+        if not isinstance(fs, list):
+            raise RuntimeError("audit findings document has no findings list: " + c)
+        return c, [f for f in fs if isinstance(f, dict)]
+    return None, []
+
+
+def resolve_targets(targets: List[str], found: Dict, repo: str, findings_path: Optional[str] = None) -> (List[str], List[Dict]):
+    """Map --target ids to the baseline scan's finding ids (acceptance D14). A scanner id is kept as given. An audit finding id (from the audit
+    findings document) is resolved with the report's matching tiers (reportmodel._match_tier): same file, line within 3 and same CWE or rule;
+    else same file and CWE. Exactly one scanner finding at the best tier, or the plan is refused: scope is never widened silently."""
+    from .reportmodel import _match_tier
+    unknown = [t for t in dict.fromkeys(targets) if t not in found]
+    if not unknown:
+        return list(dict.fromkeys(targets)), []
+    all_ids = ", ".join(sorted(found)) or "none"
+    src, audit = _audit_findings(repo, findings_path)
+    by_id = {str(f.get("id")): f for f in audit}
+    missing = [t for t in unknown if t not in by_id]
+    if missing:
+        where = f"nor in the audit findings {src}" if src else "and no audit findings document was found (pass --findings <audit findings.json>)"
+        raise RuntimeError(f"target finding id(s) not present in the baseline scan {where}: {', '.join(missing)}. scanner finding ids: {all_ids}")
+    sc = [{"id": i, "file": f.uri, "line": f.line, "cwe": f.cwe, "rule_id": f.rule_id} for i, f in found.items()]
+    ids, mapping, errs = [t for t in dict.fromkeys(targets) if t in found], [], []
+    for t in unknown:
+        a = by_id[t]
+        probe = {"id": t, "file": str(a.get("file") or ""), "line": a.get("line"), "cwe": str(a.get("cwe") or ""), "rule": a.get("rule_id")}
+        tiers = [(tr, f["id"]) for f in sc for tr in [_match_tier(f, probe)] if tr]          # tier 0 (same id) cannot occur here
+        best = min((tr for tr, _ in tiers), default=None)
+        hits = sorted(i for tr, i in tiers if tr == best)
+        loc = f"{probe['file']}:{probe['line']} {probe['cwe'] or '?'}"
+        if not hits:
+            errs.append(f"audit finding {t} ({loc}) matches no scanner finding of the baseline scan (same file, line within 3, same CWE or "
+                        f"rule; or same file and CWE); scanner finding ids: {all_ids}")
+        elif len(hits) > 1:
+            errs.append(f"audit finding {t} ({loc}) is ambiguous: it matches {len(hits)} scanner findings: {', '.join(hits)}; "
+                        "pass the scanner id(s) you mean with --target")
+        else:
+            mapping.append({"audit_id": t, "scanner_id": hits[0], "basis": ("location", "file_cwe")[best - 1]})
+            ids.append(hits[0])
+    if errs:
+        raise RuntimeError("; ".join(errs))
+    return list(dict.fromkeys(ids)), mapping
 
 
 def self_integrity() -> Dict:
@@ -134,7 +215,7 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
               security_test_files: Optional[List[str]] = None, config_files: Optional[List[str]] = None, targets: Optional[List[str]] = None,
               max_lines: int = 200, timeout: int = 900, sandbox: str = "auto", sandbox_scope: str = "tests", sandbox_image: str = "python:3.12-slim",
               scanner_image: str = "", pass_env: Optional[List[str]] = None, protect: Optional[List[str]] = None,
-              create_branch: bool = False) -> Dict:
+              create_branch: bool = False, findings_path: Optional[str] = None) -> Dict:
     from .repair import FixConfig, scan  # local import: repair imports nothing from here
     from . import sandbox as sbx
     repo = os.path.abspath(repo)
@@ -178,10 +259,9 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
     if not snap.provenance.executed_ok:
         raise RuntimeError("the baseline scan failed, so there is no frozen baseline to plan against. " + getattr(snap, "diag", ""))
     found = snap.findings
+    target_map: List[Dict] = []
     if targets:
-        unknown = sorted(set(targets) - set(found))
-        if unknown:
-            raise RuntimeError("target finding id(s) not present in the baseline scan: " + ", ".join(unknown))
+        targets, target_map = resolve_targets(targets, found, repo, findings_path)
     chosen = {i: f for i, f in found.items() if not targets or i in targets}
     branch = f"alharazin-security/fix-{base[:8]}-{secrets.token_hex(2)}"
     plan = {
@@ -197,6 +277,7 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
         "targets": [{"id": i, "rule": f.rule_id, "cwe": f.cwe, "severity": f.severity, "file": f.uri, "line": f.line}
                     for i, f in sorted(chosen.items(), key=lambda kv: (kv[1].uri, kv[1].line, kv[1].rule_id))],
         "verifier": self_integrity(),
+        **({"target_map": target_map} if target_map else {}),
         "agent_isolation": "native: the host agent is NOT isolated; this plan makes weakening detectable, it does not prevent it",
     }
     pdir = os.path.join(os.path.abspath(out_dir), PLAN_DIR)
@@ -307,6 +388,8 @@ def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -
     _git(repo, "add", "-A", "--", ".")  # an ignored output dir is simply not added; an unignored one is unstaged below
     if out_rel:
         _git(repo, "reset", "-q", "--", out_rel, check=False)
+    if _own_out(repo):                                 # D11: the tool's own output root is never part of the patch either
+        _git(repo, "reset", "-q", "--", OWN_OUT, check=False)
     _refuse_index_flags(repo)                          # flags set by the staging step itself would hide bytes from the commit
     if not _git(repo, "diff", "--cached", "--name-only").strip():
         raise RuntimeError("nothing to commit: no changes outside the output directory")
@@ -322,6 +405,7 @@ def render_plan(res: Dict) -> str:
            f"scanner: {p['scanner']}", f"tests: {p['test_cmd']}", f"security tests: {len(p['security_tests'])}",
            f"findings in scope: {len(p['targets'])}"]
     out += [f"  - {t['severity']} {t['cwe']} {t['rule']} at {t['file']}:{t['line']}  [{t['id']}]" for t in p["targets"]]
+    out += [f"  audit finding {m['audit_id']} -> scanner finding {m['scanner_id']} ({m['basis']})" for m in p.get("target_map", [])]
     out += ["gates (fixed, cannot be relaxed by fix-check): mutation check, fresh checkout, noise check, CWE playbook, protected files, suppression/removed-check/concealment",
             f"verifier: {p['verifier']['record']}", "agent: " + p["agent_isolation"]]
     if not p["targets"]:

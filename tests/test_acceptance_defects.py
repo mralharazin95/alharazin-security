@@ -253,5 +253,144 @@ class D4StaleScannerInput(unittest.TestCase):
         self.assertIn("MISMATCH", dict(r["inputs"])["candidates.json"])
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Live-acceptance run 20261214-1755-c8b2789: D11 (fix-plan refused because of the tool's own in-repo output) and D14 (fix-plan --target
+# rejected the audit finding id). Fake scanner and repo from test_fix / test_fix_check.
+sys.path.insert(0, os.path.dirname(__file__))
+import io  # noqa: E402
+from contextlib import redirect_stderr, redirect_stdout  # noqa: E402
+import test_fix_check as TFC  # noqa: E402  (module import: importing the class would re-run its tests here)
+from alharazin_security.cli import main as cli_main  # noqa: E402
+
+
+def quiet(argv):
+    o, e = io.StringIO(), io.StringIO()
+    with redirect_stdout(o), redirect_stderr(e):
+        rc = cli_main(argv)
+    return rc, o.getvalue(), e.getvalue()
+
+
+class _PlanFixture(unittest.TestCase):
+    setUp = TFC.FixCheck.setUp
+
+    def plan(self, *extra, out=None):
+        py = sys.executable
+        rc, o, e = quiet(["fix-plan", "--repo", self.repo, "--scan-cmd", f"{py} {self.scanner} {{src}} {{out}}", "--test-cmd", f"{py} tests/check.py",
+                          "--sandbox", "off", "--out", out or self.out, "--json", *extra])
+        return rc, (json.loads(o) if rc == 0 else None), e
+
+    def own_output(self):
+        """What `audit --out sdi-drift-out/...` leaves in the checkout: untracked files under the tool's own output root."""
+        d = os.path.join(self.repo, "sdi-drift-out", "audit")
+        os.makedirs(d, exist_ok=True)
+        _io.owrite("# report\n", os.path.join(self.repo, "sdi-drift-out", "REPORT.md"), "w")
+        _io.owrite("{}\n", os.path.join(d, "coverage-ledger.json"), "w")
+        return d
+
+
+class D11FixPlanOwnOutput(_PlanFixture):
+    def test_own_output_root_in_repo_does_not_block_the_plan(self):
+        self.own_output()
+        for out in (os.path.join(self.repo, "sdi-drift-out", "fix"), self.out):
+            with self.subTest(out=out):
+                rc, r, e = self.plan(out=out)
+                self.assertEqual(rc, 0, e)
+                self.assertEqual(r["plan"]["base"], self.base)
+
+    def test_fix_commit_never_commits_the_own_output_root(self):
+        self.own_output()
+        rc, r, e = self.plan("--create-branch")
+        self.assertEqual(rc, 0, e)
+        p = os.path.join(self.repo, "app.py")
+        _io.owrite(_io.oread(p).replace(*TFC.GOOD), p, "w")
+        rc, o, e = quiet(["fix-commit", "--plan", r["path"], "--plan-sha256", r["sha256"]])
+        self.assertEqual(rc, 0, e)
+        self.assertEqual(TFC.g(self.repo, "show", "--name-only", "--format=", "HEAD").split(), ["app.py"])
+
+    def test_other_untracked_or_modified_files_still_refuse(self):
+        self.own_output()
+        _io.owrite("x = 1\n", os.path.join(self.repo, "stray.py"), "w")
+        rc, r, e = self.plan()
+        self.assertEqual(rc, 2); self.assertIn("uncommitted changes", e); self.assertIn("stray.py", e); self.assertNotIn("REPORT.md", e)
+        os.remove(os.path.join(self.repo, "stray.py"))
+        p = os.path.join(self.repo, "app.py")
+        _io.owrite(_io.oread(p) + "\n", p, "w")
+        rc, r, e = self.plan()
+        self.assertEqual(rc, 2); self.assertIn("app.py", e)
+
+    def test_tracked_or_symlinked_output_root_is_not_excluded(self):
+        os.makedirs(os.path.join(self.repo, "sdi-drift-out"))
+        _io.owrite("a\n", os.path.join(self.repo, "sdi-drift-out", "kept.txt"), "w")
+        TFC.g(self.repo, "add", "-A"); TFC.g(self.repo, "commit", "-qm", "track output")
+        _io.owrite("b\n", os.path.join(self.repo, "sdi-drift-out", "kept.txt"), "w")
+        rc, r, e = self.plan()
+        self.assertEqual(rc, 2); self.assertIn("sdi-drift-out/kept.txt", e)
+        TFC.g(self.repo, "rm", "-rqf", "sdi-drift-out"); TFC.g(self.repo, "commit", "-qm", "untrack")
+        elsewhere = os.path.join(self.t, "elsewhere")
+        os.makedirs(elsewhere)
+        _io.owrite("z\n", os.path.join(elsewhere, "z.txt"), "w")
+        os.symlink(elsewhere, os.path.join(self.repo, "sdi-drift-out"))
+        rc, r, e = self.plan()
+        self.assertEqual(rc, 2); self.assertIn("sdi-drift-out", e)
+
+    def test_nested_sdi_drift_out_is_not_excluded(self):
+        os.makedirs(os.path.join(self.repo, "pkg", "sdi-drift-out"))
+        _io.owrite("x\n", os.path.join(self.repo, "pkg", "sdi-drift-out", "a.txt"), "w")
+        rc, r, e = self.plan()
+        self.assertEqual(rc, 2); self.assertIn("pkg/sdi-drift-out/a.txt", e)
+
+
+class D14FixPlanAuditTargetId(_PlanFixture):
+    AUDIT_ID = "265376aa8d00540a"
+
+    def audit_doc(self, findings, where=None):
+        d = where or self.own_output()
+        doc = {"schema": "sdi-findings/1", "run": {}, "tools": [], "coverage_gaps": [], "metrics": {},
+               "findings": [dict({"tool": "manual", "category": "manual", "severity": "HIGH", "message": "m", "verdict": "needs_validation",
+                                  "evidence": {}}, **f) for f in findings]}
+        p = os.path.join(d, "findings.json")
+        _io.jdump(doc, p)
+        return p
+
+    def test_audit_id_resolves_to_the_scanner_finding_and_is_recorded(self):
+        self.audit_doc([{"id": self.AUDIT_ID, "file": "app.py", "line": 16, "cwe": "CWE-798", "rule_id": "hardcoded-password"}])
+        rc, r, e = self.plan("--target", self.AUDIT_ID)
+        self.assertEqual(rc, 0, e)
+        plan = r["plan"]
+        self.assertEqual(len(plan["targets"]), 1)
+        sid = plan["targets"][0]["id"]
+        self.assertNotEqual(sid, self.AUDIT_ID)
+        self.assertEqual(plan["target_map"], [{"audit_id": self.AUDIT_ID, "scanner_id": sid, "basis": "location"}])
+
+    def test_explicit_findings_document_outside_the_repo(self):
+        d = os.path.join(self.t, "audit-out")
+        os.makedirs(d)
+        p = self.audit_doc([{"id": self.AUDIT_ID, "file": "app.py", "line": 40, "cwe": "CWE-798", "rule_id": "x"}], where=d)
+        rc, r, e = self.plan("--target", self.AUDIT_ID, "--findings", p)
+        self.assertEqual(rc, 0, e)
+        self.assertEqual(r["plan"]["target_map"][0]["basis"], "file_cwe")
+
+    def test_ambiguous_or_unmatched_audit_id_is_refused_with_candidates(self):
+        _io.owrite("PASSWORD = 'a'\nPASSWORD = 'b'\n", os.path.join(self.repo, "two.py"), "w")
+        TFC.g(self.repo, "add", "two.py"); TFC.g(self.repo, "commit", "-qm", "two")
+        self.audit_doc([{"id": "amb1", "file": "two.py", "line": 1, "cwe": "CWE-798", "rule_id": "r"},
+                        {"id": "none1", "file": "other.py", "line": 3, "cwe": "CWE-79", "rule_id": "r"}])
+        rc, r, e = self.plan("--target", "amb1")
+        self.assertEqual(rc, 2); self.assertIn("ambiguous", e); self.assertIn("amb1", e)
+        self.assertEqual(len(__import__("re").findall(r"\b[0-9a-f]{16}\b", e.split("amb1", 1)[1])), 2, e)
+        rc, r, e = self.plan("--target", "none1")
+        self.assertEqual(rc, 2); self.assertIn("none1", e); self.assertIn("no scanner finding", e)
+        rc, r, e = self.plan("--target", "nowhere")
+        self.assertEqual(rc, 2); self.assertIn("not present in the baseline scan", e); self.assertIn("scanner finding ids", e)
+
+    def test_scanner_id_target_unchanged(self):
+        rc, r, e = self.plan()
+        sid = r["plan"]["targets"][0]["id"]
+        rc, r, e = self.plan("--target", sid)
+        self.assertEqual(rc, 0, e)
+        self.assertEqual([t["id"] for t in r["plan"]["targets"]], [sid])
+        self.assertEqual(r["plan"].get("target_map", []), [])
+
+
 if __name__ == "__main__":
     unittest.main()

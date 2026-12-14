@@ -56,7 +56,7 @@ under `extensions` and ignored safely by visual renderers.
     "baseline_ref": "redacted ref or null",
     "authorized_scope": ["relative path or component"],
     "excluded_scope": ["relative path or component"],
-    "assessment_mode": "focused | quick | standard | comprehensive",
+    "assessment_mode": "focused | quick | standard | comprehensive | not_recorded",
     "host_platform": "claude-code | codex | gemini-cli | other | unknown",
     "completion_status": "complete | partial | failed | refused | budget_exhausted",
     "completion_detail": "plain-language explanation"
@@ -439,9 +439,15 @@ than or differs from the text above:
   missing, a category had no successful scanner, or ledger units remain planned/in progress/blocked/deferred.
   `refused` and `budget_exhausted` are set only by the Python API (`completion=`). Ledger mapping: completed =
   covered + candidate, failed = blocked, skipped = deferred + out_of_scope.
-- `assessment_mode` comes from the ledger profile (`deep` maps to `comprehensive`), otherwise `quick`.
+- `assessment_mode` is never defaulted (acceptance C10): `report --mode`, else the `--coverage` ledger profile (`deep`
+  maps to `comprehensive`), else the findings `run.assessment_mode` / `run.profile`, else (CLI, no `--coverage`) the
+  `profile` of a `coverage-ledger.json` beside `--findings` (that key only, read as data), else `not_recorded`.
   `report --host-platform claude-code|codex|gemini-cli|other` (default `unknown`) and `--project-version` set those
-  fields; `candidate_commit` stays null. `repository_ref` / `baseline_ref` come from each document's `run.source_ref`,
+  fields. With `--repo` and no `--project-name`, the project name is the checkout directory's basename (never a path);
+  with `--repo` and no `--project-version`, a plain version string is read as data from its `pyproject.toml`
+  (`[project]` / `[tool.poetry]` `version = "..."`), `package.json` (`version`) or `setup.cfg` (`[metadata] version`):
+  no code is executed, `attr:` / `file:` / dynamic versions are not resolved, each file is capped at 256 KiB and a
+  symlink or non-regular file is not read; otherwise "not recorded"; `candidate_commit` stays null. `repository_ref` / `baseline_ref` come from each document's `run.source_ref`,
   else `run.report_provenance.git_head`, else `run.input_runs[].source_ref` (a full hash is shortened to 12).
   `report --repo <dir>` reads only `git rev-parse --short HEAD` and `--abbrev-ref HEAD` (hardened `provenance._git`: no
   repository hooks or fsmonitor, no global/system config, 20 s timeout) and records `<branch>@<short>`; if the document
@@ -452,7 +458,9 @@ than or differs from the text above:
   lists `reviewiso.RESTRICTIONS` verbatim, in `coverage.isolation` and in `coverage.limitations`. With a fix-check
   report whose agent was not boxed, `coverage.limitations` states that the coding agent ran with the host's own
   permissions, not isolated by Alharazin Security, whatever `--isolation` says. The H-05 restriction statement is
-  always included.
+  always included. The macOS reviewer isolation is always stated (acceptance C10): with `os-sandbox`, the RESTRICTED
+  line and `reviewiso.RESTRICTIONS`; otherwise the fixed line "No reviewer ran in the macOS os-sandbox in this
+  assessment; where it is used it is RESTRICTED (not complete isolation)." (Arabic in an Arabic report).
 - Arabic: fixed labels, the HTML `<title>` (hence the PDF Title), mode/host-platform/effort values, verification test
   names and the two engine limitation sentences are Arabic. Finding text, tool notes, scanner names, engine
   comparability reasons, `reviewiso.RESTRICTIONS` and the repair-gate verdict stay as the tools recorded them.

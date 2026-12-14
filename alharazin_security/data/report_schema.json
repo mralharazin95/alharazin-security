@@ -34,7 +34,7 @@
         "baseline_ref": {"type": ["string", "null"]},
         "authorized_scope": {"type": "array", "items": {"type": "string"}},
         "excluded_scope": {"type": "array", "items": {"type": "string"}},
-        "assessment_mode": {"enum": ["focused", "quick", "standard", "comprehensive"]},
+        "assessment_mode": {"enum": ["focused", "quick", "standard", "comprehensive", "not_recorded"]},
         "host_platform": {"enum": ["claude-code", "codex", "gemini-cli", "other", "unknown"]},
         "completion_status": {"enum": ["complete", "partial", "failed", "refused", "budget_exhausted"]},
         "completion_detail": {"type": "string", "minLength": 1}
