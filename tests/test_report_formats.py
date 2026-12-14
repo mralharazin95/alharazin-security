@@ -97,5 +97,459 @@ class ReportFormats(unittest.TestCase):
         self.assertIn("## Coverage", rep)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Professional reporting (docs/product/REPORTING_SPEC.md section 9): one alharazin-report/1 model, five projections.
+# Regenerate the committed demo set: python3 -B -m tests.test_report_formats --write-demo docs/product/report-demo
+import argparse, copy, re
+from alharazin_security import reportmodel as RM
+from alharazin_security import reportrender as RR
+from alharazin_security.reviewiso import RESTRICTIONS
+from alharazin_security.sarif_validate import structural_errors, official_errors
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+RID = "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69"
+GEN = "2026-12-14T09:00:00Z"
+TEXT_FORMATS = ("html", "md", "json", "sarif")
+VERDICT = ("REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass "
+           "for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated "
+           "by this tool; human review required")
+
+
+def fnd(fid, sev="HIGH", cwe="CWE-89", file="app/db.py", line=12, msg="Query built from request data.", verdict="needs_validation",
+        rule="py.sqli", category="sast", **kw):
+    f = {"id": fid, "tool": "semgrep", "category": category, "rule_id": rule, "cwe": cwe, "severity": sev, "file": file, "line": line,
+         "message": msg, "verdict": verdict, "evidence": {}}
+    f.update(kw)
+    return f
+
+
+def fdoc(findings, tools=None, data_class=None, gaps=None, version="1.99.0", run=None):
+    d = {"schema": "sdi-findings/1",
+         "run": dict({"scan_root": ".", "started_at": "2026-12-01T10:00:00+00:00", "source_ref": "0123abcd4567"}, **(run or {})),
+         "tools": tools if tools is not None else [{"tool": "semgrep", "category": "sast", "status": "ok", "version": version,
+                                                    "ruleset_hash": "r1", "config_hash": "c1"}],
+         "findings": findings, "coverage_gaps": gaps or [], "metrics": {}}
+    if data_class:
+        d["data_class"] = data_class
+    return d
+
+
+def docs(demo=False):
+    dc = "demonstration" if demo else None
+    cur = [fnd("f1sqli0001"),
+           fnd("f2cred0002", sev="CRITICAL", cwe="CWE-798", file="config/settings.py", line=4, rule="py.hardcoded-credential",
+               msg="Hard-coded credential in configuration.", category="secrets"),
+           fnd("f3xss00003", sev="MEDIUM", cwe="CWE-79", file="web/templates/order.html", line=31, rule="html.unescaped-output",
+               msg="Order note rendered without escaping."),
+           fnd("f4rand0004", sev="LOW", cwe="CWE-330", file="app/tokens.py", line=8, rule="py.weak-random", msg="Non-cryptographic random used for a reset code."),
+           fnd("f5info0005", sev="INFO", cwe="CWE-1104", file="requirements.txt", line=0, rule="deps.unpinned", msg="Unpinned dependency.",
+               verdict="rejected", triage_reason="pinned by the lock file")]
+    gaps = [{"kind": "category_not_covered", "category": "dependencies", "reason": "no dependencies scanner ran successfully"}]
+    base = [fnd("f1sqli0001"), cur[1], fnd("f6path0006", sev="HIGH", cwe="CWE-22", file="app/files.py", line=40, rule="py.path-traversal",
+                                              msg="File path built from request data.")]
+    fix = {"mode": "fix-check", "accepted": True, "gate_failures": [], "verdict": VERDICT, "scanner": "semgrep 1.99.0 ruleset r1",
+           "plan_sha256": "ab" * 32, "test_backed": True, "remaining_targets": 0,
+           "agent_isolation": "not isolated by Alharazin Security: the host agent ran with the host's own permissions",
+           "targets": [{"id": "f1sqli0001", "rule": "py.sqli", "cwe": "CWE-89", "severity": "HIGH", "file": "app/db.py", "line": 12}]}
+    unit = lambda i, st, ep: {"id": f"CU-{i:012d}", "subsystem": "app", "entry_point": ep, "trust_boundary": "TB-network",
+                              "attack_class": "sql-injection", "status": st, "reviewed_paths": ["app/db.py"] if st == "covered" else []}
+    ledger = {"schema": "sdi-coverage-ledger/1", "profile": "standard",
+              "units": [unit(1, "covered", "app/db.py:get_order"), unit(2, "covered", "app/views.py:checkout"), unit(3, "covered", "app/tokens.py:reset"),
+                        unit(4, "planned", "web/admin.py:export"), unit(5, "out_of_scope", "vendor/legacy")]}
+    return fdoc(cur, data_class=dc, gaps=gaps), fdoc(base, data_class=dc, run={"source_ref": "fedcba987654"}), fix, ledger
+
+
+def verified(doc):
+    """Test double for a document that enforce_evidence verified in this process (the only way `confirmed` reaches a report)."""
+    from alharazin_security import findings as F
+    return F.VerifiedDoc._mint(doc, F._MINT)
+
+
+def fixture_model(lang="en", demo=False, iso="os-sandbox", **kw):
+    cur, base, fix, ledger = docs(demo)
+    cur["findings"][1].update(verdict="confirmed", evidence={"evidence_status": "verified", "evidence_id": "EV-0001-fixture"})
+    return RM.build_model(verified(cur), baseline_doc=base, fix_report=fix, coverage_ledger=ledger, demo=demo, lang=lang,
+                          project_name="Orchard Lane Bakery (fictional)" if demo else "Fixture project", isolation_mode=iso,
+                          report_id=RID, generated_at=GEN, **kw)
+
+
+def browser():
+    return RR.find_browser()
+
+
+class ModelAndFormats(unittest.TestCase):
+    def setUp(self):
+        self.m = fixture_model()
+        self.t = RR.render_texts(self.m, TEXT_FORMATS)
+
+    def test_same_model_all_formats_agree(self):
+        m, t = self.m, self.t
+        self.assertEqual(json.loads(t["json"]), m)
+        run = json.loads(t["sarif"])["runs"][0]
+        self.assertEqual(run["properties"]["counts"], m["summary"]["counts"])
+        self.assertEqual(run["properties"]["data_class"], m["data_class"])
+        self.assertEqual(run["properties"]["limitations"], m["coverage"]["limitations"])
+        self.assertEqual(run["properties"]["security_drift"], m["security_drift"])
+        self.assertEqual({r["properties"]["alharazin_finding_id"] for r in run["results"]}, {f["id"] for f in m["findings"]})
+        by = {f["id"]: f for f in m["findings"]}
+        for r in run["results"]:
+            f = by[r["properties"]["alharazin_finding_id"]]
+            for k in ("severity", "confidence", "evidence_status", "remediation", "verification", "drift_state"):
+                self.assertEqual(r["properties"][k], f[k])
+        c = m["summary"]["counts"]
+        for sev in RM.SEVERITIES:
+            n = c["by_severity"][sev]
+            self.assertIn(f'{RM.label("en", sev)}</span></td><td class=num>{n}</td>', t["html"])
+            self.assertIn(f"| {RM.label('en', sev)} | {n} |", t["md"])
+        for st in RM.REMEDIATIONS:
+            self.assertIn(f"| {RR._md(RM.label('en', st))} | {c['by_remediation'][st]} |", t["md"])
+            self.assertIn(f'{RR.E(RM.label("en", st))}</span></td><td class=num>{c["by_remediation"][st]}</td>', t["html"])
+        for f in m["findings"]:
+            for fmt in ("html", "md"):
+                self.assertIn(f["id"], t[fmt])
+                self.assertIn(RM.label("en", f["remediation"]["status"]), t[fmt])
+                self.assertIn(RM.label("en", f["verification"]["status"]), t[fmt])
+        for lim in m["coverage"]["limitations"]:
+            self.assertIn(RR.E(lim), t["html"])
+            self.assertIn(RR._md(lim), t["md"])
+        sd = m["security_drift"]
+        self.assertEqual(sd["comparability"], "comparable")
+        for v in (sd["baseline"]["value"], sd["current"]["value"]):
+            self.assertIn(RR._nm(v, "en"), t["html"])
+            self.assertIn(RR._nm(v, "en"), t["md"])
+        self.assertIn(RR._nm(sd["delta"], "en", True), t["html"])
+        self.assertIn(RR._nm(sd["delta"], "en", True), t["md"])
+        self.assertEqual((sd["new"], sd["persistent"], sd["absent_under_scanner"]), (2, 2, 1))
+        for fmt in ("html", "md"):
+            self.assertIn(RM.label("en", m["data_class"]), t[fmt])
+
+    def test_json_validates_and_round_trips(self):
+        doc = json.loads(self.t["json"])
+        self.assertEqual(RM.schema_errors(doc), [])
+        self.assertEqual(RM.validate_model(doc), [])
+        for k in ("findings", "summary", "security_drift", "coverage", "redaction"):
+            self.assertEqual(doc[k], self.m[k])
+        self.assertEqual(list(doc), list(self.m))  # stable key order
+
+    def test_invalid_models_refused(self):
+        cases = []
+        m = copy.deepcopy(self.m); del m["data_class"]; cases.append(m)
+        m = copy.deepcopy(self.m); m["data_class"] = "sample"; cases.append(m)
+        m = copy.deepcopy(self.m); m["findings"][0].update(confidence="confirmed", evidence_status="missing", evidence_refs=[])
+        m["summary"]["counts"] = RM.derive_counts(m["findings"]); cases.append(m)
+        m = copy.deepcopy(self.m); next(x for x in m["findings"] if x["verification"]["status"] == "passed_scoped")["verification"]["scope"] = " "
+        cases.append(m)
+        m = copy.deepcopy(self.m); m["summary"]["counts"]["total"] += 1; cases.append(m)
+        m = copy.deepcopy(self.m); m["findings"][0]["locations"] = [{"path": "/srv/app/db.py", "start_line": 1, "end_line": 1, "component": None}]
+        cases.append(m)
+        for bad in cases:
+            self.assertTrue(RM.validate_model(bad))
+            with self.assertRaises(RM.ReportError):
+                RR.render_texts(bad, TEXT_FORMATS)
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(RM.ReportError):
+                    RR.render_all(bad, d, TEXT_FORMATS)
+                self.assertEqual(os.listdir(d), [])
+
+    def test_counts_come_from_one_function(self):
+        c = self.m["summary"]["counts"]
+        self.assertEqual(c, RM.derive_counts(self.m["findings"]))
+        self.assertEqual((c["total"], c["unresolved"], c["by_remediation"]["corrected"], c["by_remediation"]["false_positive"]), (5, 3, 1, 1))
+        self.assertEqual(c["by_confidence"]["confirmed"], 1)
+
+    def test_forbidden_claims_lint(self):
+        lc = RM.lint_copy(self.m)
+        for fmt in TEXT_FORMATS:
+            self.assertEqual(RM.lint_claims(RR.TEXT[fmt](lc)), [], fmt)
+        for claim in ("The project is secure.", "No vulnerabilities found", "Fully compliant", "VERIFIED", "ACCEPTED", "✅ done",
+                      "guaranteed safe", "certified build", "parity with Cloudflare"):
+            self.assertTrue(RM.lint_claims(claim), claim)
+        self.assertEqual(RM.lint_claims(VERDICT), [])
+        m = copy.deepcopy(self.m); m["summary"]["headline"] = "The application is fully secure."
+        with self.assertRaises(RM.ReportError):
+            RR.render_texts(m, ["html"])
+        cur, *_ = docs()                                   # quoted scanner text is data, not a claim of the report
+        cur["findings"][0]["message"] = "Cookie lacks the Secure flag."
+        RR.render_texts(RM.build_model(cur, report_id=RID, generated_at=GEN), TEXT_FORMATS)
+
+    def test_required_scoped_wording(self):
+        for fmt in ("html", "md"):
+            self.assertIn("REPAIR GATE ACCEPTED (scope: ", self.t[fmt])
+            self.assertIn("Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.", self.t[fmt])
+            self.assertIn("Trusted verification (H-05) is restricted", self.t[fmt])
+            self.assertIn("not tamper-proof verification against a hostile agent running as the same user", self.t[fmt])
+        corrected = next(f for f in self.m["findings"] if f["remediation"]["status"] == "corrected")
+        self.assertEqual(corrected["verification"]["status"], "passed_scoped")
+        self.assertTrue(corrected["verification"]["human_review_required"])
+
+    def test_os_sandbox_restricted_limitations(self):
+        iso = self.m["coverage"]["isolation"]
+        self.assertEqual((iso["mode"], iso["classification"]), ("os-sandbox", "restricted"))
+        for r in RESTRICTIONS:
+            self.assertIn(r, iso["limitations"])
+            self.assertIn(RR.E(r), self.t["html"])
+            self.assertIn(RR._md(r), self.t["md"])
+        self.assertIn("RESTRICTED", self.t["html"])
+
+    def test_sarif_projection(self):
+        sar = json.loads(self.t["sarif"])
+        self.assertEqual(structural_errors(sar), [])
+        off = official_errors(sar, os.environ.get("SDI_SARIF_SCHEMA"))
+        if off is not None:
+            self.assertEqual(off, [])
+        run = sar["runs"][0]
+        self.assertEqual(run["tool"]["driver"]["name"], "Alharazin Security")
+        want = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "informational": "note"}
+        for r in run["results"]:
+            self.assertEqual(r["level"], want[r["properties"]["severity"]])
+            for loc in r.get("locations", []):
+                uri = loc["physicalLocation"]["artifactLocation"]["uri"]
+                self.assertFalse(uri.startswith("/") or "://" in uri or re.match(r"^[A-Za-z]:", uri), uri)
+        again = json.loads(RR.render_texts(fixture_model(), ["sarif"])["sarif"])
+        self.assertEqual([r["partialFingerprints"] for r in run["results"]], [r["partialFingerprints"] for r in again["runs"][0]["results"]])
+        self.assertNotIn("f1sqli0001", json.dumps([r["partialFingerprints"] for r in run["results"]]))
+
+    def test_html_self_contained_and_accessible(self):
+        h = self.t["html"]
+        for bad in ("http://", "https://", "<script", "src=", "url(", "@import", "<link", "javascript:"):
+            self.assertNotIn(bad, h.lower())
+        self.assertIn('<html lang="en" dir="ltr">', h)
+        self.assertEqual(h.count("<h1"), 1)
+        self.assertGreaterEqual(h.count("<caption>"), 6)
+        self.assertIn('role="img" aria-label=', h)
+        for s in (":focus-visible", "@media print", "counter(page)", "thead{display:table-header-group}", "#0A0E1A", "#0050FF"):
+            self.assertIn(s, h)
+        for word in ("Critical", "High", "Medium", "Low"):
+            self.assertIn(f"</span> {word}</span>", h)  # colour is never the only signal
+        self.assertNotRegex(h.lower(), r"gold|#ffd700|#d4af37")
+        self.assertEqual(re.findall(r"<h2>([^<]+)</h2>", h), [RR.H["en"][f"s{i}"] for i in range(2, 13)])
+
+    def test_injection_fixture_inert(self):
+        cur, *_ = docs()
+        cur["findings"][0]["message"] = '<script>alert(1)</script> <a href="javascript:alert(2)">x</a> | # [l](javascript:alert(3)) `x`'
+        cur["findings"][0]["rule_id"] = "<img src=x onerror=alert(4)>"
+        t = RR.render_texts(RM.build_model(cur, project_name='"</style><script>alert(5)</script>', report_id=RID, generated_at=GEN), TEXT_FORMATS)
+        h = t["html"].lower()
+        for bad in ("<script", "<img", 'href="javascript'):
+            self.assertNotIn(bad, h)
+        self.assertIn("&lt;script&gt;", t["html"])
+        self.assertEqual(t["html"].count("</style>"), 1)
+        self.assertNotRegex(t["md"], r"(?<!\\)<(script|a |img)")         # GFM renders \\< as a literal '<'
+        self.assertNotRegex(t["md"], r"(?<!\\)\]\(javascript:")
+
+    def test_empty_findings_wording(self):
+        m = RM.build_model(fdoc([]), report_id=RID, generated_at=GEN)
+        t = RR.render_texts(m, TEXT_FORMATS)
+        self.assertEqual(m["summary"]["executive_summary"], RM.T["en"]["empty"])
+        self.assertIn(RR.E(RM.T["en"]["empty"]), t["html"])
+        self.assertIn(RR._md(RM.T["en"]["empty"]), t["md"])
+        for fmt in ("html", "md"):
+            self.assertIn("None in this scoped assessment.", t[fmt])
+        self.assertIn(RR.H["en"]["chart_empty"], t["html"])
+        self.assertNotIn("<svg", t["html"])  # no chart for all-zero data
+        for fmt in TEXT_FORMATS:
+            self.assertEqual(RM.lint_claims(t[fmt]), [])
+
+    def test_partial_failed_and_budget_exhausted_prominent(self):
+        tools = [{"tool": "semgrep", "category": "sast", "status": "failed", "version": "1.99.0", "note": "crashed"},
+                 {"tool": "bandit", "category": "sast", "status": "not_installed", "version": "unknown"}]
+        m = RM.build_model(fdoc([], tools=tools), report_id=RID, generated_at=GEN)
+        self.assertEqual(m["assessment"]["completion_status"], "failed")
+        self.assertIn("not evidence of no findings", m["assessment"]["completion_detail"])
+        t = RR.render_texts(m, TEXT_FORMATS)
+        self.assertIn('class="callout warn" role="status"><strong>Completion status: Failed.</strong>', t["html"])
+        self.assertIn("**Failed**", t["md"])
+        self.assertFalse(json.loads(t["sarif"])["runs"][0]["invocations"][0]["executionSuccessful"])
+        self.assertEqual([s["status"] for s in m["coverage"]["scanners"]], ["failed", "not_run"])
+        part = fixture_model()
+        self.assertEqual(part["assessment"]["completion_status"], "partial")
+        self.assertIn("1 coverage unit(s) were planned", part["assessment"]["completion_detail"])
+        cur, *_ = docs()
+        b = RM.build_model(cur, completion="budget_exhausted", completion_note="Stopped at the authorized budget.", report_id=RID, generated_at=GEN)
+        tb = RR.render_texts(b, ["html", "md"])
+        self.assertIn("Completion status: Budget exhausted.", tb["html"])
+        self.assertIn("Stopped at the authorized budget.", tb["md"])
+
+    def test_sdi_null_and_not_comparable(self):
+        cur, base, _, _ = docs()
+        m = RM.build_model(cur, report_id=RID, generated_at=GEN)
+        sd = m["security_drift"]
+        self.assertIsNone(sd["baseline"]["value"])
+        self.assertIsNone(sd["delta"])
+        t = RR.render_texts(m, TEXT_FORMATS)
+        self.assertIn("not measured", t["html"])
+        self.assertIn("not measured", t["md"])
+        self.assertIsNone(json.loads(t["json"])["security_drift"]["delta"])
+        base["tools"][0]["version"] = "1.98.0"
+        m2 = RM.build_model(cur, baseline_doc=base, report_id=RID, generated_at=GEN)
+        self.assertEqual(m2["security_drift"]["comparability"], "not_comparable")
+        self.assertTrue(any("version changed" in n for n in m2["security_drift"]["comparability_notes"]))
+        t2 = RR.render_texts(m2, ["html", "md"])
+        for fmt in ("html", "md"):
+            self.assertIn("this difference is not evidence of improvement or regression", t2[fmt])
+            self.assertIn("Delta (SDI) — Not comparable", t2[fmt])
+
+    def test_arabic_rtl_with_ltr_paths(self):
+        t = RR.render_texts(fixture_model(lang="ar"), TEXT_FORMATS)
+        self.assertIn('<html lang="ar" dir="rtl">', t["html"])
+        self.assertIn('<code dir="ltr">app/db.py:12</code>', t["html"])
+        self.assertIn('<code dir="ltr">f1sqli0001</code>', t["html"])
+        self.assertIn("الملخص التنفيذي", t["html"])
+        self.assertTrue(t["md"].startswith('<div dir="rtl">'))
+        self.assertIn("`app/db.py:12`", t["md"])
+        self.assertEqual(json.loads(t["json"])["language"], "ar")
+        self.assertNotIn('dir="rtl"', self.t["html"])
+
+    def test_fix_rejected_maps_to_failed_verification(self):
+        cur, base, fix, _ = docs()
+        fix = dict(fix, accepted=False, verdict="REPAIR GATE REJECTED: 1 gate failure(s); see gate_failures", gate_failures=["tests fail after the patch"])
+        m = RM.build_model(cur, fix_report=fix, report_id=RID, generated_at=GEN)
+        f1 = next(f for f in m["findings"] if f["id"] == "f1sqli0001")
+        self.assertEqual((f1["remediation"]["status"], f1["verification"]["status"]), ("approved", "failed"))
+        self.assertIn("tests fail after the patch", f1["verification"]["scope"])
+        self.assertEqual(m["summary"]["counts"]["unresolved"], 4)
+
+    def test_file_confirmed_is_not_trusted(self):
+        cur, *_ = docs()
+        cur["findings"][0].update(verdict="confirmed", evidence={"evidence_status": "verified", "evidence_id": "EV-x"})
+        f1 = next(f for f in RM.build_model(cur, report_id=RID, generated_at=GEN)["findings"] if f["id"] == "f1sqli0001")
+        self.assertEqual(f1["confidence"], "needs_validation")
+        self.assertIn("not re-verified", f1["remediation"]["notes"])
+
+
+class RedactionAndDemo(unittest.TestCase):
+    def test_synthetic_secret_path_user_host_absent_everywhere(self):
+        tok = "gh" + "p_" + "".join("abcdefghijKLMNOPQRST0123456789"[(i * 7) % 30] for i in range(36))   # assembled at runtime
+        user, host = "zqtester" + "7731", "build-host-" + "4410"
+        home = "/Users/" + user + "/work"
+        cur, *_ = docs()
+        cur["findings"][0].update(message=f"Token {tok} seen by {user} on {host} in {home}/app/db.py; mail {user}@example.org",
+                                  file=home + "/app/db.py")
+        cur["findings"][1].update(file=f"config/{tok}.txt", rule_id="leak." + tok)
+        cur["run"]["target"] = home
+        cur["tools"][0]["version"] = f"1.99.0 ({home})"
+        m = RM.build_model(cur, project_name=f"{user}-{tok}", report_id=RID, generated_at=GEN, identifiers=[user, host], isolation_mode="host",
+                           fix_report={"accepted": True, "targets": [], "agent_isolation": f"ran as {user} at {home}"})
+        self.assertGreater(m["redaction"]["redacted_field_count"], 0)
+        fmts = list(RR.FORMATS) if browser() else list(TEXT_FORMATS)
+        with tempfile.TemporaryDirectory() as d:
+            res = RR.render_all(m, d, fmts, identifiers=[user, host])
+            self.assertTrue(res["ok"], res)
+            names = sorted(os.listdir(d))
+            self.assertEqual(len(names), len(fmts))
+            for n in names:
+                with open(os.path.join(d, n), "rb") as fh:
+                    data = fh.read()
+                text = RR.pdf_streams_text(data) if n.endswith(".pdf") else data.decode("utf-8")
+                for needle in (tok, user, host, home, "/Users/", user + "@"):
+                    self.assertNotIn(needle, text, f"{needle!r} leaked into {n}")
+                    self.assertNotIn(needle, n)
+        self.assertNotIn(tok, json.dumps(m))
+
+    def test_redaction_failure_blocks_rendering(self):
+        m = fixture_model()
+        m["findings"][0]["description"] = "seen by " + "zq" + "leakuser"
+        with self.assertRaises(RM.ReportError):
+            RR.render_texts(m, ["md"], identifiers=["zqleakuser"])
+
+    def test_demo_banner_everywhere_and_never_on_actual(self):
+        banner = RM.T["en"]["demo_banner"]
+        demo, actual = fixture_model(demo=True), fixture_model()
+        td, ta = RR.render_texts(demo, TEXT_FORMATS), RR.render_texts(actual, TEXT_FORMATS)
+        self.assertGreaterEqual(td["html"].count(RR.E(banner)), 12)       # top banner, cover and every section
+        self.assertGreaterEqual(td["md"].count(RR._md(banner)), 12)
+        self.assertEqual(json.loads(td["json"])["data_class"], "demonstration")
+        self.assertEqual(json.loads(td["sarif"])["runs"][0]["properties"]["demo_banner"], banner)
+        ar = RR.render_texts(fixture_model(lang="ar", demo=True), ["html", "md"])
+        self.assertIn(RR.E(banner), ar["html"])
+        self.assertIn(RR._md(banner), ar["md"])
+        for fmt in TEXT_FORMATS:
+            self.assertNotIn("DEMONSTRATION DATA", ta[fmt])
+        self.assertEqual(RR._fname(demo, "html"), "alharazin-report-demo.html")
+        self.assertEqual(RR._fname(actual, "html"), "alharazin-report.html")
+
+    def test_mixing_data_classes_refused(self):
+        cur_d, base_d, *_ = docs(demo=True)
+        cur_a, base_a, *_ = docs()
+        for doc, kw in ((cur_d, {}), (cur_a, {"demo": True}), (cur_a, {"baseline_doc": base_d}), (cur_d, {"baseline_doc": base_a, "demo": True})):
+            with self.assertRaises(RM.ReportError):
+                RM.build_model(doc, report_id=RID, generated_at=GEN, **kw)
+
+
+class PdfAndCli(unittest.TestCase):
+    @unittest.skipUnless(browser(), "no headless Chromium-family browser on this machine")
+    def test_pdf_from_html_with_clean_metadata(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = RR.render_all(fixture_model(demo=True), d, ["pdf"])
+            self.assertEqual(res["outputs"][0]["status"], "ok", res)
+            with open(os.path.join(d, "alharazin-report-demo.pdf"), "rb") as fh:
+                data = fh.read()
+        self.assertTrue(data.startswith(b"%PDF-"))
+        info = re.search(rb"<</Title \(([^)]*)\)", data)
+        self.assertIsNotNone(info)
+        self.assertIn(RID.encode(), info.group(1))
+        self.assertIn(b"Alharazin Security", info.group(1))
+        for k in (b"/Creator", b"/Producer", b"/Author", b"/Metadata", b"file:"):
+            self.assertNotIn(k, data)
+        self.assertGreaterEqual(len(re.findall(rb"/Type\s*/Page\b", data)), 3)
+
+    @unittest.skipUnless(browser(), "no headless Chromium-family browser on this machine")
+    def test_arabic_pdf(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = RR.render_all(fixture_model(lang="ar"), d, ["pdf"])
+        self.assertEqual(res["outputs"][0]["status"], "ok", res)
+
+    def test_pdf_toolchain_unavailable_fails_loudly(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = RR.render_all(fixture_model(), d, ["html", "pdf"], browser=os.path.join(d, "no-such-browser"))
+            self.assertFalse(res["ok"])
+            pdf = next(o for o in res["outputs"] if o["format"] == "pdf")
+            self.assertEqual(pdf["status"], "unavailable")
+            self.assertIn("PDF toolchain unavailable", pdf["detail"])
+            self.assertEqual(os.listdir(d), ["alharazin-report.html"])
+
+    def _cli(self, argv):
+        import contextlib, io
+        ap = argparse.ArgumentParser()
+        RR.add_parser(ap.add_subparsers(dest="mode"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return RR.run(ap.parse_args(argv))
+
+    def test_cli_report(self):
+        cur, base, fix, ledger = docs()
+        with tempfile.TemporaryDirectory() as d:
+            paths = {}
+            for name, obj in (("f", cur), ("b", base), ("x", fix), ("c", ledger)):
+                paths[name] = os.path.join(d, name + ".json")
+                _io.jdump(obj, paths[name])
+            out = os.path.join(d, "out")
+            rc = self._cli(["report", "--findings", paths["f"], "--baseline", paths["b"], "--fix-report", paths["x"], "--coverage", paths["c"],
+                            "--out", out, "--formats", "html,md,json,sarif", "--project-name", "CLI fixture"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(sorted(os.listdir(out)), ["alharazin-report." + e for e in ("html", "json", "md", "sarif")])
+            out2 = os.path.join(d, "out2")
+            self.assertEqual(self._cli(["report", "--model", os.path.join(out, "alharazin-report.json"), "--out", out2, "--formats", "md"]), 0)
+            self.assertEqual(self._cli(["report", "--findings", paths["f"], "--out", out2, "--demo"]), 2)       # actual input, demo report
+            _io.jdump(dict(cur, findings=[dict(cur["findings"][0], severity="SEVERE")]), paths["f"])
+            self.assertEqual(self._cli(["report", "--findings", paths["f"], "--out", os.path.join(d, "o3")]), 2)
+            self.assertFalse(os.path.exists(os.path.join(d, "o3")))
+            self.assertEqual(self._cli(["report", "--findings", paths["b"], "--out", os.path.join(d, "o4"), "--formats", "html,pdf"]
+                                       ), 0 if browser() else 4)
+
+    def test_committed_demo_set(self):
+        d = os.path.join(ROOT, "docs", "product", "report-demo")
+        m = _io.jload(os.path.join(d, "alharazin-report-demo.json"), encoding="utf-8")
+        self.assertEqual(RM.validate_model(m), [])
+        self.assertEqual(m["data_class"], "demonstration")
+        self.assertIn("(fictional)", m["assessment"]["project_name"])
+        self.assertEqual(RR.render_texts(m, ["html"])["html"], _io.oread(os.path.join(d, "alharazin-report-demo.html"), encoding="utf-8"))
+        for e in ("html", "md", "sarif"):
+            self.assertIn("DEMONSTRATION DATA", _io.oread(os.path.join(d, "alharazin-report-demo." + e), encoding="utf-8"))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--write-demo":
+        r = RR.render_all(fixture_model(demo=True), sys.argv[2], RR.FORMATS if browser() else TEXT_FORMATS)
+        print(json.dumps(r, indent=2))
+        sys.exit(0 if r["ok"] else 4)
     unittest.main()

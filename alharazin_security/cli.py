@@ -144,7 +144,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="alharazin-security", description=__doc__, allow_abbrev=False)
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="mode", required=True)
-    f = sub.add_parser("fix", help="EXPERIMENTAL: evidence-gated repair loop around an external coding agent (never merges or pushes)")
+    from .reportrender import add_parser as _report_parser
+    _report_parser(sub)
+    f = sub.add_parser("fix", help="EXPERIMENTAL, RESTRICTED (H-05): evidence-gated repair loop around an external coding agent (never merges or pushes); the gates, ledger and key run as the agent's OS user, so the verdict is a scoped check, not tamper-proof verification; human review required")
     f.add_argument("--repo", default=".")
     f.add_argument("--scan-cmd", required=True, help='scanner command, uses {src} and {out}')
     f.add_argument("--test-cmd", required=True, help="test command, run in the worktree; must exit 0")
@@ -178,7 +180,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     f.add_argument("--also-scan", action="append", default=[], help="second-opinion scanner command (repeatable, same {src}/{out} contract): the patch must clear the targeted findings under every scanner (differential gate)")
     f.add_argument("--no-revert-check", action="store_true", help="skip the mutation check (revert the patch; every security test must fail again)")
     f.add_argument("--no-playbook-gate", action="store_true", help="skip the CWE playbook gate (reject known fake-fix shapes such as escaping instead of parameterizing)")
-    fc = sub.add_parser("fix-check", allow_abbrev=False, help="EXPERIMENTAL: judge a patch your own coding agent already made on a branch, with the gates of `fix` (read-only for your repo; never commits, merges or pushes)")
+    fc = sub.add_parser("fix-check", allow_abbrev=False, help="EXPERIMENTAL, RESTRICTED (H-05: same-user check, not tamper-proof; human review required): judge a patch your own coding agent already made on a branch, with the gates of `fix` (read-only for your repo; never commits, merges or pushes)")
     fc.add_argument("--repo", default=".")
     fc.add_argument("--plan", help="authorized repair plan from `fix-plan` (recommended): every gate setting comes from it and cannot be changed here")
     fc.add_argument("--plan-sha256", help="the plan fingerprint the user authorized; the plan file must hash to it")
@@ -232,7 +234,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     fcm.add_argument("--plan", required=True)
     fcm.add_argument("--plan-sha256")
     fcm.add_argument("-m", "--message", default="host-agent security patch")
-    vr = sub.add_parser("verify-repair", help="read-only: check that a fix or fix-check branch is exactly the patch that passed the gates (ledger, report, recomputed diff, branch not moved)")
+    vr = sub.add_parser("verify-repair", help="RESTRICTED (H-05: same-user consistency check, not tamper-proof; human review required) read-only: check that a fix or fix-check branch is exactly the patch that passed the gates (ledger, report, recomputed diff, branch not moved)")
     vr.add_argument("report", help="fix-report.json or fix-check/fix-check-report.json")
     vr.add_argument("--repo", default=".")
     vr.add_argument("--key-file", help="ledger MAC key file; without it only the hash chain is checked")
@@ -275,14 +277,14 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ve.add_argument("--key-file")
     ve.add_argument("--register-use", action="store_true", help="bind the record to this finding in a persistent registry so it cannot be reused for another finding, even from another process")
     ve.add_argument("--require-review", action="store_true", help="also require a signed approval of the exact test by an independent reviewer")
-    bd = sub.add_parser("bind-evidence", help="trusted command: sign a binding of one verified evidence record to a standard requirement, scope and assessment (relation 'violates' only; the evidence record is not modified)")
+    bd = sub.add_parser("bind-evidence", help="RESTRICTED command (H-05: the key is readable by the agent's OS user; not tamper-proof): sign a binding of one verified evidence record to a standard requirement, scope and assessment (relation 'violates' only; the evidence record is not modified)")
     bd.add_argument("--store", required=True); bd.add_argument("--run-id", required=True); bd.add_argument("--evidence-id", required=True); bd.add_argument("--key-file", required=True)
     for _n in ("standard-id", "standard-version", "requirement-id", "scope", "expected-outcome", "assessment-id"):
         bd.add_argument("--" + _n, required=True)
     bd.add_argument("--relation", default="violates")
-    sr = sub.add_parser("sign-run-metadata", help="trusted command: authenticate an orchestrator run-metadata.json with the evidence key")
+    sr = sub.add_parser("sign-run-metadata", help="RESTRICTED command (H-05: the key is readable by the agent's OS user; not tamper-proof): authenticate an orchestrator run-metadata.json with the evidence key")
     sr.add_argument("file"); sr.add_argument("--key-file", required=True)
-    at = sub.add_parser("approve-test", help="trusted command: sign a review approval for one reproduction test (reviewer must differ from the discoverer)")
+    at = sub.add_parser("approve-test", help="RESTRICTED command (H-05: the key is readable by the agent's OS user; not tamper-proof): sign a review approval for one reproduction test (reviewer must differ from the discoverer)")
     at.add_argument("--store", required=True); at.add_argument("--repo", default="."); at.add_argument("--run-id", required=True)
     at.add_argument("--run-metadata", default="", help="run-metadata.json: bind the reviewer to a real validator invocation in the orchestrator log")
     at.add_argument("--discovered-invocation-id", default="")
@@ -347,13 +349,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ar.add_argument("--agent-network", default="none", help="docker network for the agent: 'none' or an INTERNAL network that only reaches your egress proxy")
     ar.add_argument("--protect", action="append", default=[], help="host path the agent must never see (evidence store, key file); repeatable")
     ar.add_argument("--key-file", help="evidence key: signs run-metadata.json so approvals can bind to its invocation records")
-    oc = sub.add_parser("orchestrate", help="deterministic unit-review orchestrator: plan units and review packets, estimate, run read-only reviewers in parallel "
+    oc = sub.add_parser("orchestrate", help="deterministic unit-review orchestrator: plan units and review packets, estimate (experimental, unverified; not for budget authorization), run read-only reviewers in parallel "
                         "(codex adapter) or hand packets to the host agent's own reviewers (dispatch/ingest), independent critic, advanced passes, report. "
                         "Missing, failed or malformed reviewer output is never clean; agents never confirm")
     oc.add_argument("action", choices=["advise", "plan", "estimate", "authorize", "run", "dispatch", "ingest", "passes", "report", "drift", "gate"])
     oc.add_argument("--invocations", type=int, help="authorize: hard cap on agent invocations for this orchestration (never exceeded without a new authorization)")
     oc.add_argument("--second-limit", type=int, help="passes: at most this many ranked second-pass units")
-    oc.add_argument("--isolation", default="trusted-host", choices=["trusted-host", "os-sandbox"], help="run: os-sandbox wraps the reviewer CLI in a kernel-enforced macOS Seatbelt profile (ORCH-1)")
+    oc.add_argument("--isolation", default="trusted-host", choices=["trusted-host", "os-sandbox"], help="run: os-sandbox, RESTRICTED: wraps the reviewer CLI in a kernel-enforced macOS Seatbelt profile (ORCH-1); not complete isolation (see reviewiso.RESTRICTIONS); use a container where isolation is required")
     oc.add_argument("--require-isolation", action="store_true", help="refuse any reviewer that is not independently isolated (fail closed); host-dispatch is refused")
     oc.add_argument("--repo", default=".")
     oc.add_argument("--out", default="", help="orchestration state directory (orchestration.json, dispatch/, REPORT.md); not used by advise")
@@ -418,7 +420,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     d.add_argument("--json", action="store_true"); d.add_argument("--home"); d.add_argument("--repo")
     pr = sub.add_parser("profile", help="read-only project profile and a proposed fix configuration with stated assumptions (runs nothing)")
     pr.add_argument("--json", action="store_true"); pr.add_argument("--repo", default=".")
-    rn = sub.add_parser("runner", help="TRUSTED EXTERNAL VERIFICATION RUNNER, started by the owner in the owner's terminal (docs/security/TRUSTED_RUNNER_THREAT_MODEL.md): "
+    rn = sub.add_parser("runner", help="RESTRICTED VERIFICATION RUNNER (H-05: not tamper-proof while it runs as the agent's OS user), started by the owner in the owner's terminal (docs/security/TRUSTED_RUNNER_THREAT_MODEL.md): "
                         "serves allow-listed verification requests from a spool; `verify` checks the audit log and results")
     rn.add_argument("action", choices=["serve", "verify"])
     rn.add_argument("--repo"); rn.add_argument("--spool"); rn.add_argument("--evidence-dir", required=True); rn.add_argument("--key-file", required=True)
@@ -432,6 +434,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
     n.add_argument("--root")
     _common(g)
     a = ap.parse_args(argv)
+    if a.mode == "report":
+        from .reportrender import run as _report
+        return _report(a)
     if a.mode == "profile":
         from .profile import run as _profile
         return _profile(["--repo", a.repo] + (["--json"] if a.json else []))
@@ -893,7 +898,7 @@ def _main_rest(a, ap) -> int:
     if a.mode == "verify-evidence":
         from . import evidence as E
         v = E.verify_evidence(a.evidence_id, a.store, a.repo, a.run_id, a.fingerprint, strict=a.strict, key=E.load_key(a.key_file), require_review=a.require_review, register=a.register_use)
-        print("VERIFIED" if v.ok else "REJECTED: " + "; ".join(v.reasons))
+        print("EVIDENCE RECORD CONSISTENT (confirmation gates pass; key readable by the same OS user, not tamper-proof (H-05); human review required)" if v.ok else "REJECTED: " + "; ".join(v.reasons))
         return 0 if v.ok else 3
     if a.mode == "sign-run-metadata":
         from . import evidence as E
@@ -1005,7 +1010,7 @@ def _main_rest(a, ap) -> int:
         try:
             if a.action == "verify":
                 ok, probs = RN.verify_audit(a.evidence_dir, E.load_key(a.key_file), a.expect_head)
-                print("runner evidence intact (audit chain and result MACs verified)" if ok else "runner evidence FAILED verification: " + "; ".join(probs[:10]))
+                print("runner evidence intact under the key (audit chain and result MACs match the key; same-user check, not tamper-proof (H-05); human review required)" if ok else "runner evidence FAILED verification: " + "; ".join(probs[:10]))
                 return 0 if ok else 3
             if not (a.repo and a.spool and a.plan_file and a.base and a.approved_plan):
                 print("alharazin-security: error: runner serve needs --repo, --spool, --plan-file, --base and --approved-plan", file=sys.stderr)

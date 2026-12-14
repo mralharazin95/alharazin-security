@@ -1340,7 +1340,7 @@ def report(state: Dict) -> str:
           f"{inv['host_reported']} host-reported, {inv['simulated']} simulated.", ""]
     from . import budget as B
     est, mea, by = state.get("estimate") or {}, measured(state), B.measured_by_stage(state)
-    L += ["## Estimate vs measured (estimate made before the run; quota separate)", "", "| stage | min | expected | max | measured |", "|---|---|---|---|---|"]
+    L += ["## Estimate vs measured (estimate made before the run; quota separate)", "", f"Estimate: {B.EXPERIMENTAL_LABEL}.", "", "| stage | min | expected | max | measured |", "|---|---|---|---|---|"]
     for name, v in (est.get("stages") or {}).items():
         L.append(f"| {name} | {v['min']} | {v['expected']} | {v['max']} | {by.get(name, 0)} |")
     tot = est.get("invocations") or {}
@@ -1352,9 +1352,8 @@ def report(state: Dict) -> str:
     for e in state["log"]:
         if e.get("invocation_id") or str(e.get("provenance", "")).startswith("host-reported"):
             iso[e.get("isolation_class") or "trusted-host"] = iso.get(e.get("isolation_class") or "trusted-host", 0) + 1
-    words = {"os-sandbox": "os-sandbox, RESTRICTED (macOS Seatbelt, deny-by-default files, kernel-enforced; context inline; not complete isolation: "
-                           "path metadata visible, network by port not host, the CLI's credential directory exposed, no memory limit, setsid "
-                           "descendants not contained)",
+    from . import reviewiso as RI
+    words = {"os-sandbox": "os-sandbox, RESTRICTED (macOS Seatbelt, deny-by-default files, kernel-enforced; not complete isolation: " + "; ".join(RI.RESTRICTIONS) + ")",
              "container": "container (pinned image, read-only mount, no network)",
              "trusted-host": "TRUSTED-HOST (the controller's user, the user's HOME and login state, the CLI's own sandbox): not OS isolation"}
     iso_line = ("- reviewer isolation, from the invocation records (codex-ver1 M-09): " +
@@ -1377,6 +1376,8 @@ def advice_text(state: Dict) -> str:
     lines = [f"I would review {n_sel} part(s) of this project ({e['profile']} depth; languages: {langs}).",
              f"That takes about {inv['expected']} agent run(s) (between {inv['min']} and {inv['max']}), roughly {wall['expected']} minutes "
              f"with {e['parallel']} at a time (between {wall['min']} and {wall['max']})."]
+    from . import budget as B
+    lines.append(f"Estimate status: {B.EXPERIMENTAL_LABEL}.")
     if not e["calibration"]["validated"]:
         lines.append("These are estimates; the estimator is not yet validated on independent projects.")
     if inc:

@@ -26,6 +26,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -45,6 +46,25 @@ R_NO_OUTCOME_LINE = "collected stdout does not contain the expected outcome line
 R_APPROVAL_MISMATCH = "review approval does not match the evidence"
 R_TREE_INCOMPLETE = "source-tree attestation is incomplete (truncated or unreadable files)"
 MAX_OUTPUT = 1 << 20
+# H-05 (PARITY_MATRIX_VER2 round 3, rows 40/42/43 FV->P; release gate G5): the controller, the verifier and the coding agent run as the same OS
+# user, so a hostile same-user agent can read the MAC/evidence key and forge a passing verdict, ledger or record. Until the identity separation
+# is built into the product, every trusted-verification output carries this field and this line. One definition, used everywhere.
+SAME_USER_TRUST = {"level": "same-user-restricted",
+                   "reason": "H-05: controller, verifier and coding agent run as the same OS user; a hostile same-user agent can read the "
+                             "MAC/evidence key and forge this result"}
+SAME_USER_NOTE = ("scoped check, not tamper-proof verification: a hostile agent running as the same OS user could forge this result (H-05); "
+                  "human review required")
+
+
+def trust() -> Dict:
+    return dict(SAME_USER_TRUST)
+
+
+def same_user_notice() -> None:
+    """The human line for commands whose console output is a bare id or status: written to stderr, so stdout stays parseable."""
+    print("alharazin-security: RESTRICTED: " + SAME_USER_NOTE, file=sys.stderr)
+
+
 # argv[0] values the controller accepts; the test path is always a separate, validated argument
 ALLOWED_RUNNERS = {
     "python": ["python"],
@@ -452,9 +472,11 @@ def sign_run_metadata(path: str, key: bytes) -> None:
     with open(path, encoding="utf-8") as fh:
         meta = json.load(fh)
     meta.pop("signature", None)
+    meta["trust"] = trust()
     meta["signature"] = sign(meta, key)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2, sort_keys=True)
+    same_user_notice()
 
 
 def _bind_invocation(run_metadata: str, invocation_id: str, discovered_invocation_id: str, key: Optional[bytes] = None,
@@ -504,10 +526,11 @@ def create_approval(store: str, key: bytes, repo: str, run_id: str, fingerprint:
         binding = _bind_invocation(run_metadata, invocation_id, discovered_invocation_id, key, fingerprint, th)
     rec = {"schema": APPROVAL_SCHEMA, **binding, "audit_run_id": run_id, "finding_fingerprint": fingerprint, "test_file": test_file,
            "test_file_hash": th, "commit_sha": git_head(os.path.realpath(repo)), "reviewer_id": reviewer_id, "discovered_by": discovered_by,
-           "invocation_id": invocation_id, "approved_at": _now()}
+           "invocation_id": invocation_id, "approved_at": _now(), "trust": trust()}
     rec["signature"] = sign(rec, key)
     os.makedirs(os.path.join(store, "approvals"), mode=0o755, exist_ok=True)
     _write_file(approval_path(store, th, fingerprint), json.dumps(rec, indent=2, sort_keys=True).encode())
+    same_user_notice()
     return rec
 
 
@@ -580,10 +603,11 @@ def create_binding(store: str, key: bytes, evidence_id: str, run_id: str, **fiel
         raise PermissionError("evidence belongs to a different audit run")
     rec = {"schema": BINDING_SCHEMA, "binding_id": "bind-" + os.urandom(8).hex(), "evidence_id": evidence_id, "evidence_digest": evidence_digest(store_real, evidence_id),
            "audit_run_id": run_id, "finding_fingerprint": er.get("finding_fingerprint"), "observed_outcome": er.get("observed_outcome"),
-           **{k: fields[k] for k in _BIND_FIELDS}, "created_at": _now()}
+           **{k: fields[k] for k in _BIND_FIELDS}, "created_at": _now(), "trust": trust()}
     rec["signature"] = sign(rec, key)
     os.makedirs(os.path.join(store_real, "bindings"), mode=0o755, exist_ok=True)
     _write_file(binding_path(store_real, rec["binding_id"]), json.dumps(rec, indent=2, sort_keys=True).encode())
+    same_user_notice()
     return rec
 
 

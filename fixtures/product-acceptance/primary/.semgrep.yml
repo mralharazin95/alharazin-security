@@ -1,0 +1,12 @@
+rules:
+  - id: sql-text-built-with-string-formatting
+    languages: [python]
+    severity: ERROR
+    message: SQL text is built with string formatting; pass values as bound parameters instead.
+    metadata:
+      cwe: "CWE-89"
+    pattern-either:
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("...".format(...), ...)
+      - pattern: $DB.execute("..." + $X, ...)

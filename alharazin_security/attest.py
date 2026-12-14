@@ -85,7 +85,8 @@ def issue(res: dict, cfg, repo: str, run_id: str, fingerprints: List[str], prote
            "mutation": {"checked": bool(rounds) and all(r.get("mutation_check") is True for r in rounds), "label": res.get("evidence_label")},
            "fresh_checkout": {"verified": bool(rounds) and all(r.get("clean_checkout") is True for r in rounds)},
            "gates": {g: bool(getattr(cfg, g, False)) for g in ("clean_verify", "revert_check", "noise_check", "playbook_gate")},
-           "ledger_head": _ledger_head(led), "executor": {"id": executor_id, "policy": policy or {}}}
+           "ledger_head": _ledger_head(led), "executor": {"id": executor_id, "policy": policy or {}},
+           "trust": E.trust()}                         # H-05 (G5): signer and agent share an OS user; the MAC does not stop a same-user forger
     att["signature"] = E.sign(att, key)
     os.makedirs(out_dir, exist_ok=True)
     p = os.path.join(out_dir, f"repair-attestation-{att['nonce'][:12]}.json")

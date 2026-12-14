@@ -1,0 +1,453 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Alharazin Security",
+          "version": "0.4.0",
+          "rules": [
+            {
+              "id": "secrets/CWE-798",
+              "name": "secrets/CWE-798",
+              "shortDescription": {
+                "text": "secrets/CWE-798"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-798"
+                ]
+              }
+            },
+            {
+              "id": "sast/CWE-89",
+              "name": "sast/CWE-89",
+              "shortDescription": {
+                "text": "sast/CWE-89"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-89"
+                ]
+              }
+            },
+            {
+              "id": "sast/CWE-79",
+              "name": "sast/CWE-79",
+              "shortDescription": {
+                "text": "sast/CWE-79"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-79"
+                ]
+              }
+            },
+            {
+              "id": "sast/CWE-330",
+              "name": "sast/CWE-330",
+              "shortDescription": {
+                "text": "sast/CWE-330"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-330"
+                ]
+              }
+            },
+            {
+              "id": "sast/CWE-1104",
+              "name": "sast/CWE-1104",
+              "shortDescription": {
+                "text": "sast/CWE-1104"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-1104"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "originalUriBaseIds": {
+        "SRCROOT": {
+          "description": {
+            "text": "repository root (paths are repository-relative)"
+          }
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "partial: Areas with no successful scanner: dependencies. 1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean."
+              }
+            }
+          ]
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "secrets/CWE-798",
+          "level": "error",
+          "message": {
+            "text": "Hard-coded credential in configuration.. Hard-coded credential in configuration."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "dd0e6af19bbd9069c29bb46b43465476"
+          },
+          "properties": {
+            "alharazin_finding_id": "f2cred0002",
+            "severity": "critical",
+            "confidence": "confirmed",
+            "evidence_status": "documented",
+            "evidence_refs": [
+              "EV-0001-fixture"
+            ],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
+              "status": "open",
+              "approval_scope": null,
+              "changed_locations": [],
+              "notes": null
+            },
+            "verification": {
+              "status": "not_run",
+              "scope": "",
+              "scanners": [],
+              "tests": [],
+              "human_review_required": true
+            },
+            "drift_state": "persistent",
+            "security-severity": "9.5",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "config/settings.py",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 4,
+                  "endLine": 4
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "sast/CWE-89",
+          "level": "error",
+          "message": {
+            "text": "Query built from request data.. Query built from request data."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "250f99aee057f16ca9021e0007f753dc"
+          },
+          "properties": {
+            "alharazin_finding_id": "f1sqli0001",
+            "severity": "high",
+            "confidence": "needs_validation",
+            "evidence_status": "missing",
+            "evidence_refs": [],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
+              "status": "corrected",
+              "approval_scope": "Authorized repair plan abababababababab",
+              "changed_locations": [
+                "app/db.py"
+              ],
+              "notes": null
+            },
+            "verification": {
+              "status": "passed_scoped",
+              "scope": "REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.",
+              "scanners": [
+                {
+                  "name": "semgrep 1.99.0 ruleset r1",
+                  "version": "1.99.0",
+                  "result": "absent under scanner"
+                }
+              ],
+              "tests": [
+                {
+                  "name": "project test command",
+                  "result": "pass"
+                },
+                {
+                  "name": "security test(s)",
+                  "result": "pass"
+                }
+              ],
+              "human_review_required": true
+            },
+            "drift_state": "persistent",
+            "security-severity": "8.0",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/db.py",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 12,
+                  "endLine": 12
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "sast/CWE-79",
+          "level": "warning",
+          "message": {
+            "text": "Order note rendered without escaping.. Order note rendered without escaping."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "91639edb3d6129b8dc6713dbc6055361"
+          },
+          "properties": {
+            "alharazin_finding_id": "f3xss00003",
+            "severity": "medium",
+            "confidence": "needs_validation",
+            "evidence_status": "missing",
+            "evidence_refs": [],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
+              "status": "open",
+              "approval_scope": null,
+              "changed_locations": [],
+              "notes": null
+            },
+            "verification": {
+              "status": "not_run",
+              "scope": "",
+              "scanners": [],
+              "tests": [],
+              "human_review_required": true
+            },
+            "drift_state": "new",
+            "security-severity": "5.5",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "web/templates/order.html",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 31,
+                  "endLine": 31
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "sast/CWE-330",
+          "level": "note",
+          "message": {
+            "text": "Non-cryptographic random used for a reset code.. Non-cryptographic random used for a reset code."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "1da4957c3aca55e43f6403ddb8959d5a"
+          },
+          "properties": {
+            "alharazin_finding_id": "f4rand0004",
+            "severity": "low",
+            "confidence": "needs_validation",
+            "evidence_status": "missing",
+            "evidence_refs": [],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
+              "status": "open",
+              "approval_scope": null,
+              "changed_locations": [],
+              "notes": null
+            },
+            "verification": {
+              "status": "not_run",
+              "scope": "",
+              "scanners": [],
+              "tests": [],
+              "human_review_required": true
+            },
+            "drift_state": "new",
+            "security-severity": "3.0",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/tokens.py",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 8
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "sast/CWE-1104",
+          "level": "note",
+          "message": {
+            "text": "Unpinned dependency.. Unpinned dependency."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "346ea492f24e03600e0ebb8f56dd13de"
+          },
+          "properties": {
+            "alharazin_finding_id": "f5info0005",
+            "severity": "informational",
+            "confidence": "informational",
+            "evidence_status": "missing",
+            "evidence_refs": [],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
+              "status": "false_positive",
+              "approval_scope": null,
+              "changed_locations": [],
+              "notes": "Rejected by triage: pinned by the lock file"
+            },
+            "verification": {
+              "status": "not_run",
+              "scope": "",
+              "scanners": [],
+              "tests": [],
+              "human_review_required": true
+            },
+            "drift_state": "new",
+            "security-severity": "0.5",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "requirements.txt",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+        "report_schema": "alharazin-report/1",
+        "data_class": "demonstration",
+        "completion_status": "partial",
+        "headline": "5 finding(s) reported within the stated scope, 3 unresolved; assessment status: Partial.",
+        "counts": {
+          "total": 5,
+          "by_severity": {
+            "critical": 1,
+            "high": 1,
+            "medium": 1,
+            "low": 1,
+            "informational": 1
+          },
+          "by_confidence": {
+            "confirmed": 1,
+            "probable": 0,
+            "needs_validation": 3,
+            "informational": 1
+          },
+          "by_remediation": {
+            "open": 3,
+            "approved": 0,
+            "corrected": 1,
+            "accepted_risk": 0,
+            "false_positive": 1,
+            "not_applicable": 0
+          },
+          "unresolved": 3
+        },
+        "limitations": [
+          "Authorization, business-logic and design flaws (for example IDOR, missing access checks) are not detected by these scanners; they need human review or a dedicated audit.",
+          "Scanners report what their rules know. No finding means none that these rules report, not absence of vulnerabilities.",
+          "1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.",
+          "Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.",
+          "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter."
+        ],
+        "isolation": {
+          "mode": "os-sandbox",
+          "classification": "restricted",
+          "limitations": [
+            "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.",
+            "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+            "network is limited by port (TCP 443, DNS), not by destination host",
+            "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+            "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
+            "resource limits: CPU time, file size and open files only; no memory or process-count limit",
+            "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running"
+          ]
+        },
+        "security_drift": {
+          "method": "SDI",
+          "baseline": {
+            "label": "before",
+            "value": 16.25,
+            "finding_count": 3
+          },
+          "current": {
+            "label": "after",
+            "value": 15.5,
+            "finding_count": 4
+          },
+          "delta": -0.75,
+          "new": 2,
+          "persistent": 2,
+          "absent_under_scanner": 1,
+          "comparability": "comparable",
+          "comparability_notes": [
+            "SDI values are heuristic weighted scores, not a risk rating."
+          ]
+        },
+        "note": "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report.",
+        "demo_banner": "DEMONSTRATION DATA — not an assessment result"
+      }
+    }
+  ]
+}

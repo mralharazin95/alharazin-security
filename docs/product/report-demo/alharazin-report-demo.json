@@ -1,0 +1,408 @@
+{
+  "schema": "alharazin-report/1",
+  "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+  "generated_at": "2026-12-14T09:00:00Z",
+  "language": "en",
+  "data_class": "demonstration",
+  "product": {
+    "name": "Alharazin Security",
+    "slogan": "Audit. Fix. Verify. Protect.",
+    "version": "0.4.0",
+    "candidate_commit": null
+  },
+  "assessment": {
+    "title": "Security assessment and remediation report",
+    "date": "2026-12-14",
+    "project_name": "Orchard Lane Bakery (fictional)",
+    "project_version": null,
+    "repository_ref": "0123abcd4567",
+    "baseline_ref": "fedcba987654",
+    "authorized_scope": [
+      "."
+    ],
+    "excluded_scope": [
+      "vendor/legacy"
+    ],
+    "assessment_mode": "standard",
+    "host_platform": "unknown",
+    "completion_status": "partial",
+    "completion_detail": "Areas with no successful scanner: dependencies. 1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean."
+  },
+  "summary": {
+    "headline": "5 finding(s) reported within the stated scope, 3 unresolved; assessment status: Partial.",
+    "executive_summary": "This report covers the authorized scope listed under Assessment scope. 5 finding(s) were reported: 1 critical, 1 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 3 need validation. 3 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+    "counts": {
+      "total": 5,
+      "by_severity": {
+        "critical": 1,
+        "high": 1,
+        "medium": 1,
+        "low": 1,
+        "informational": 1
+      },
+      "by_confidence": {
+        "confirmed": 1,
+        "probable": 0,
+        "needs_validation": 3,
+        "informational": 1
+      },
+      "by_remediation": {
+        "open": 3,
+        "approved": 0,
+        "corrected": 1,
+        "accepted_risk": 0,
+        "false_positive": 1,
+        "not_applicable": 0
+      },
+      "unresolved": 3
+    },
+    "top_priorities": [
+      "f2cred0002",
+      "f3xss00003",
+      "f4rand0004"
+    ]
+  },
+  "findings": [
+    {
+      "id": "f2cred0002",
+      "title": "Hard-coded credential in configuration.",
+      "category": "secrets",
+      "cwe": [
+        "CWE-798"
+      ],
+      "severity": "critical",
+      "confidence": "confirmed",
+      "evidence_status": "documented",
+      "evidence_refs": [
+        "EV-0001-fixture"
+      ],
+      "description": "Hard-coded credential in configuration.",
+      "locations": [
+        {
+          "path": "config/settings.py",
+          "start_line": 4,
+          "end_line": 4,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "open",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": null
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "persistent"
+    },
+    {
+      "id": "f1sqli0001",
+      "title": "Query built from request data.",
+      "category": "sast",
+      "cwe": [
+        "CWE-89"
+      ],
+      "severity": "high",
+      "confidence": "needs_validation",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "Query built from request data.",
+      "locations": [
+        {
+          "path": "app/db.py",
+          "start_line": 12,
+          "end_line": 12,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "corrected",
+        "approval_scope": "Authorized repair plan abababababababab",
+        "changed_locations": [
+          "app/db.py"
+        ],
+        "notes": null
+      },
+      "verification": {
+        "status": "passed_scoped",
+        "scope": "REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.",
+        "scanners": [
+          {
+            "name": "semgrep 1.99.0 ruleset r1",
+            "version": "1.99.0",
+            "result": "absent under scanner"
+          }
+        ],
+        "tests": [
+          {
+            "name": "project test command",
+            "result": "pass"
+          },
+          {
+            "name": "security test(s)",
+            "result": "pass"
+          }
+        ],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "persistent"
+    },
+    {
+      "id": "f3xss00003",
+      "title": "Order note rendered without escaping.",
+      "category": "sast",
+      "cwe": [
+        "CWE-79"
+      ],
+      "severity": "medium",
+      "confidence": "needs_validation",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "Order note rendered without escaping.",
+      "locations": [
+        {
+          "path": "web/templates/order.html",
+          "start_line": 31,
+          "end_line": 31,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "open",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": null
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "new"
+    },
+    {
+      "id": "f4rand0004",
+      "title": "Non-cryptographic random used for a reset code.",
+      "category": "sast",
+      "cwe": [
+        "CWE-330"
+      ],
+      "severity": "low",
+      "confidence": "needs_validation",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "Non-cryptographic random used for a reset code.",
+      "locations": [
+        {
+          "path": "app/tokens.py",
+          "start_line": 8,
+          "end_line": 8,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "open",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": null
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "new"
+    },
+    {
+      "id": "f5info0005",
+      "title": "Unpinned dependency.",
+      "category": "sast",
+      "cwe": [
+        "CWE-1104"
+      ],
+      "severity": "informational",
+      "confidence": "informational",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "Unpinned dependency.",
+      "locations": [
+        {
+          "path": "requirements.txt",
+          "start_line": null,
+          "end_line": null,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "false_positive",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": "Rejected by triage: pinned by the lock file"
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "new"
+    }
+  ],
+  "coverage": {
+    "units_total": 5,
+    "units_completed": 3,
+    "units_failed": 0,
+    "units_skipped": 1,
+    "scanners": [
+      {
+        "name": "semgrep",
+        "version": "1.99.0",
+        "scope": ".",
+        "status": "complete"
+      }
+    ],
+    "checked_areas": [
+      "sast"
+    ],
+    "unchecked_areas": [
+      "no dependencies scanner ran successfully"
+    ],
+    "limitations": [
+      "Authorization, business-logic and design flaws (for example IDOR, missing access checks) are not detected by these scanners; they need human review or a dedicated audit.",
+      "Scanners report what their rules know. No finding means none that these rules report, not absence of vulnerabilities.",
+      "1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.",
+      "Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.",
+      "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter."
+    ],
+    "isolation": {
+      "mode": "os-sandbox",
+      "classification": "restricted",
+      "limitations": [
+        "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.",
+        "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+        "network is limited by port (TCP 443, DNS), not by destination host",
+        "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+        "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
+        "resource limits: CPU time, file size and open files only; no memory or process-count limit",
+        "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running"
+      ]
+    }
+  },
+  "security_drift": {
+    "method": "SDI",
+    "baseline": {
+      "label": "before",
+      "value": 16.25,
+      "finding_count": 3
+    },
+    "current": {
+      "label": "after",
+      "value": 15.5,
+      "finding_count": 4
+    },
+    "delta": -0.75,
+    "new": 2,
+    "persistent": 2,
+    "absent_under_scanner": 1,
+    "comparability": "comparable",
+    "comparability_notes": [
+      "SDI values are heuristic weighted scores, not a risk rating."
+    ]
+  },
+  "recommendations": [
+    {
+      "priority": 1,
+      "title": "Address 1 secrets finding(s) (CWE-798)",
+      "rationale": "Highest severity Critical; confidence Confirmed. Apply the recommended correction, then re-run the scoped checks; human review required.",
+      "finding_ids": [
+        "f2cred0002"
+      ],
+      "effort": "unknown"
+    },
+    {
+      "priority": 2,
+      "title": "Address 1 sast finding(s) (CWE-79)",
+      "rationale": "Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
+      "finding_ids": [
+        "f3xss00003"
+      ],
+      "effort": "unknown"
+    },
+    {
+      "priority": 3,
+      "title": "Address 1 sast finding(s) (CWE-330)",
+      "rationale": "Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
+      "finding_ids": [
+        "f4rand0004"
+      ],
+      "effort": "unknown"
+    }
+  ],
+  "appendix": {
+    "methodology": "Findings come from the scanners and reviews listed under Coverage. Scanner output alone never makes a finding confirmed; confirmed requires a documented evidence record. Remediation results are scoped repair-gate checks. The Security Drift Index compares heuristic weighted scores of two scans and is only comparable when scanner, version, rules and scope match.",
+    "evidence_index": [
+      {
+        "id": "EV-0001-fixture",
+        "kind": "evidence-record",
+        "redacted_ref": "EV-0001-fixture"
+      }
+    ],
+    "glossary": [
+      {
+        "term": "Severity",
+        "definition": "How harmful the weakness could be if exploitable; separate from confidence."
+      },
+      {
+        "term": "Confidence",
+        "definition": "How strongly the finding is supported. Confirmed requires a documented evidence record."
+      },
+      {
+        "term": "Repair gate",
+        "definition": "Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict."
+      },
+      {
+        "term": "Absent under scanner",
+        "definition": "The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone."
+      },
+      {
+        "term": "Security Drift Index (SDI)",
+        "definition": "Difference between heuristic weighted finding scores of two comparable scans."
+      }
+    ]
+  },
+  "redaction": {
+    "applied": true,
+    "rules_version": "alharazin-redact/1",
+    "redacted_field_count": 0
+  }
+}

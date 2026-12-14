@@ -1,0 +1,589 @@
+"""Canonical report model (schema alharazin-report/1, docs/product/REPORTING_SPEC.md): built once from existing outputs (sdi-findings/1
+findings.json, an optional baseline findings.json, an optional fix-check report, an optional sdi-coverage-ledger/1), redacted, validated,
+and then projected to HTML, PDF, Markdown, JSON and SARIF by reportrender. Renderers never recompute or upgrade anything; counts come from
+`derive_counts` only and a mismatch refuses the model. Stdlib only."""
+from __future__ import annotations
+
+import copy
+import datetime
+import getpass
+import json
+import os
+import re
+import socket
+import uuid
+from typing import Dict, Iterable, List, Optional
+
+from . import __version__
+
+SCHEMA_ID = "alharazin-report/1"
+RULES_VERSION = "alharazin-redact/1"
+PRODUCT = {"name": "Alharazin Security", "slogan": "Audit. Fix. Verify. Protect."}
+SEVERITIES = ("critical", "high", "medium", "low", "informational")
+CONFIDENCES = ("confirmed", "probable", "needs_validation", "informational")
+REMEDIATIONS = ("open", "approved", "corrected", "accepted_risk", "false_positive", "not_applicable")
+UNRESOLVED = ("open", "approved")
+_SEV = {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low", "INFO": "informational"}
+_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+_SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "data", "report_schema.json")
+
+
+class ReportError(ValueError):
+    """The model is invalid, mixes data classes, or redaction failed: nothing is rendered."""
+
+
+# ------------------------------------------------------------------ labels (en / ar); technical data stays as recorded
+T = {
+    "en": {
+        "title": "Security assessment and remediation report",
+        "demo_banner": "DEMONSTRATION DATA — not an assessment result",
+        "empty": "No findings were reported within the stated scope and coverage. Unchecked areas are listed under Coverage and limitations.",
+        "none_unresolved": "None in this scoped assessment.",
+        "not_measured": "not measured",
+        "not_comparable": "Not comparable: this difference is not evidence of improvement or regression.",
+        "h05": "Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are "
+               "scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.",
+        "sandbox": "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container "
+                   "workflow where they matter.",
+        "container": "Container isolation was reported by the run; this report did not independently verify it.",
+        "host": "The coding agent ran on the host and was not isolated by Alharazin Security.",
+        "score_note": "SDI values are heuristic weighted scores, not a risk rating.",
+        "partial_units": "{n} coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean.",
+        "headline_empty": "No findings reported within the stated scope; assessment status: {status}.",
+        "headline": "{total} finding(s) reported within the stated scope, {unresolved} unresolved; assessment status: {status}.",
+        "exec": ("This report covers the authorized scope listed under Assessment scope. {total} finding(s) were reported: {crit} critical, {high} high, "
+                 "{med} medium, {low} low, {info} informational. {confirmed} confirmed with documented evidence; {nv} need validation. "
+                 "{unresolved} remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations."),
+        "complete": "All requested scanners ran and no coverage unit remains open. This does not mean the project is free of defects.",
+        "failed_tools": "Scanner(s) that did not complete: {x}. Missing results are not evidence of no findings.",
+        "required_missing": "Required scanner(s) missing: {x}.",
+        "cat_missing": "Areas with no successful scanner: {x}.",
+        "no_tools": "No scanner completed successfully.",
+        "rec_title": "Address {n} {category} finding(s){cwe}",
+        "rec_rationale": "Highest severity {sev}; confidence {conf}. Apply the recommended correction, then re-run the scoped checks; human review required.",
+        "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+        "fix_generic": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+        "method": ("Findings come from the scanners and reviews listed under Coverage. Scanner output alone never makes a finding confirmed; confirmed requires "
+                   "a documented evidence record. Remediation results are scoped repair-gate checks. The Security Drift Index compares heuristic weighted "
+                   "scores of two scans and is only comparable when scanner, version, rules and scope match."),
+        "absent": "Absent under scanner {s}, tests passing, human review required.",
+        "approval": "Authorized repair plan {p}",
+        "gate_failed": "Repair gate rejected the patch: {x}",
+        "fp_note": "Rejected by triage: {x}",
+        "file_downgrade": "Confirmed status was not re-verified in this process; shown as needs validation (same boundary as sarif-export).",
+        "baseline_none": "No baseline supplied.",
+        "scope_changed": "Scan scope changed ({a} -> {b}).",
+        "before": "before", "after": "after",
+    },
+    "ar": {
+        "title": "تقرير التقييم الأمني والمعالجة",
+        "demo_banner": "بيانات توضيحية — ليست نتيجة تقييم (DEMONSTRATION DATA — not an assessment result)",
+        "empty": "لم تُسجَّل أي نتائج ضمن النطاق والتغطية المذكورين. المناطق غير المفحوصة مدرجة في قسم التغطية والقيود.",
+        "none_unresolved": "لا شيء في هذا التقييم محدد النطاق.",
+        "not_measured": "غير مقيس",
+        "not_comparable": "غير قابل للمقارنة: هذا الفرق ليس دليلاً على تحسّن أو تراجع.",
+        "h05": "التحقق الموثوق (H-05) مقيَّد: النموذج الأولي H-05 ليس حلاً إنتاجياً متكاملاً. نتائج بوابة الإصلاح فحوص محددة النطاق، وليست تحققاً "
+               "مقاوماً للعبث في مواجهة وكيل معادٍ يعمل بصلاحيات المستخدم نفسه. المراجعة البشرية مطلوبة.",
+        "sandbox": "عزل os-sandbox على macOS مقيَّد (RESTRICTED) وليس عزلاً كاملاً بسبب القيود المسماة أدناه؛ استخدم مسار الحاويات حيث تهم هذه القيود.",
+        "container": "أبلغ التشغيل عن عزل بالحاويات؛ لم يتحقق هذا التقرير من ذلك بشكل مستقل.",
+        "host": "عمل وكيل البرمجة على الجهاز المضيف ولم تعزله Alharazin Security.",
+        "score_note": "قيم SDI درجات موزونة تقديرية، وليست تصنيفاً للمخاطر.",
+        "partial_units": "{n} وحدة تغطية مخطط لها أو قيد التنفيذ أو محجوبة أو مؤجلة ولم تُراجَع؛ ولا تُعرض على أنها سليمة.",
+        "headline_empty": "لم تُسجَّل نتائج ضمن النطاق المذكور؛ حالة التقييم: {status}.",
+        "headline": "{total} نتيجة ضمن النطاق المذكور، منها {unresolved} غير معالجة؛ حالة التقييم: {status}.",
+        "exec": ("يغطي هذا التقرير النطاق المصرَّح به المذكور في قسم نطاق التقييم. سُجِّلت {total} نتيجة: {crit} حرجة، {high} مرتفعة، {med} متوسطة، "
+                 "{low} منخفضة، {info} معلوماتية. {confirmed} مؤكدة بدليل موثق؛ {nv} تحتاج إلى تحقق. {unresolved} ما زالت غير معالجة. "
+                 "غياب النتيجة ليس دليلاً على عدم وجودها؛ راجع قسم التغطية والقيود."),
+        "complete": "عملت كل الماسحات المطلوبة ولم تبقَ وحدة تغطية مفتوحة. هذا لا يعني أن المشروع خالٍ من العيوب.",
+        "failed_tools": "ماسحات لم تكتمل: {x}. غياب نتائجها ليس دليلاً على عدم وجود نتائج.",
+        "required_missing": "ماسحات مطلوبة غير متوفرة: {x}.",
+        "cat_missing": "مجالات لم يعمل فيها أي ماسح بنجاح: {x}.",
+        "no_tools": "لم يكتمل أي ماسح بنجاح.",
+        "rec_title": "معالجة {n} نتيجة من فئة {category}{cwe}",
+        "rec_rationale": "أعلى خطورة: {sev}؛ الثقة: {conf}. طبّق التصحيح الموصى به ثم أعد تشغيل الفحوص محددة النطاق؛ المراجعة البشرية مطلوبة.",
+        "impact": "إذا كان قابلاً للاستغلال فقد يؤثر هذا الضعف على السرية أو السلامة أو التوفر داخل المكوّن المتأثر. الأثر غير مؤكد حتى يتم التحقق.",
+        "fix_generic": "راجع الموضع المذكور، وطبّق التصحيح الذي توصي به القاعدة، وأضف اختبار انحدار.",
+        "method": ("تأتي النتائج من الماسحات والمراجعات المذكورة في قسم التغطية. مخرجات الماسح وحدها لا تجعل النتيجة مؤكدة؛ التأكيد يتطلب سجل دليل موثقاً. "
+                   "نتائج المعالجة فحوص بوابة إصلاح محددة النطاق. يقارن مؤشر الانجراف الأمني درجات موزونة تقديرية لفحصين، ولا تصح المقارنة إلا عند تطابق "
+                   "الماسح وإصداره وقواعده ونطاقه."),
+        "absent": "غائب تحت الماسح {s}، والاختبارات ناجحة، والمراجعة البشرية مطلوبة.",
+        "approval": "خطة إصلاح مصرَّح بها {p}",
+        "gate_failed": "رفضت بوابة الإصلاح التعديل: {x}",
+        "fp_note": "رُفض عند الفرز: {x}",
+        "file_downgrade": "لم يُعَد التحقق من حالة التأكيد في هذه العملية؛ تُعرض كـ«يحتاج إلى تحقق» (الحد نفسه المستخدم في sarif-export).",
+        "baseline_none": "لم يُقدَّم خط أساس.",
+        "scope_changed": "تغيّر نطاق الفحص ({a} -> {b}).",
+        "before": "قبل", "after": "بعد",
+    },
+}
+ENUM = {
+    "en": {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "informational": "Informational",
+           "confirmed": "Confirmed", "probable": "Probable", "needs_validation": "Needs validation",
+           "documented": "Documented", "partial": "Partial", "missing": "Missing", "not_applicable": "Not applicable",
+           "open": "Open", "approved": "Approved for repair", "corrected": "Corrected (scoped)", "accepted_risk": "Accepted risk",
+           "false_positive": "False positive", "not_run": "Not run", "passed_scoped": "Passed (scoped)", "failed": "Failed",
+           "inconclusive": "Inconclusive", "complete": "Complete", "refused": "Refused", "budget_exhausted": "Budget exhausted",
+           "new": "New", "persistent": "Persistent", "absent_under_scanner": "Absent under scanner", "reopened": "Reopened", "unknown": "Unknown",
+           "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (independently)", "restricted": "RESTRICTED",
+           "unverified": "Unverified", "actual": "Actual results", "demonstration": "Demonstration data",
+           "pass": "pass", "fail": "fail", "skipped": "skipped"},
+    "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
+           "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
+           "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
+           "open": "مفتوح", "approved": "معتمد للإصلاح", "corrected": "مُصحَّح (محدد النطاق)", "accepted_risk": "خطر مقبول",
+           "false_positive": "إيجابي كاذب", "not_run": "لم يُشغَّل", "passed_scoped": "نجح (محدد النطاق)", "failed": "فشل",
+           "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "استُنفدت الميزانية",
+           "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غائب تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
+           "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (بشكل مستقل)", "restricted": "مقيَّد (RESTRICTED)",
+           "unverified": "غير متحقَّق منه", "actual": "نتائج فعلية", "demonstration": "بيانات توضيحية",
+           "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي"},
+}
+
+
+def label(lang: str, value) -> str:
+    return ENUM[lang].get(str(value), str(value))
+
+
+# ------------------------------------------------------------------ counts: the ONE function every format uses
+def derive_counts(findings: List[dict]) -> dict:
+    c = {"total": len(findings), "by_severity": {s: 0 for s in SEVERITIES}, "by_confidence": {s: 0 for s in CONFIDENCES},
+         "by_remediation": {s: 0 for s in REMEDIATIONS}, "unresolved": 0}
+    for f in findings:
+        c["by_severity"][f["severity"]] += 1
+        c["by_confidence"][f["confidence"]] += 1
+        c["by_remediation"][f["remediation"]["status"]] += 1
+        c["unresolved"] += f["remediation"]["status"] in UNRESOLVED
+    return c
+
+
+# ------------------------------------------------------------------ redaction
+_HOMEISH = r"(?<![\w.~\-/])(?:/(?:Users|home|root|Volumes|private|mnt|var/folders|tmp)(?:/[^\s\"'<>()\[\]{},;`|]*)?|[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\s\"'<>|]*|file://[^\s\"'<>]*)"
+
+
+def _secret_patterns():
+    from .secretscan import FORMATS
+    pats = [re.compile(rx) for _, rx, _ in FORMATS]
+    pats += [re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$))"),
+             re.compile(r"(?i)\b(?:authorization|bearer|token|password|passwd|pwd|secret|api[_-]?key|cookie)\b\s*[:=]?\s*(?:bearer\s+)?"
+                        r"((?=[^\s'\",;]*\d)[^\s'\",;]{8,})"),
+             re.compile(r"[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s:/@]+:([^\s@/]+)@")]
+    return pats
+
+
+class Redactor:
+    """Scrubs credential values, absolute local paths, the local username and hostname, e-mail addresses and international phone numbers
+    from every string. `identifiers` adds names to treat like the username (tests use synthetic ones). `leaks` re-checks rendered output."""
+
+    def __init__(self, identifiers: Iterable[str] = ()):
+        ids = set(i for i in identifiers if i)
+        try:
+            ids.add(getpass.getuser())
+        except (KeyError, OSError):  # no passwd entry (containers): nothing to add
+            pass
+        host = socket.gethostname()
+        ids |= {host, host.split(".")[0]}
+        self.ids = sorted((i for i in ids if len(i) >= 3), key=len, reverse=True)
+        self.homes = sorted({p for p in (os.path.expanduser("~"), os.path.realpath(os.path.expanduser("~"))) if len(p) > 1}, key=len, reverse=True)
+        self.secrets = _secret_patterns()
+        self.count = 0
+
+    def scrub(self, s: str) -> str:
+        out = s
+        for p in self.secrets:
+            out = p.sub(lambda m: m.group(0).replace(m.group(1), "[REDACTED:credential]") if m.group(1) and not m.group(1).startswith("[REDACTED") else m.group(0), out)
+        for h in self.homes:
+            out = out.replace(h, "[REDACTED:path]")
+        out = re.sub(_HOMEISH, "[REDACTED:path]", out)
+        out = re.sub(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "[REDACTED:email]", out)
+        out = re.sub(r"(?<![\w+])\+\d[\d \-]{7,}\d", "[REDACTED:phone]", out)
+        for i in self.ids:
+            out = re.sub(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![A-Za-z0-9])", "[REDACTED:identifier]", out, flags=re.I)
+        return out
+
+    def walk(self, o):
+        if isinstance(o, str):
+            r = self.scrub(o)
+            self.count += r != o
+            return r
+        if isinstance(o, list):
+            return [self.walk(x) for x in o]
+        if isinstance(o, dict):
+            return {k: self.walk(v) for k, v in o.items()}
+        return o
+
+    def leaks(self, text: str) -> List[str]:
+        """What still looks sensitive in a rendered output (kinds only, never the value)."""
+        found = []
+        for p in self.secrets:
+            if any(m.group(1) and not m.group(1).startswith("[REDACTED") for m in p.finditer(text)):
+                found.append("credential")
+                break
+        if any(h in text for h in self.homes) or re.search(_HOMEISH, text):
+            found.append("absolute path")
+        for i in self.ids:
+            if re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![A-Za-z0-9])", text, flags=re.I):
+                found.append("local identifier")
+                break
+        return found
+
+
+# ------------------------------------------------------------------ forbidden-claims lint (spec section 8)
+FORBIDDEN = [
+    (re.compile(r"(?i)\bsecure\b"), "secure"),
+    (re.compile(r"(?i)\bno (known )?vulnerabilit"), "no vulnerabilities"),
+    (re.compile(r"(?i)\bguarantee"), "guaranteed"),
+    (re.compile(r"(?i)\bcertified\b"), "certified"),
+    (re.compile(r"(?i)\bcompliant\b"), "compliant"),
+    (re.compile(r"\bVERIFIED\b"), "unqualified VERIFIED"),
+    (re.compile(r"\bACCEPTED\b(?! \(scope: )"), "unqualified ACCEPTED"),
+    (re.compile("\u2705"), "check mark without scope"),
+    (re.compile(r"(?i)\b(parity|superior|better than|outperforms?)\b[^.\n]{0,40}\bcloudflare\b"), "competitor claim"),
+]
+
+
+def lint_claims(text: str) -> List[str]:
+    return [name for rx, name in FORBIDDEN if rx.search(text)]
+
+
+def lint_copy(model: dict) -> dict:
+    """The model with user-sourced narrative (finding text, project name) replaced by neutral placeholders, so the lint judges what the
+    report itself claims, not quoted scanner text (a rule message may legitimately say 'set the Secure flag')."""
+    m = copy.deepcopy(model)
+    m["assessment"]["project_name"] = "project"
+    for f in m["findings"]:
+        for k in ("title", "description", "impact", "recommended_correction", "category"):
+            f[k] = "finding text"
+        f["remediation"]["notes"] = "note" if f["remediation"]["notes"] else None
+    for r in m["recommendations"]:
+        r["title"] = "recommendation"
+    return m
+
+
+# ------------------------------------------------------------------ schema validation (stdlib subset of JSON Schema)
+def _schema() -> dict:
+    with open(_SCHEMA_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
+
+
+def _is(v, t) -> bool:
+    if t == "integer":
+        return isinstance(v, int) and not isinstance(v, bool)
+    if t == "number":
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, _TYPES[t])
+
+
+def schema_errors(v, s: Optional[dict] = None, path: str = "$") -> List[str]:
+    """Supports the keywords report_schema.json uses: type, const, enum, required, properties, additionalProperties, items, minimum,
+    minLength, minItems, pattern. Unknown keywords are ignored."""
+    s = _schema() if s is None else s
+    e: List[str] = []
+    if "const" in s and v != s["const"]:
+        return [f"{path}: must be {s['const']!r}"]
+    if "enum" in s and v not in s["enum"]:
+        return [f"{path}: {str(v)[:40]!r} not one of {s['enum']}"]
+    if "type" in s:
+        ts = s["type"] if isinstance(s["type"], list) else [s["type"]]
+        if not any(_is(v, t) for t in ts):
+            return [f"{path}: should be {'/'.join(ts)}"]
+    if isinstance(v, dict):
+        for k in s.get("required", []):
+            if k not in v:
+                e.append(f"{path}: missing '{k}'")
+        props = s.get("properties", {})
+        for k, x in v.items():
+            if k in props:
+                e += schema_errors(x, props[k], f"{path}.{k}")
+            elif s.get("additionalProperties") is False:
+                e.append(f"{path}: unexpected '{k}'")
+    if isinstance(v, list):
+        if len(v) < s.get("minItems", 0):
+            e.append(f"{path}: needs at least {s['minItems']} item(s)")
+        if "items" in s:
+            for i, x in enumerate(v):
+                e += schema_errors(x, s["items"], f"{path}[{i}]")
+    if isinstance(v, str):
+        if len(v) < s.get("minLength", 0):
+            e.append(f"{path}: empty")
+        if "pattern" in s and not re.search(s["pattern"], v):
+            e.append(f"{path}: does not match {s['pattern']}")
+    if _is(v, "number") and "minimum" in s and v < s["minimum"]:
+        e.append(f"{path}: below {s['minimum']}")
+    return e
+
+
+def validate_model(m) -> List[str]:
+    """Schema plus the model rules of spec section 2. Empty list = renderable."""
+    if not isinstance(m, dict):
+        return ["model is not an object"]
+    if m.get("data_class") not in ("actual", "demonstration"):
+        return ["data_class is mandatory (actual | demonstration)"]
+    errs = schema_errors(m)
+    if errs:
+        return errs
+    ids = [f["id"] for f in m["findings"]]
+    if len(ids) != len(set(ids)):
+        errs.append("duplicate finding ids")
+    for f in m["findings"]:
+        if f["confidence"] == "confirmed" and (f["evidence_status"] != "documented" or not f["evidence_refs"]):
+            errs.append(f"finding {f['id']}: confirmed without a documented evidence record")
+        if f["verification"]["status"] == "passed_scoped" and not f["verification"]["scope"].strip():
+            errs.append(f"finding {f['id']}: passed_scoped without a verification scope")
+        for loc in f["locations"]:
+            if loc["path"].startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", loc["path"]) or ".." in loc["path"].split("/"):
+                errs.append(f"finding {f['id']}: location is not repository-relative")
+    if m["summary"]["counts"] != derive_counts(m["findings"]):
+        errs.append("summary counts do not match the findings (derive_counts); refusing to render")
+    known = set(ids)
+    if not set(m["summary"]["top_priorities"]) <= known or any(not set(r["finding_ids"]) <= known for r in m["recommendations"]):
+        errs.append("top_priorities/recommendations reference unknown finding ids")
+    return errs
+
+
+# ------------------------------------------------------------------ builder
+def _data_class(doc: Optional[dict]) -> str:
+    return str((doc or {}).get("data_class") or ((doc or {}).get("run") or {}).get("data_class") or "actual")
+
+
+def _title(msg: str, rule: str) -> str:
+    t = (msg or rule or "Finding").strip().split("\n")[0]
+    t = re.split(r"(?<=[.!?])\s", t, maxsplit=1)[0]
+    return (t[:117] + "...") if len(t) > 120 else t
+
+
+def _matches(f: dict, t: dict) -> bool:
+    if t.get("id") == f["id"]:
+        return True
+    return t.get("file") == f["file"] and int(t.get("line") or 0) == int(f.get("line") or 0) and t.get("rule") in (f["rule_id"], None) \
+        and str(t.get("cwe", f["cwe"])) == f["cwe"]
+
+
+def _tool_status(st: str) -> str:
+    return {"ok": "complete", "failed": "failed"}.get(st, "not_run")
+
+
+def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] = None, coverage_ledger: Optional[dict] = None,
+                demo: bool = False, lang: str = "en", project_name: Optional[str] = None, isolation_mode: Optional[str] = None,
+                completion: Optional[str] = None, completion_note: Optional[str] = None, assessment_mode: Optional[str] = None,
+                host_platform: str = "unknown", report_id: Optional[str] = None, generated_at: Optional[str] = None,
+                identifiers: Iterable[str] = ()) -> dict:
+    from .findings import validate as validate_findings, trusted_view, to_snapshot
+    from .core import analyze, score, Weights
+    if lang not in T:
+        raise ReportError("lang must be en or ar")
+    L = T[lang]
+    want = "demonstration" if demo else "actual"
+    for name, d in (("findings", findings_doc), ("baseline", baseline_doc)):
+        if d is not None and _data_class(d) != want:
+            raise ReportError(f"refusing to mix data classes: {name} input is '{_data_class(d)}', report is '{want}'")
+    for name, d in (("findings", findings_doc), ("baseline", baseline_doc)):
+        if d is not None:
+            errs = validate_findings(dict(d))
+            if errs:
+                raise ReportError(f"invalid {name} document: " + "; ".join(errs[:3]))
+    raw_confirmed = {f["id"] for f in dict(findings_doc)["findings"] if f.get("verdict") == "confirmed"}
+    doc = trusted_view(findings_doc)        # a document not verified in this process cannot carry `confirmed` (same rule as sarif-export)
+    base = trusted_view(baseline_doc) if baseline_doc is not None else None
+    run = doc.get("run") or {}
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    gen = generated_at or now.isoformat().replace("+00:00", "Z")
+    day = gen[:10]
+    base_ids = {f["id"] for f in base["findings"] if f["verdict"] != "rejected"} if base else None
+
+    fx = fix_report or {}
+    targets = fx.get("targets") or []
+    scanner = str(fx.get("scanner") or "configured scanner")
+    findings = []
+    for f in doc["findings"]:
+        ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
+        sev = _SEV.get(f["severity"], "medium")
+        confirmed = f["verdict"] == "confirmed" and ev.get("evidence_status") == "verified" and bool(ev.get("evidence_id"))
+        if f["verdict"] == "rejected" or ev.get("kind") == "hardening":
+            conf = "informational"
+        else:
+            conf = "confirmed" if confirmed else "needs_validation"
+        notes = None
+        rem = {"status": "open", "approval_scope": None, "changed_locations": [], "notes": None}
+        ver = {"status": "not_run", "scope": "", "scanners": [], "tests": [], "human_review_required": True}
+        if f["verdict"] == "rejected":
+            rem["status"] = "false_positive"
+            notes = L["fp_note"].format(x=f.get("triage_reason", ""))
+        elif f["id"] in raw_confirmed and not confirmed:
+            notes = L["file_downgrade"]
+        if fx and any(_matches(f, t) for t in targets) and f["verdict"] != "rejected":
+            approval = L["approval"].format(p=str(fx.get("plan_sha256") or "")[:16]).strip() if fx.get("plan_sha256") else str(fx.get("gate_settings") or "")
+            sc = [{"name": scanner, "version": scanner.split(" ")[1] if " " in scanner else "unknown", "result": ""}]
+            if fx.get("accepted"):
+                rem.update(status="corrected", approval_scope=approval or None, changed_locations=[f["file"]] if f.get("file") else [])
+                sc[0]["result"] = "absent under scanner"
+                ver.update(status="passed_scoped", scope=str(fx.get("verdict") or "").rstrip(".") + ". " + L["absent"].format(s=scanner), scanners=sc,
+                           tests=[{"name": "project test command", "result": "pass"}] + ([{"name": "security test(s)", "result": "pass"}] if fx.get("test_backed") else []))
+            else:
+                rem.update(status="approved", approval_scope=approval or None)
+                sc[0]["result"] = "gate rejected"
+                ver.update(status="failed", scope=L["gate_failed"].format(x="; ".join(map(str, fx.get("gate_failures") or [])) or str(fx.get("verdict", ""))),
+                           scanners=sc)
+        rem["notes"] = notes
+        loc = [] if f["file"] in ("", "_UNKNOWN_") else [{"path": f["file"], "start_line": f["line"] if f["line"] >= 1 else None,
+                                                         "end_line": f["line"] if f["line"] >= 1 else None, "component": None}]
+        findings.append({
+            "id": re.sub(r"[^A-Za-z0-9._:-]", "-", f["id"])[:80], "title": _title(f["message"], f["rule_id"]), "category": f["category"],
+            "cwe": [f["cwe"]] if re.fullmatch(r"CWE-\d+", f["cwe"]) else [], "severity": sev, "confidence": conf,
+            "evidence_status": "documented" if confirmed else ("partial" if ev.get("evidence_id") else "missing"),
+            "evidence_refs": [str(ev["evidence_id"])] if confirmed else [],
+            "description": f["message"] or f["rule_id"], "locations": loc,
+            "impact": str(ev.get("impact") or L["impact"]),
+            "recommended_correction": str(ev.get("remediation") or ev.get("recommendation") or ev.get("fix") or L["fix_generic"]),
+            "remediation": rem, "verification": ver, "first_seen": None, "last_seen": str(run.get("started_at") or "")[:10] or None,
+            "drift_state": "unknown" if base_ids is None else ("persistent" if f["id"] in base_ids else "new")})
+    findings.sort(key=lambda x: (_RANK[x["severity"]], x["remediation"]["status"] not in UNRESOLVED, x["id"]))
+    counts = derive_counts(findings)
+
+    # coverage
+    tools = doc.get("tools") or []
+    gaps = doc.get("coverage_gaps") or []
+    limitations = [g["reason"] for g in gaps if g.get("kind") == "limitation" and g.get("reason")]
+    from .findings import LIMITATION_GAPS
+    limitations += [x for x in LIMITATION_GAPS if x not in limitations]
+    unchecked = [str(g.get("reason") or g.get("kind")) for g in gaps if g.get("kind") != "limitation"]
+    checked = sorted({t["category"] for t in tools if t.get("status") == "ok"})
+    units = {"units_total": 0, "units_completed": 0, "units_failed": 0, "units_skipped": 0}
+    excluded = []
+    open_units = 0
+    if coverage_ledger:
+        from .audit import ledger_summary
+        cnt = ledger_summary(coverage_ledger)["counts"]
+        units = {"units_total": sum(cnt.values()), "units_completed": cnt["covered"] + cnt["candidate"], "units_failed": cnt["blocked"],
+                 "units_skipped": cnt["deferred"] + cnt["out_of_scope"]}
+        open_units = cnt["planned"] + cnt["in_progress"] + cnt["blocked"] + cnt["deferred"]
+        excluded = [str(u.get("entry_point")) for u in coverage_ledger.get("units", []) if u.get("status") == "out_of_scope"]
+        if open_units:
+            limitations.append(L["partial_units"].format(n=open_units))
+    limitations.append(L["h05"])
+    mode = isolation_mode or ("host" if fx else "unknown")
+    if mode == "os-sandbox":
+        from .reviewiso import RESTRICTIONS
+        iso = {"mode": mode, "classification": "restricted", "limitations": [L["sandbox"]] + list(RESTRICTIONS)}
+        limitations.append(L["sandbox"])
+    elif mode == "container":
+        iso = {"mode": mode, "classification": "unverified", "limitations": [L["container"]]}
+    elif mode == "host":
+        iso = {"mode": mode, "classification": "unverified", "limitations": [L["host"]] + ([str(fx["agent_isolation"])] if fx.get("agent_isolation") else [])}
+    else:
+        iso = {"mode": "unknown", "classification": "not_applicable", "limitations": []}
+
+    # completion
+    bad = [t["tool"] for t in tools if t.get("status") != "ok"]
+    why = []
+    if bad:
+        why.append(L["failed_tools"].format(x=", ".join(bad)))
+    if run.get("required_missing"):
+        why.append(L["required_missing"].format(x=", ".join(map(str, run["required_missing"]))))
+    cats = [str(g.get("category")) for g in gaps if g.get("kind") == "category_not_covered"]
+    if cats:
+        why.append(L["cat_missing"].format(x=", ".join(cats)))
+    if open_units:
+        why.append(L["partial_units"].format(n=open_units))
+    if tools and not any(t.get("status") == "ok" for t in tools):
+        status = "failed"
+        why.insert(0, L["no_tools"])
+    else:
+        status = "partial" if why else "complete"
+    if completion:
+        status = completion
+    if completion_note:
+        why.insert(0, completion_note)
+    detail = " ".join(why) or L["complete"]
+
+    # SDI with the existing drift engine
+    cur_snap = to_snapshot(doc, "current")
+    w = Weights()
+    sd = {"method": "SDI", "baseline": {"label": L["before"], "value": None, "finding_count": None},
+          "current": {"label": L["after"], "value": round(score(cur_snap, w), 4), "finding_count": len(cur_snap.findings)},
+          "delta": None, "new": None, "persistent": None, "absent_under_scanner": None, "comparability": "unknown",
+          "comparability_notes": [L["baseline_none"], L["score_note"]]}
+    if base is not None:
+        b_snap = to_snapshot(base, "baseline")
+        step = analyze([b_snap, cur_snap], w).steps[0]
+        notes = list(step.incomparable_reasons)
+        a_scope, b_scope = (base.get("run") or {}).get("scan_root", "."), run.get("scan_root", ".")
+        if a_scope != b_scope:
+            notes.append(L["scope_changed"].format(a=a_scope, b=b_scope))
+        sd.update(baseline={"label": L["before"], "value": round(step.score_from, 4), "finding_count": len(b_snap.findings)},
+                  delta=round(step.sdi, 4), new=len(step.new) + len(step.reintroduced), persistent=step.persistent,
+                  absent_under_scanner=len(step.disappeared), comparability="not_comparable" if notes else "comparable",
+                  comparability_notes=notes + [L["score_note"]])
+
+    # summary, recommendations, appendix
+    unresolved = [f for f in findings if f["remediation"]["status"] in UNRESOLVED]
+    st_label = label(lang, status)
+    headline = L["headline"].format(total=counts["total"], unresolved=counts["unresolved"], status=st_label) if findings \
+        else L["headline_empty"].format(status=st_label)
+    bs, bc = counts["by_severity"], counts["by_confidence"]
+    exec_s = (L["exec"].format(total=counts["total"], crit=bs["critical"], high=bs["high"], med=bs["medium"], low=bs["low"], info=bs["informational"],
+                               confirmed=bc["confirmed"], nv=bc["needs_validation"], unresolved=counts["unresolved"]) if findings else L["empty"])
+    groups: Dict[tuple, List[dict]] = {}
+    for f in unresolved:
+        groups.setdefault((f["category"], tuple(f["cwe"])), []).append(f)
+    recs = []
+    for (cat, cwe), fs in sorted(groups.items(), key=lambda kv: (min(_RANK[f["severity"]] for f in kv[1]), -len(kv[1]), kv[0])):
+        top = min(fs, key=lambda f: _RANK[f["severity"]])
+        recs.append({"priority": len(recs) + 1, "title": L["rec_title"].format(n=len(fs), category=cat, cwe=(" (" + ", ".join(cwe) + ")") if cwe else ""),
+                     "rationale": L["rec_rationale"].format(sev=label(lang, top["severity"]), conf=label(lang, top["confidence"])),
+                     "finding_ids": [f["id"] for f in fs], "effort": "unknown"})
+        if len(recs) == 10:
+            break
+    glossary_en = [("Severity", "How harmful the weakness could be if exploitable; separate from confidence."),
+                   ("Confidence", "How strongly the finding is supported. Confirmed requires a documented evidence record."),
+                   ("Repair gate", "Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict."),
+                   ("Absent under scanner", "The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone."),
+                   ("Security Drift Index (SDI)", "Difference between heuristic weighted finding scores of two comparable scans.")]
+    glossary_ar = [("الخطورة", "مدى الضرر المحتمل إذا كان الضعف قابلاً للاستغلال؛ وهي منفصلة عن الثقة."),
+                   ("الثقة", "مدى قوة الدعم للنتيجة. التأكيد يتطلب سجل دليل موثقاً."),
+                   ("بوابة الإصلاح", "فحوص آلية محددة النطاق على التعديل: غياب النتائج المستهدفة تحت قواعد الماسح المهيأة ونجاح الاختبارات. ليست حكماً على المشروع كله."),
+                   ("غائب تحت الماسح", "لم يعد الماسح يبلغ عن النتيجة بالقواعد نفسها؛ وهذا ليس إثباتاً لزوال الضعف."),
+                   ("مؤشر الانجراف الأمني (SDI)", "الفرق بين درجات النتائج الموزونة التقديرية لفحصين قابلين للمقارنة.")]
+    name = project_name or os.path.basename(str(run.get("repo_root") or run.get("target") or "").rstrip("/")) or "Unnamed project"
+    mode_map = {"quick": "quick", "standard": "standard", "deep": "comprehensive"}
+    model = {
+        "schema": SCHEMA_ID, "report_id": report_id or str(uuid.uuid4()), "generated_at": gen, "language": lang, "data_class": want,
+        "product": {**PRODUCT, "version": __version__, "candidate_commit": None},
+        "assessment": {"title": L["title"], "date": day, "project_name": name, "project_version": None,
+                       "repository_ref": (str(run["source_ref"]) if run.get("source_ref") else None),
+                       "baseline_ref": (str((base.get("run") or {}).get("source_ref")) if base and (base.get("run") or {}).get("source_ref") else None),
+                       "authorized_scope": [str(run.get("scan_root") or ".")], "excluded_scope": excluded,
+                       "assessment_mode": assessment_mode or mode_map.get(str((coverage_ledger or {}).get("profile")), "quick"),
+                       "host_platform": host_platform, "completion_status": status, "completion_detail": detail},
+        "summary": {"headline": headline, "executive_summary": exec_s, "counts": counts, "top_priorities": [f["id"] for f in unresolved[:5]]},
+        "findings": findings,
+        "coverage": {**units, "scanners": [{"name": t["tool"], "version": str(t.get("version", "unknown")), "scope": str(run.get("scan_root") or "."),
+                                            "status": _tool_status(t.get("status"))} for t in tools],
+                     "checked_areas": checked, "unchecked_areas": unchecked, "limitations": limitations, "isolation": iso},
+        "security_drift": sd, "recommendations": recs,
+        "appendix": {"methodology": L["method"],
+                     "evidence_index": [{"id": r, "kind": "evidence-record", "redacted_ref": r} for f in findings for r in f["evidence_refs"]],
+                     "glossary": [{"term": a, "definition": b} for a, b in (glossary_ar if lang == "ar" else glossary_en)]},
+        "redaction": {"applied": True, "rules_version": RULES_VERSION, "redacted_field_count": 0},
+    }
+    return finalize(model, identifiers)
+
+
+def finalize(model: dict, identifiers: Iterable[str] = ()) -> dict:
+    """Redact every string, then validate. Raises ReportError when invalid or when anything sensitive survives redaction."""
+    r = Redactor(identifiers)
+    out = r.walk(model)
+    out["redaction"] = {"applied": True, "rules_version": RULES_VERSION, "redacted_field_count": r.count + int((model.get("redaction") or {}).get("redacted_field_count") or 0)}
+    for f in out.get("findings", []):
+        for loc in f.get("locations", []):
+            if "[REDACTED" in loc["path"] and loc["path"].startswith("[REDACTED:path]"):
+                loc["path"] = "[REDACTED:path]"
+    errs = validate_model(out)
+    if errs:
+        raise ReportError("invalid report model: " + "; ".join(errs[:5]))
+    left = r.leaks(json.dumps(out, ensure_ascii=False))
+    if left:
+        raise ReportError("redaction failure (" + ", ".join(left) + "); nothing was rendered")
+    return out

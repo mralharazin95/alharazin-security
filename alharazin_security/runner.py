@@ -11,6 +11,8 @@ and reads the signed result from <spool>/results/. The authoritative copy, the a
 import hashlib, hmac, json, os, re, secrets, shutil, signal, stat, subprocess, sys, tempfile, time
 from typing import Dict, List, Optional, Tuple
 
+from .evidence import same_user_notice, trust
+
 VERSION = "2"
 OPS = ("fix-check",)
 MAX_REQUEST = 4096
@@ -177,7 +179,9 @@ def _sha_file(p: str) -> str:
 def verify_audit(evidence_dir: str, key: bytes, expect_head: Optional[str] = None) -> Tuple[bool, List[str]]:
     """Checks every line's MAC and the hash chain; the log starts with `start`; each `completed` line's result MAC equals the stored result
     of that nonce, the result is bound to its directory and every recorded output hash still matches; every stored result has a
-    `completed` line. `expect_head` (printed by `serve` at stop) detects a truncated tail (T19)."""
+    `completed` line. `expect_head` (printed by `serve` at stop) detects a truncated tail (T19).
+    H-05 (G5): the key is readable by the owner's OS user, so a same-user agent could rewrite log and results consistently; said on stderr."""
+    same_user_notice()
     probs: List[str] = []
     path = os.path.join(evidence_dir, "audit.jsonl")
     if not os.path.exists(path):
@@ -492,7 +496,7 @@ def _publish(rfd: int, out_name: str, result: Dict) -> None:
 
 
 def process_one(cfg: Config, qfd: int, rfd: int, name: str) -> Dict:
-    base = {"runner": VERSION, "request_file": os.fsencode(name).decode("utf-8", "backslashreplace")[:80]}
+    base = {"runner": VERSION, "request_file": os.fsencode(name).decode("utf-8", "backslashreplace")[:80], "trust": trust()}   # H-05 (G5)
     try:
         data = _read_at(qfd, name, MAX_REQUEST)
         base["request_sha256"] = hashlib.sha256(data).hexdigest()
@@ -537,6 +541,7 @@ def serve(cfg: Config, once: bool = False, poll: float = 0.5) -> int:
         lock.close()
         raise RunnerError("another runner is using this evidence directory")
     done = 0
+    same_user_notice()          # H-05 (G5): the runner runs as the same OS user as the agent unless the owner separated them
     try:
         _audit(cfg, {"event": "start", "repo": cfg.repo, "allow": list(cfg.allow), "approved": sorted(cfg.approved), "base": cfg.base,
                      "runner": VERSION, "cli": cfg.cli, "docker_host": cfg.docker_host})

@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 from typing import Dict, List, Optional
 
+from .evidence import SAME_USER_NOTE, trust
+
 
 def _strict(fn):
     from .repair import strict_git
@@ -47,7 +49,7 @@ def _chain(path: str, key: Optional[bytes]) -> (bool, List[dict], str):
                 return False, out, f"ledger line {n}: missing or wrong MAC"
             prev = e["hash"]
             out.append(e)
-    return True, out, f"{len(out)} entries, chain intact" + (", MAC verified" if key is not None else " (no key: hash chain only)")
+    return True, out, f"{len(out)} entries, chain intact" + (", MAC matches the key" if key is not None else " (no key: hash chain only)")
 
 
 def _diff_sha(repo: str, parent: str, commit: str, version: int = 1) -> str:
@@ -97,18 +99,18 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
             lp = beside
     if os.path.islink(lp):
         add("ledger is not a symlink", False, lp)
-        return {"ok": False, "mode": mode, "checks": checks}
+        return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
     if not os.path.isfile(lp):
         add("ledger present", False, f"not found: {lp}")
-        return {"ok": False, "mode": mode, "checks": checks}
+        return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
     try:
         ok, entries, why = _chain(lp, key)
     except OSError as e:                               # incl. PermissionError from a non-root symlinked ancestor (MR2-5): fail closed
         add("ledger path is trusted", False, str(e))
-        return {"ok": False, "mode": mode, "checks": checks}
+        return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
     add("ledger chain", ok, why)
     if not ok:
-        return {"ok": False, "mode": mode, "checks": checks}
+        return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
 
     def resolve(rev, branch=False):
         if branch and rev and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", rev):
@@ -126,7 +128,7 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
         ev = [e for e in entries if e.get("event") == "fix_check"]
         if len(ev) != 1:
             add("ledger verdict entry", False, f"expected one fix_check entry, found {len(ev)}")
-            return {"ok": False, "mode": mode, "checks": checks}
+            return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
         e = ev[0]
         add("report hash equals ledger entry", rep.get("hash") == e["hash"], e["hash"][:16])
         starts = [x for x in entries if x.get("event") == "fix_check_start"]
@@ -187,11 +189,13 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
                 add(f"round {e.get('round')} adds no file hidden by an ignore rule", not hidden, ", ".join(hidden[:5]) or "none")
                 add(f"round {e.get('round')} patch matches the ledger", got == e.get("diff_sha256"), f"{c[:12]} {got[:16]}")
                 parent = c
-    return {"ok": all(c["ok"] for c in checks), "mode": mode, "checks": checks}
+    return {"ok": all(c["ok"] for c in checks), "mode": mode, "checks": checks, "trust": trust()}
 
 
 def render_text(res: Dict) -> str:
-    out = [f"verify-repair ({res['mode']}): {'VERIFIED' if res['ok'] else 'NOT VERIFIED'}"]
+    # G5: never a bare VERIFIED/OK headline; the result is a same-user consistency check (H-05)
+    out = [f"verify-repair ({res['mode']}): {'BRANCH MATCHES THE LEDGERED PATCH' if res['ok'] else 'BRANCH DOES NOT MATCH THE LEDGERED PATCH'} "
+           f"({SAME_USER_NOTE})"]
     out += [f"  [{'ok' if c['ok'] else 'FAIL'}] {c['check']}: {c['detail']}" for c in res["checks"]]
     out.append("This checks that the branch is the patch that passed the gates. It does not re-run tests or scanners, and it is not a security review.")
     return "\n".join(out) + "\n"

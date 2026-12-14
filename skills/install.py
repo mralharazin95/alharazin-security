@@ -444,6 +444,50 @@ def readiness():
             ("codex CLI", w("codex"), "optional: parallel independent reviewers launched by the orchestrator")]
 
 
+# Gemini CLI discovers skills in both folders at both scopes (.agents/skills is its documented alias); workspace beats user on a same name.
+GEMINI_DIRS = (".gemini/skills", ".agents/skills")
+GEMINI_NOTICE = ("Gemini CLI: workspace skills (<project>/.gemini/skills) load only in a trusted folder: run /trust there, restart if asked.",
+                 "Gemini CLI: each activation asks for consent (activate_skill); answer y before the skill reads its files or runs scripts.",
+                 "Gemini CLI: a same-name skill in the workspace overrides the user copy (~/.gemini/skills).",
+                 "Gemini CLI: in a running session use /skills reload, then /skills list to confirm alharazin-security is listed.")
+
+
+def _path_digest(p):
+    """Read-only digest of an installed copy (a `gemini skills link` symlink is followed; nothing is written). None = unreadable."""
+    try:
+        fd = os.open(p, os.O_RDONLY | _DIR | (0 if os.path.islink(p) else _NF))
+    except OSError:
+        return None
+    try:
+        return _digest(_snap_fd(fd))
+    finally:
+        os.close(fd)
+
+
+def gemini_report(home, repo, profile="full"):
+    """Lines for --check / after a Gemini operation: every copy Gemini CLI would discover, its digest against the package, and a warning
+    when copies of one skill differ (the workspace one silently shadows the user one: the ACC-3 stale-version lesson). Looks only."""
+    g = shutil.which("gemini")
+    out = ["gemini CLI on PATH: " + (g if g else "NOT FOUND (nothing was verified inside Gemini CLI)")]
+    for s in PROFILES[profile]:
+        pkg = _digest(_snap_pkg(os.path.join(HERE, s)))
+        rows, seen = [], set()
+        for scope, base in (("workspace", repo), ("user", home)):
+            for rel in GEMINI_DIRS:
+                p = os.path.abspath(os.path.join(base, rel, s))
+                if p not in seen and os.path.lexists(p):
+                    seen.add(p)
+                    rows.append((scope, p, _path_digest(p)))
+        if not rows:
+            out.append(f"{s}: not installed for Gemini CLI (package {pkg[:16]})")
+        for scope, p, d in rows:
+            out.append(f"{s}: {scope} {p}{' (symlink)' if os.path.islink(p) else ''} {(d or 'unreadable')[:16]} "
+                       + ("= package" if d == pkg else "DIFFERS from package"))
+        if len({d for _, _, d in rows}) > 1:
+            out.append(f"WARNING {s}: Gemini CLI sees differing copies; the workspace one shadows the user one. Remove or --update the stale copy.")
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--agent", choices=tuple(HOSTS) + ("all",), required=True)
@@ -457,20 +501,23 @@ def main(argv=None):
     if a.check:
         for name, ok, why in readiness():
             print(f"{'ready  ' if ok else 'missing'}  {name}: {why}")
+        if a.agent == "gemini":
+            print("\n".join(gemini_report(a.home, a.repo, a.profile)))
         return
     if a.uninstall:
         for d in uninstall(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
             print(("would remove " if a.dry_run else "removed ") + d)
-        return
-    if a.update:
+    elif a.update:
         done, kept = update(a.agent, a.scope, a.home, a.repo, a.profile, a.dry_run)
         for d in done:
             print(("would update " if a.dry_run else "updated ") + d)
         for d in kept:
             print("kept " + d)
-        return
-    for d in install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
-        print(("would install " if a.dry_run else "installed ") + d)
+    else:
+        for d in install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
+            print(("would install " if a.dry_run else "installed ") + d)
+    if a.agent == "gemini":
+        print("\n".join(GEMINI_NOTICE + tuple(gemini_report(a.home, a.repo, a.profile))))
 
 
 if __name__ == "__main__":

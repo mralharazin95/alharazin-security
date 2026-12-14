@@ -1,11 +1,13 @@
 ---
 name: alharazin-security-engine
-description: Use when an AI coding agent is making repeated edits to a codebase (fix-test-repeat loops, long refactors, vibe-coding sessions) and security must not get worse between iterations. Measures security drift between scans and stops the loop when it exceeds a limit.
+description: Use when an AI coding agent is making repeated edits to a codebase (fix-test-repeat loops, long refactors, vibe-coding sessions) and security must not get worse between iterations. Measures security drift between scans and stops the loop when it exceeds a limit. Also for the same requests in Arabic, for example مؤشر انجراف الأمان، تتبع الانجراف الأمني بين التعديلات، أوقف الحلقة إذا ساء الأمن.
 ---
 
 # Alharazin Security engine: security checkpoints for edit loops
 
 Green tests do not mean the change is safe. Use this skill to check that each iteration did not make the code less secure, and that the check itself can be trusted.
+
+Use the host's own shell tool for every command (Claude Code `Bash`, Codex shell, Gemini CLI `run_shell_command`); never assume one host's tools, hooks or plugins, and never bypass a host approval. Only for code the user owns or is authorized to assess.
 
 ## Setup (once per session)
 
@@ -26,7 +28,7 @@ Green tests do not mean the change is safe. Use this skill to check that each it
 
 ## Repair (optional)
 
-If the user wants regressions repaired, do not hand-edit around the check. Use `alharazin-security fix` with the user's scan and test commands. It works on a separate branch and never merges. Read its verdict as "absent under this scanner, tests passing, human review required", report any rejected rounds and why, and ask the user to review the branch.
+If the user wants regressions repaired, do not hand-edit around the check. Use `alharazin-security fix` with the user's scan and test commands. It works on a separate branch and never merges. Read its verdict as "absent under this scanner, tests passing, human review required", report any rejected rounds and why, and ask the user to review the branch. Never edit project files before the user explicitly approves the scope of a repair in this conversation.
 
 ## Reporting to the user
 

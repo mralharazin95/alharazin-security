@@ -1,0 +1,457 @@
+# Alharazin Security — Professional Reporting Specification
+
+Status: implementation specification, not evidence of implementation.
+Release: NO-GO until mandatory gates pass. Bench7 unauthorized.
+Candidate referenced by inputs: `a3f997594f7891fd7c6c3f83b9ef4434815c8fb0`.
+Product: Alharazin Security — Audit. Fix. Verify. Protect.
+Founder: Mahmoud J. M. Alharazin.
+
+## 1. Principles
+
+1. One canonical, versioned report data model feeds HTML, PDF, Markdown, JSON,
+   and SARIF. Renderers never invent, recompute, upgrade, or omit findings.
+2. Every format carries the same assessment identity, scope, counts, statuses,
+   limitations, and certainty language. Presentation may differ; meaning may not.
+3. Severity, confidence, evidence status, remediation status, and verification
+   scope are separate fields and separate visual concepts.
+4. No finding is `confirmed` without a documented evidence record (existing
+   evidence-gate capability, matrix row 13).
+5. A passed scanner, repair gate, or verification scope never means the project
+   is secure. Reports state what was checked, what was not checked, and what
+   remains unresolved.
+6. Demonstration data is visibly and structurally separate from actual results.
+7. Secrets, credentials, and unnecessary local identifiers are redacted before
+   rendering, in every format, including filenames, paths, logs, metadata,
+   chart labels, alt text, PDF metadata, and SARIF properties.
+8. Arabic and English reports are first-class. Arabic output uses RTL layout;
+   code, paths, identifiers, CWE IDs, and hashes remain LTR where appropriate.
+9. Ordinary users need not understand CLI commands, SARIF, scanner config, or
+   evidence schemas. Technical detail is available without blocking the summary.
+
+## 2. Canonical report data model
+
+Schema identifier: `alharazin-report/1`. JSON Schema is the source of truth;
+HTML/PDF/Markdown/SARIF are projections. Unknown fields are preserved in JSON
+under `extensions` and ignored safely by visual renderers.
+
+```json
+{
+  "schema": "alharazin-report/1",
+  "report_id": "uuid",
+  "generated_at": "RFC3339 timestamp with timezone",
+  "language": "en | ar",
+  "data_class": "actual | demonstration",
+  "product": {
+    "name": "Alharazin Security",
+    "slogan": "Audit. Fix. Verify. Protect.",
+    "version": "string or null",
+    "candidate_commit": "full hash or null"
+  },
+  "assessment": {
+    "title": "Security assessment and remediation report",
+    "date": "ISO date",
+    "project_name": "display name, redacted if needed",
+    "project_version": "string or null",
+    "repository_ref": "redacted ref or null",
+    "baseline_ref": "redacted ref or null",
+    "authorized_scope": ["relative path or component"],
+    "excluded_scope": ["relative path or component"],
+    "assessment_mode": "focused | quick | standard | comprehensive",
+    "host_platform": "claude-code | codex | gemini-cli | other | unknown",
+    "completion_status": "complete | partial | failed | refused | budget_exhausted",
+    "completion_detail": "plain-language explanation"
+  },
+  "summary": {
+    "headline": "scoped, non-absolute headline",
+    "executive_summary": "plain-language summary",
+    "counts": {
+      "total": 0,
+      "by_severity": {"critical":0,"high":0,"medium":0,"low":0,"informational":0},
+      "by_confidence": {"confirmed":0,"probable":0,"needs_validation":0,"informational":0},
+      "by_remediation": {"open":0,"approved":0,"corrected":0,"accepted_risk":0,"false_positive":0,"not_applicable":0},
+      "unresolved": 0
+    },
+    "top_priorities": ["finding_id"]
+  },
+  "findings": [{
+    "id": "stable finding id",
+    "title": "short defensive title",
+    "category": "string",
+    "cwe": ["CWE-79"],
+    "severity": "critical | high | medium | low | informational",
+    "confidence": "confirmed | probable | needs_validation | informational",
+    "evidence_status": "documented | partial | missing | not_applicable",
+    "evidence_refs": ["evidence id or redacted reference"],
+    "description": "what was observed and why it matters",
+    "locations": [{
+      "path": "relative path only",
+      "start_line": 1,
+      "end_line": 1,
+      "component": "optional component"
+    }],
+    "impact": "defensive impact statement",
+    "recommended_correction": "defensive correction guidance",
+    "remediation": {
+      "status": "open | approved | corrected | accepted_risk | false_positive | not_applicable",
+      "approval_scope": "exact approved scope or null",
+      "changed_locations": ["relative path"],
+      "notes": "string or null"
+    },
+    "verification": {
+      "status": "not_run | passed_scoped | failed | inconclusive | not_applicable",
+      "scope": "exact checks run",
+      "scanners": [{"name":"Semgrep","version":"pinned version","result":"scoped result"}],
+      "tests": [{"name":"test suite","result":"pass | fail | skipped | not_run"}],
+      "human_review_required": true
+    },
+    "first_seen": "date or null",
+    "last_seen": "date or null",
+    "drift_state": "new | persistent | absent_under_scanner | reopened | unknown"
+  }],
+  "coverage": {
+    "units_total": 0,
+    "units_completed": 0,
+    "units_failed": 0,
+    "units_skipped": 0,
+    "scanners": [{"name":"string","version":"string","scope":"string","status":"complete|partial|failed|not_run"}],
+    "checked_areas": ["string"],
+    "unchecked_areas": ["string"],
+    "limitations": ["explicit limitation"],
+    "isolation": {
+      "mode": "container | os-sandbox | host | unknown",
+      "classification": "verified | restricted | unverified | not_applicable",
+      "limitations": ["named limitation"]
+    }
+  },
+  "security_drift": {
+    "method": "SDI",
+    "baseline": {"label":"before","value":null,"finding_count":null},
+    "current": {"label":"after","value":null,"finding_count":null},
+    "delta": null,
+    "new": 0,
+    "persistent": 0,
+    "absent_under_scanner": 0,
+    "comparability": "comparable | not_comparable | unknown",
+    "comparability_notes": ["scanner, scope, rules, or evidence changes"]
+  },
+  "recommendations": [{
+    "priority": 1,
+    "title": "string",
+    "rationale": "string",
+    "finding_ids": ["finding_id"],
+    "effort": "small | medium | large | unknown"
+  }],
+  "appendix": {
+    "methodology": "string",
+    "evidence_index": [{"id":"string","kind":"string","redacted_ref":"string"}],
+    "glossary": [{"term":"string","definition":"string"}]
+  },
+  "redaction": {
+    "applied": true,
+    "rules_version": "string",
+    "redacted_field_count": 0
+  }
+}
+```
+
+### Model rules
+
+- `data_class` is mandatory. Missing or invalid means the report is invalid.
+- Counts are derived from `findings` by one shared function and cross-checked
+  before rendering; a mismatch fails generation rather than silently correcting.
+- `confidence=confirmed` requires `evidence_status=documented` and at least
+  one evidence reference.
+- `verification.status=passed_scoped` requires non-empty `verification.scope`.
+- SDI values may be null. Null renders as “not measured”, never as zero.
+- If scanner, scope, rules, model, or evidence basis changed, SDI comparison is
+  `not_comparable` unless a documented equivalence rule applies.
+- Locations use repository-relative paths. Absolute home paths, usernames,
+  hostnames, tokens, and credential values never enter the canonical model.
+- Finding IDs are stable within a report and, where the engine supports it,
+  across baseline/current comparisons. IDs contain no secret or local path data.
+
+## 3. Required sections, all formats
+
+Order is fixed so users can compare reports:
+
+1. Cover / header: branding, title, project, date, data class, report ID.
+2. Executive summary: scoped headline, counts, top priorities, completion state.
+3. Assessment scope: authorized scope, exclusions, mode, host platform,
+   project/version, baseline/current references.
+4. Findings overview: severity and confidence tables/charts, remediation state.
+5. Findings detail: one entry per finding with severity, confidence, evidence
+   status, locations, impact, recommended correction, remediation, verification.
+6. Remediation summary: approved scope, corrected, open, accepted risk,
+   false positive, not applicable.
+7. Verification: exact scope, scanners with pinned versions, tests run/skipped,
+   scoped result, human-review requirement.
+8. Unresolved findings: explicit list; empty state says “none in this scoped
+   assessment”, never “no vulnerabilities exist”.
+9. Coverage and limitations: units, scanners, checked/unchecked areas,
+   isolation classification and named limitations.
+10. Security Drift Index: before, after, delta, new/persistent/absent-under-
+    scanner, comparability statement.
+11. Prioritized recommendations.
+12. Appendix: methodology, evidence index, glossary, redaction statement.
+
+Partial, failed, refused, or budget-exhausted assessments still produce a
+report when safe, with completion status prominent on the cover and summary.
+Missing or failed units are never presented as clean.
+
+## 4. Branding and visual design
+
+Palette (owner identity): navy `#0A0E1A`, blue `#0050FF`, white `#FFFFFF`.
+Derived tints must preserve contrast. No gold.
+
+- Header: navy band, white wordmark “Alharazin Security”, slogan beneath or
+  beside it, blue accent rule.
+- Body: white background, near-navy text, blue links/headings accents.
+- Severity colors are functional, not brand colors, and always paired with a
+  text label and icon/shape so color is never the only signal:
+  critical dark red, high red/orange, medium amber, low blue/grey,
+  informational grey. Each swatch must meet contrast requirements on its
+  background.
+- Confidence uses text badges (Confirmed / Probable / Needs validation /
+  Informational), visually distinct from severity chips.
+- Typography: clean sans-serif with Arabic-capable fallback; monospace only for
+  paths, code identifiers, hashes, and IDs. Minimum body size 11pt PDF / 16px
+  HTML equivalent; line height at least 1.5 for body text.
+- Tables: sticky/repeated headers, zebra rows subtle, numeric alignment,
+  captions, no clipped cells. Long paths wrap or truncate with full value in
+  title/appendix where safe.
+- Charts: severity distribution, remediation state, SDI before/after. Every
+  chart has a data table or text equivalent with identical numbers. No 3D,
+  no truncated axes without explicit labels, no chart for all-zero data —
+  use an explicit empty-state sentence instead.
+- Accessibility: WCAG 2.2 AA target; semantic headings in order; alt text;
+  keyboard-focus visible in HTML; sufficient contrast; no information by
+  color alone; PDF tagged structure and reading order where the generator
+  supports it, otherwise PDF is labelled as visual export and HTML/Markdown
+  remain the accessible canonical reading formats.
+- RTL: Arabic reports set `dir=rtl`, mirrored layout, Arabic labels; embedded
+  paths/IDs/hashes wrapped LTR. Numbers and dates use unambiguous ISO forms
+  in technical fields.
+
+## 5. Format projections
+
+### HTML
+Single self-contained file by default: inline CSS, inline SVG charts, no
+external requests, no JavaScript required for reading. Optional JS only for
+collapsible finding detail, with all content present without JS. Print
+stylesheet produces a clean A4/Letter layout. All user/project strings are
+HTML-escaped. Links only to safe schemes; no `javascript:` or data-URL links
+from report content.
+
+### PDF
+Generated from the same model, preferably via the HTML print layout to avoid
+divergent logic. A4 default, page numbers, running header with project/date/
+data class, footer with report ID. Cover, summary, tables, and charts match
+HTML numbers exactly. PDF metadata contains only product, title, date, and
+report ID — no username, local path, or secret. Fonts embedded or standard.
+
+### Markdown
+GitHub-flavored Markdown, same section order, tables for counts/findings,
+severity/confidence as text, SDI table, limitations verbatim. No raw HTML
+except where needed for RTL direction. Safe for issue trackers and pull
+requests after redaction. Finding detail uses headings, not only tables, so
+long text remains readable.
+
+### JSON
+Canonical model serialized with schema version, stable key order where
+practical, UTF-8. This is the machine-readable source for integrations.
+Validation against `alharazin-report/1` JSON Schema is mandatory in tests.
+
+### SARIF
+SARIF 2.1.0 projection for code-scanning consumers:
+- `tool.driver.name = "Alharazin Security"`, version from model, rules derived
+  from finding categories/CWE with help text from recommended correction.
+- One result per finding location; `level` mapped from severity
+  (critical/high → error, medium → warning, low/informational → note) while
+  original severity/confidence/evidence/remediation/verification/SDI context
+  are preserved in `properties`.
+- `partialFingerprints` from stable finding ID hash; no secret material.
+- Locations use relative URIs only. No absolute paths, usernames, or host data.
+- SARIF is a findings interchange format, not the full report: exec summary,
+  coverage, limitations, and SDI are included in run `properties` where valid,
+  and the SARIF file references the companion report ID. It must not imply
+  broader assurance than the canonical report.
+
+## 6. Redaction rules
+
+Redact before model creation where possible, and verify again before rendering:
+
+- Credential values: passwords, tokens, API keys, private keys, session
+  cookies, authorization headers, connection strings with passwords.
+- Secret-bearing filenames/paths when the name itself contains a secret value.
+- Absolute local paths, home directory, username, hostname, machine identifiers.
+- Personal data not needed for the assessment: emails, phone numbers, IDs.
+- Raw scanner output snippets containing secrets; keep only redacted evidence
+  references and hashes where needed.
+- Replacement marker: `[REDACTED]` plus kind where safe, e.g.
+  `[REDACTED:credential]`. Never include length, prefix, suffix, or hash of a
+  short secret that could aid guessing.
+- Redaction applies to every field, chart label, alt text, table cell,
+  filename, PDF metadata, SARIF property, and error message.
+- A redaction failure blocks report generation. Partially redacted output is
+  never emitted as final.
+- Tests use synthetic secrets only and assert absence across all five formats.
+
+## 7. Demonstration vs actual data
+
+- `data_class=demonstration`: cover banner “DEMONSTRATION DATA — not an
+  assessment result” on every page/section header in visual formats, watermark
+  or repeated footer in PDF, filename suffix `-demo`, JSON/SARIF property set.
+- Demo findings use obviously fictional project names and locations.
+- Demo and actual findings never mix in one report. Aggregation tools refuse
+  to combine different `data_class` values.
+- Screenshots/marketing use demo reports only, labelled as demonstration.
+
+## 8. Honest wording rules
+
+Forbidden claims in any format, headline, chart, badge, or summary:
+- “secure”, “fully secure”, “no vulnerabilities”, “guaranteed”, “certified”,
+  “compliant” (unless a named external certification actually applies),
+  unqualified “VERIFIED”, unqualified “ACCEPTED”, ✅ without scope.
+- Parity/superiority over Cloudflare or any competitor without gated,
+  independently reviewed evidence. Bench7 remains unauthorized.
+
+Required scoped language:
+- Repair gate: `REPAIR GATE ACCEPTED (scope: <exact scope>; not a security
+  verdict on the project; code outside the scanner's rules is not checked;
+  human review required)`.
+- Scanner absence: “absent under scanner X, tests passing, human review
+  required” — never “fixed” or “secure” as a project claim.
+- Empty findings: “No findings were reported within the stated scope and
+  coverage. Unchecked areas are listed under Coverage and limitations.”
+- Isolation: macOS `os-sandbox` is `RESTRICTED` with its six named limitations
+  (metadata visibility; port-not-host network; CODEX_HOME/credential exposure;
+  instruction-injection only mitigated; no memory limit; setsid not contained)
+  until independently verified otherwise. Container workflow is the isolated
+  alternative where required.
+- Trusted verification: H-05 prototype is not an integrated production
+  solution. No “trusted verification” claim without enforced trust separation
+  and appropriate review; affected functionality is restricted/excluded and
+  the limitation is stated.
+- Estimator output, if shown at all, is labelled experimental and never used
+  for budget authorization.
+- Headline, summary, tables, charts, and detail must communicate the same
+  certainty. Criterion 8 remains open with BORDERLINE preserved; improved
+  wording is tested on fresh examples and does not rewrite historical reports.
+
+## 9. Acceptance criteria
+
+Shared, all formats:
+- [ ] Same fixture model renders all five formats; counts, IDs, statuses,
+      limitations, SDI, and data class match exactly across formats.
+- [ ] Schema validation passes; invalid model (missing data_class, confirmed
+      without evidence, passed_scoped without scope) fails generation.
+- [ ] Synthetic secret, absolute path, username, and hostname appear in no
+      output, including metadata, alt text, filenames, and SARIF properties.
+- [ ] Demo fixture is banner-labelled in every format; actual fixture has no
+      demo banner; mixing classes is refused.
+- [ ] Forbidden-claims lint passes on rendered text; scoped repair-gate and
+      absent-under-scanner wording present where applicable.
+- [ ] Partial/failed/budget-exhausted fixture shows completion status
+      prominently and never presents missing units as clean.
+- [ ] Arabic fixture renders RTL with LTR paths/IDs; English fixture LTR.
+- [ ] SDI null renders “not measured”; non-comparable SDI is labelled and
+      delta is not presented as improvement.
+
+HTML:
+- [ ] Self-contained, zero external requests, readable with JS disabled.
+- [ ] Semantic headings, table captions, chart text equivalents, AA contrast,
+      visible focus, print stylesheet paginates without clipped tables.
+- [ ] Injection fixture (`<script>`, `javascript:` link) renders escaped/inert.
+
+PDF:
+- [ ] Numbers/sections match HTML; cover/summary/charts/tables present;
+      page numbers and report ID footer; metadata redacted.
+- [ ] Long finding text and paths do not clip or overlap; Arabic text shapes
+      and orders correctly or PDF generation fails loudly for that fixture.
+
+Markdown:
+- [ ] Renders on GitHub; tables valid; long detail readable; limitations and
+      unresolved sections verbatim; no raw secret/path leakage.
+
+JSON:
+- [ ] Validates against `alharazin-report/1`; round-trip preserves findings,
+      counts, SDI, coverage, redaction metadata.
+
+SARIF:
+- [ ] Validates as SARIF 2.1.0; relative URIs only; severity mapping correct;
+      original severity/confidence/evidence/remediation preserved in
+      properties; fingerprints stable across reruns of same fixture.
+
+Product acceptance (finite, three primary platforms):
+- [ ] On Claude Code, Codex, and Gemini CLI, a controlled owned fixture goes
+      Detect → Present → Approve → Fix → Verify → Report → Track SDI, and the
+      generated report satisfies the shared criteria above. Platform claims
+      require this evidence per platform; no compatibility claim without it.
+- [ ] Failure/unsupported paths produce honest partial reports, not silence
+      or false success.
+
+## 10. Non-goals for this spec
+
+- No new detection engine, language expansion, or architecture redesign.
+- No Bench7 execution, benchmark claim, or methodology change.
+- No publication, package, marketplace, main merge, or protection change.
+- No signing I1–I10, no Criterion 8 approval on the owner's behalf.
+- Reporting implementation must reuse existing schemas/report data; if a field
+  above does not exist yet, add it to the canonical model once, not per format.
+
+## Implementation notes
+
+Implemented in `alharazin_security/reportmodel.py` (model builder, redaction, validation, forbidden-claims lint),
+`alharazin_security/reportrender.py` (HTML, PDF, Markdown, JSON, SARIF and the `report` command) and
+`alharazin_security/data/report_schema.json`. Tests: `tests/test_report_formats.py`. A fictional demonstration set
+lives in `docs/product/report-demo/` (regenerate with
+`python3 -B -m tests.test_report_formats --write-demo docs/product/report-demo`). Where the implementation is narrower
+than or differs from the text above:
+
+- Inputs: `sdi-findings/1` findings.json (required), an optional baseline findings.json, an optional
+  `fix-check-report.json`, an optional `sdi-coverage-ledger/1`. `report --model` re-renders an existing
+  `alharazin-report/1` JSON after re-validation and re-redaction. Finding `data_class` is read from the input's
+  top-level (or `run.`) `data_class`, default `actual`; `--demo` requires every input to be `demonstration`.
+- `confirmed`: a findings document read from a file is passed through `findings.trusted_view`, the same boundary as
+  `sarif-export`, so a file's `confirmed` is shown as `needs_validation` with a note. `confirmed` reaches a report only
+  from a `VerifiedDoc` (in-process `enforce_evidence`). The builder never assigns `probable`; rejected findings and
+  hardening notes are `informational` confidence; rejected findings are `false_positive` with the triage reason.
+- `unresolved` counts remediation `open` and `approved`.
+- Fix-check targets are matched to findings by id, otherwise by file, line, rule and CWE. Accepted: `corrected` /
+  `passed_scoped`, scope = the repair-gate verdict line plus "Absent under scanner X, tests passing, human review
+  required." Rejected: `approved` / `failed` with the gate failures.
+- SDI uses `core.score`/`core.analyze` on `findings.to_snapshot`: `value` is the heuristic weighted score, `delta` the
+  SDI step, `new` includes reintroduced findings, and a scan-scope change adds a non-comparable note to the core
+  comparability reasons. Without a baseline the current score is shown, the rest is null ("not measured") and
+  comparability is `unknown`.
+- Completion: `failed` when no scanner completed; `partial` when any scanner did not complete, a required scanner is
+  missing, a category had no successful scanner, or ledger units remain planned/in progress/blocked/deferred.
+  `refused` and `budget_exhausted` are set only by the Python API (`completion=`). Ledger mapping: completed =
+  covered + candidate, failed = blocked, skipped = deferred + out_of_scope.
+- `assessment_mode` comes from the ledger profile (`deep` maps to `comprehensive`), otherwise `quick`;
+  `host_platform` is `unknown` and `project_version`/`candidate_commit` are null unless given through the API.
+- Isolation: `--isolation` sets the mode. With a fix-check report and no flag the mode is `host` (`unverified`).
+  `container` is recorded as `unverified` because the report does not verify it. `os-sandbox` is `restricted` and
+  lists `reviewiso.RESTRICTIONS` verbatim. The H-05 restriction statement is always included.
+- Redaction (`alharazin-redact/1`): `secretscan.FORMATS`, PEM private-key blocks, keyword=value credentials that
+  contain a digit, URL credentials; the home directory and absolute paths under common local roots; the local
+  username and hostname (whole word, at least 3 characters); e-mail addresses; phone numbers in `+` international
+  form only. National-format phone numbers and other personal identifiers are not detected. Every rendered output
+  (PDF raw bytes and Flate streams included) is checked again; any hit refuses the whole run and writes nothing.
+- The forbidden-claims lint runs on a copy of the model in which user-sourced narrative (finding text, project name,
+  recommendation titles) is replaced by placeholders, so quoted scanner text (for example "set the Secure flag")
+  is not read as a report claim. Scanner text itself is not linted.
+- HTML has no JavaScript at all (no collapsible detail) and a restrictive CSP meta tag. Markdown escapes user text
+  with backslashes; Arabic Markdown is wrapped in `<div dir="rtl">`.
+- PDF: printed from the same HTML by a headless Chromium-family browser (temporary profile, host resolution
+  disabled, timeout). The Info dictionary keeps only Title (product, report title, date, report ID) and the dates;
+  Creator/Producer are blanked in place. Chrome emits a structure tree, but reading order was not independently
+  verified, so the PDF is labelled a visual export. Without a browser the result is `PDF toolchain unavailable`
+  and the command exits 4; other formats are still written.
+- SARIF: one run; rule id is `category/CWE`; `uriBaseId` `SRCROOT`; `executionSuccessful` is false for failed,
+  refused and budget-exhausted assessments, true with a warning for partial ones; fingerprint is
+  `sha256(finding id)[:32]`.
+- JSON Schema: `additionalProperties` is false everywhere except `extensions`, which the builder never writes.
+  `report_id` is a random UUID unless one is given.
+- Estimator output is not included in reports.
+- Output file names are `alharazin-report[-demo].{html,pdf,md,json,sarif}`.

@@ -31,6 +31,7 @@ from .sarif import Finding, Provenance, Snapshot, load_sarif
 from . import sandbox as sbx
 from .playbooks import for_cwe, forbidden_for
 from . import _io
+from .evidence import SAME_USER_NOTE, same_user_notice, trust
 
 SECRET_CWES = {"CWE-798", "CWE-259", "CWE-321", "CWE-312", "CWE-522", "CWE-256"}
 
@@ -1376,7 +1377,7 @@ def fix(cfg: FixConfig) -> dict:
             result["evidence_label"] = ("mutation-checked" if mutation_checked_any else
                                         "test-backed" if result["test_backed"] else "scanner-only")
             result["verdict"] = ("repair gate passed (scope: all targeted findings absent under the scanner above, tests passing; not a "
-                                 "security verdict on the project; code outside the scanner's rules is not checked); human review required"
+                                 "security verdict on the project; code outside the scanner's rules is not checked); " + SAME_USER_NOTE
                                  if not targets else f"NOT FIXED: {len(targets)} targeted finding(s) remain; human action required")
             return _finish(result, ledger, out_dir, base_scan, cur_base, w)
         finally:
@@ -1460,7 +1461,9 @@ def _finish(result, ledger, out_dir, before: Snapshot, after: Snapshot, w: Weigh
     result["ledger"] = ledger.path
     result.setdefault("remaining_targets", 0)
     result.setdefault("repair_induced_drift", 0.0)
+    result["trust"] = trust()                    # H-05 (G5): the gates, ledger and MAC run as the agent's own OS user
     _io.jdump(result, os.path.join(out_dir, report), "w", indent=2)
+    same_user_notice()
     return result
 
 
@@ -1474,7 +1477,7 @@ def pr_body(res: dict) -> str:
     sbx_info = res.get("sandbox") or {}
     diff_scanners = res.get("differential_scanners") or []
     out = ["# Security fix proposal (needs human review)", "",
-           f"**Status:** {res.get('verdict', '')}", "",
+           f"**Status:** {res.get('verdict', '')}", "", f"**Trust:** RESTRICTED, {SAME_USER_NOTE}.", "",
            f"- Branch: `{res.get('branch', '')}` (base `{str(res.get('base', ''))[:10]}`). Nothing was merged or pushed.",
            f"- Scanner: {res.get('scanner', 'n/a')}",
            f"- Score before/after: {res.get('score_before', 'n/a')} -> {res.get('score_after', 'n/a')} (heuristic weights, not a risk rating)",
@@ -1704,7 +1707,7 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
             # criterion 8 (owner decision 2026-12-14 item 5): ACCEPTED names the repair gate and its scope on the same line, never alone
             result["verdict"] = (f"REPAIR GATE ACCEPTED (scope: the {len(targets)} targeted finding(s) of this plan are absent under the configured "
                                  "scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the "
-                                 "scanner's rules is not checked); the agent was not isolated by this tool; human review required"
+                                 "scanner's rules is not checked); the agent was not isolated by this tool; " + SAME_USER_NOTE
                                  if accepted else f"REPAIR GATE REJECTED: {len(fails)} gate failure(s); see gate_failures")
             return _finish(result, ledger, out_dir, base_scan, new_scan, w, report="fix-check-report.json")
         finally:

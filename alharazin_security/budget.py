@@ -15,6 +15,9 @@ invocations (Claude Code subagents, a host's own reviewers) consume the host's s
 import math
 from typing import Dict, Optional
 
+# Release gate G7: measured error up to +75% and no independent validation. Every estimate carries this label (JSON and text); a budget is
+# authorized only as an explicit invocation cap the user chooses (authorize), never from an estimate. The estimation math is unchanged.
+EXPERIMENTAL_LABEL = "experimental, unverified (measured error up to +75%); not for budget authorization"
 CALIBRATION = {   # measured on run1 (standard profile, 16 first-pass units), n=1: a starting point, not a validated constant
     "source": "run1 (2026-12-13) for most constants; chain and cross-unit constants revised after the acceptance and lang-target runs (round 3)",
     "chain_units_per_enabler_unit": 1.7,   # run1 12 chains / 7 enabler-class units; acceptance 12 (cap) / 8; lang-target 0 / 0 (round 3)
@@ -112,7 +115,7 @@ def estimate(state: Dict, parallel: int = 4, second_limit: Optional[int] = None,
     tin = {k: int(tot[k] * tin_per * f) for k, f in (("min", 0.8), ("expected", 1.0), ("max", 1.6))}
     tout = {k: int(tot[k] * cal["tokens_out"][k]) for k in tot}
     wall = {k: round(math.ceil(tot[k] / max(parallel, 1)) * cal["invocation_s"][k] / 60, 1) for k in tot}
-    est = {"kind": "estimate", "estimator": "stage-based v2", "profile": state["profile"], "units": n, "parallel": parallel,
+    est = {"kind": "estimate", "label": EXPERIMENTAL_LABEL, "estimator": "stage-based v2", "profile": state["profile"], "units": n, "parallel": parallel,
            "stages": st, "invocations": tot, "input_tokens": tin, "output_tokens": tout, "wall_minutes": wall,
            "assumptions": {k: cal[k] for k in cal if k != "source"},
            "calibration": {"source": cal["source"], "validated": False,
