@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Alharazin Security",
-          "version": "0.4.0",
+          "version": "0.5.0rc1",
           "rules": [
             {
               "id": "secrets/CWE-798",
@@ -451,7 +451,50 @@
           "comparability_notes": [
             "SDI counts exclude 1 finding(s) rejected by triage.",
             "SDI values are heuristic weighted scores, not a risk rating."
-          ]
+          ],
+          "method_inputs": {
+            "formula": "SDI = S(after) - S(before); S = sum over counted findings of CWE weight x severity multiplier (divided by kLOC only when lines of code are known); findings rejected by triage are not counted.",
+            "severity_multipliers": {
+              "critical": 2.0,
+              "high": 1.5,
+              "medium": 1.0,
+              "low": 0.5,
+              "informational": 0.2
+            },
+            "cwe_weights": {
+              "CWE-22": 2.5,
+              "CWE-330": 1.0,
+              "CWE-79": 2.5,
+              "CWE-798": 4.0,
+              "CWE-89": 3.0
+            },
+            "unknown_cwe_weight": 1.0,
+            "loc_unit": 1000,
+            "components": {
+              "before": {
+                "finding_count": 3,
+                "by_severity": {
+                  "critical": 1,
+                  "high": 2,
+                  "medium": 0,
+                  "low": 0,
+                  "informational": 0
+                },
+                "loc_normalized": false
+              },
+              "after": {
+                "finding_count": 4,
+                "by_severity": {
+                  "critical": 1,
+                  "high": 1,
+                  "medium": 1,
+                  "low": 1,
+                  "informational": 0
+                },
+                "loc_normalized": false
+              }
+            }
+          }
         },
         "repair_gates": [
           {

@@ -76,6 +76,7 @@
         "properties": {
           "id": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,80}$"},
           "title": {"type": "string", "minLength": 1},
+          "title_label": {"type": ["string", "null"]},
           "category": {"type": "string"},
           "cwe": {"type": "array", "items": {"type": "string", "pattern": "^CWE-\\d+$"}},
           "severity": {"enum": ["critical", "high", "medium", "low", "informational"]},
@@ -114,10 +115,10 @@
       "type": "object", "additionalProperties": false,
       "required": ["units_total", "units_completed", "units_failed", "units_skipped", "scanners", "checked_areas", "unchecked_areas", "limitations", "isolation"],
       "properties": {
-        "units_total": {"type": "integer", "minimum": 0},
-        "units_completed": {"type": "integer", "minimum": 0},
-        "units_failed": {"type": "integer", "minimum": 0},
-        "units_skipped": {"type": "integer", "minimum": 0},
+        "units_total": {"type": ["integer", "null"], "minimum": 0},
+        "units_completed": {"type": ["integer", "null"], "minimum": 0},
+        "units_failed": {"type": ["integer", "null"], "minimum": 0},
+        "units_skipped": {"type": ["integer", "null"], "minimum": 0},
         "scanners": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "version", "scope", "status"],
                                                 "properties": {"name": {"type": "string"}, "version": {"type": "string"}, "scope": {"type": "string"},
                                                                "status": {"enum": ["complete", "partial", "failed", "not_run"]}}}},
@@ -144,7 +145,16 @@
         "persistent": {"type": ["integer", "null"], "minimum": 0},
         "absent_under_scanner": {"type": ["integer", "null"], "minimum": 0},
         "comparability": {"enum": ["comparable", "not_comparable", "unknown"]},
-        "comparability_notes": {"type": "array", "items": {"type": "string"}}
+        "comparability_notes": {"type": "array", "items": {"type": "string"}},
+        "method_inputs": {"type": "object", "additionalProperties": false,
+                          "required": ["formula", "severity_multipliers", "cwe_weights", "unknown_cwe_weight", "loc_unit", "components"],
+                          "properties": {"formula": {"type": "string", "minLength": 1}, "severity_multipliers": {"type": "object"},
+                                         "cwe_weights": {"type": "object"}, "unknown_cwe_weight": {"type": "number"},
+                                         "loc_unit": {"type": "integer", "minimum": 1},
+                                         "components": {"type": "object", "additionalProperties": false, "required": ["before", "after"],
+                                                        "properties": {
+                                                          "before": {"type": ["object", "null"], "additionalProperties": false, "required": ["finding_count", "by_severity", "loc_normalized"], "properties": {"finding_count": {"type": "integer", "minimum": 0}, "by_severity": {"type": "object"}, "loc_normalized": {"type": "boolean"}}},
+                                                          "after": {"type": ["object", "null"], "additionalProperties": false, "required": ["finding_count", "by_severity", "loc_normalized"], "properties": {"finding_count": {"type": "integer", "minimum": 0}, "by_severity": {"type": "object"}, "loc_normalized": {"type": "boolean"}}}}}}}
       }
     },
     "repair_gates": {

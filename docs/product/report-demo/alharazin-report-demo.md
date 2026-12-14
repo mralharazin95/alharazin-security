@@ -192,7 +192,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 
 | ID | Status | Verification scope | Scanners | Tests | Human review required |
 |---|---|---|---|---|---|
-| `f1sqli0001` | Passed (scoped) | REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required. | semgrep 1.99.0 ruleset r1 (1.99.0): absent under scanner | project test command: pass; security test(s): pass | yes |
+| `f1sqli0001` | Passed (scoped) | REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required. | `semgrep 1.99.0 ruleset r1` (`1.99.0`): absent under scanner | project test command: pass; security test(s): pass | yes |
 
 **Repair-gate results**
 
@@ -224,7 +224,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 
 | Scanner | Version | Scope | Status |
 |---|---|---|---|
-| semgrep | `1.99.0` | `.` | Complete |
+| `semgrep` | `1.99.0` | `.` | Complete |
 
 **Checked areas**
 
@@ -278,6 +278,27 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 - SDI counts exclude 1 finding(s) rejected by triage.
 - SDI values are heuristic weighted scores, not a risk rating.
 
+### SDI method inputs
+
+**Formula:** SDI = S(after) - S(before); S = sum over counted findings of CWE weight x severity multiplier (divided by kLOC only when lines of code are known); findings rejected by triage are not counted.
+
+| Severity | Severity multiplier | Findings counted (before) | Findings counted (after) |
+|---|---|---|---|
+| Critical | 2 | 1 | 1 |
+| High | 1.5 | 2 | 1 |
+| Medium | 1 | 0 | 1 |
+| Low | 0.5 | 0 | 1 |
+| Informational | 0.2 | 0 | 0 |
+
+| CWE | CWE weight |
+|---|---|
+| `CWE-22` | 2.5 |
+| `CWE-330` | 1 |
+| `CWE-79` | 2.5 |
+| `CWE-798` | 4 |
+| `CWE-89` | 3 |
+| Any other CWE (default weight) | 1 |
+
 ## 11. Prioritized recommendations
 
 > **DEMONSTRATION DATA — not an assessment result**
@@ -298,7 +319,7 @@ Findings come from the scanners and reviews listed under Coverage. Scanner outpu
 
 | ID | Kind | Evidence references |
 |---|---|---|
-| `EV-0001-fixture` | evidence-record | `EV-0001-fixture` |
+| `EV-0001-fixture` | Evidence record | `EV-0001-fixture` |
 
 ### Glossary
 
@@ -310,7 +331,7 @@ Findings come from the scanners and reviews listed under Coverage. Scanner outpu
 
 ### Redaction
 
-Redaction was applied before rendering (rules alharazin-redact/1); 0 field(s) redacted. Credentials, absolute local paths, local user and host names, e-mail addresses and phone numbers are replaced by \[REDACTED:kind\].
+Redaction was applied before rendering (rules `alharazin-redact/1`); 0 field(s) redacted. Credentials, absolute local paths, local user and host names, e-mail addresses and phone numbers are replaced by \[REDACTED:kind\].
 
 ---
 

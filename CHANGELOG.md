@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0rc1 — release candidate, not released
+- Version identifier changed from 0.4.0 to the release candidate `0.5.0rc1` (PEP 440: `pyproject.toml`, `__version__`, `--version`,
+  `doctor` engine_version, report `product.version`, audit tool version) and `0.5.0-rc.1` (SemVer: `.claude-plugin/plugin.json`,
+  `.codex-plugin/plugin.json`), so this candidate is no longer indistinguishable by version from the obsolete 0.4.0 plugin build.
+  Content listed under the Unreleased sections below is part of this candidate.
+
 ## Unreleased (closure)
 - Repair and verification (`fix`, `fix-check`, `verify-repair`, `fix-plan`, `fix-commit`) run every git command in a trusted git context:
   an allowlisted environment, no system or global git configuration, the repository's own configuration, hooks and `info/` files are

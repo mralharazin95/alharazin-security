@@ -81,6 +81,9 @@ T = {
         "sdi_rejected": "SDI counts exclude {n} finding(s) rejected by triage.",
         "head_differs": "{ref} (repository HEAD now {head})",
         "no_sandbox": "No reviewer ran in the macOS os-sandbox in this assessment; where it is used it is RESTRICTED (not complete isolation).",
+        "no_ledger": "Coverage ledger not provided: this report has no coverage-unit counts (not zero).",
+        "sdi_formula": "SDI = S(after) - S(before); S = sum over counted findings of CWE weight x severity multiplier (divided by kLOC only when lines "
+                       "of code are known); findings rejected by triage are not counted.",
     },
     "ar": {
         "title": "تقرير التقييم الأمني والمعالجة",
@@ -93,7 +96,7 @@ T = {
                "مقاوماً للعبث في مواجهة وكيل معادٍ يعمل بصلاحيات المستخدم نفسه. المراجعة البشرية مطلوبة.",
         "sandbox": "عزل os-sandbox على macOS مقيَّد (RESTRICTED) وليس عزلاً كاملاً بسبب القيود المسماة أدناه؛ استخدم مسار الحاويات حيث تهم هذه القيود.",
         "container": "أبلغ التشغيل عن عزل بالحاويات؛ لم يتحقق هذا التقرير من ذلك بشكل مستقل.",
-        "host": "وكيل مضيف: عمل وكيل البرمجة بصلاحيات الجهاز المضيف نفسها، ولم تعزله Alharazin Security (the coding agent ran with the host's own permissions, not isolated by Alharazin Security).",
+        "host": "وكيل مضيف: عمل وكيل البرمجة بصلاحيات الجهاز المضيف نفسها، ولم تعزله Alharazin Security.",
         "score_note": "قيم SDI درجات موزونة تقديرية، وليست تصنيفاً للمخاطر.",
         "partial_units": "{n} وحدة تغطية مخطط لها أو قيد التنفيذ أو محجوبة أو مؤجلة ولم تُراجَع؛ ولا تُعرض على أنها سليمة.",
         "headline_empty": "لم تُسجَّل نتائج ضمن النطاق المذكور؛ حالة التقييم: {status}.",
@@ -130,6 +133,24 @@ T = {
         "no_sandbox": "لم يعمل أي مراجِع داخل os-sandbox على macOS في هذا التقييم؛ وحيث يُستخدم فهو مقيَّد (RESTRICTED) وليس عزلاً كاملاً.",
         "gap_authz": "عيوب التفويض ومنطق العمل والتصميم (مثل IDOR وغياب فحوص الوصول) لا تكشفها هذه الماسحات؛ وتحتاج إلى مراجعة بشرية أو تدقيق مخصص.",
         "gap_rules": "تبلغ الماسحات عمّا تعرفه قواعدها فقط. غياب النتيجة يعني أن هذه القواعد لم تبلغ عن شيء، وليس غياب الثغرات.",
+        "no_ledger": "لم يُقدَّم سجل التغطية: لم تُسجَّل وحدات التغطية لهذا التقرير (وهذا ليس صفراً).",
+        "sdi_formula": "SDI = S(بعد) - S(قبل)؛ S = مجموع (وزن CWE × معامل الخطورة) لكل نتيجة محسوبة (يُقسم على آلاف أسطر الشيفرة فقط عند معرفة عددها)؛ "
+                       "النتائج التي رفضها الفرز لا تُحسب.",
+        "gate_scope": "قبلت بوابة الإصلاح التعديل ضمن نطاق محدد: النتيجة المستهدفة غائبة تحت قواعد الماسح {s} والاختبارات ناجحة؛ هذا ليس حكماً أمنياً على "
+                      "المشروع، والمراجعة البشرية مطلوبة. نص حكم البوابة كما سجّلته الأداة: {v}",
+        "gap_category": "لم يعمل بنجاح أي ماسح من فئة {c}؛ غياب النتائج هنا ليس دليلاً على السلامة.",
+        "gap_tool": "الماسح {t} لم يكتمل ({st})؛ السبب كما سجّلته الأداة: {x}",
+        "gap_iac": "توجد ملفات بنية تحتية كشيفرة ولم يعمل لها أي ماسح بنجاح؛ التفاصيل كما سجّلتها الأداة: {x}",
+        "gap_other": "فجوة تغطية مسجَّلة ({k})؛ النص كما سجّلته الأداة: {x}",
+        "engine_note": "ملاحظة مسجَّلة من الأداة: {x}",
+        "agent_iso": "حالة عزل الوكيل كما سجّلها فحص الإصلاح: {x}",
+        "restrictions": ("بيانات المسارات الوصفية (الوجود والحجم والأوقات) مرئية في كل مكان؛ أما المحتويات وقوائم الملفات فليست مرئية.",
+                         "الشبكة مقيّدة بالمنفذ (TCP 443 وDNS) وليس بالجهة المقصودة.",
+                         "مجلد إعدادات وبيانات اعتماد أداة سطر الأوامر نفسها (`CODEX_HOME`) قابل للقراءة والكتابة: رمز الدخول فيه مكشوف لعملية المراجِع.",
+                         "يُقدَّم محتوى المستودع داخل الطلب كبيانات غير موثوقة؛ ويُخفَّف حقن التعليمات بالتسييج واستبعاد ملفات التعليمات فقط.",
+                         "حدود الموارد: زمن المعالج وحجم الملفات وعدد الملفات المفتوحة فقط؛ لا حد للذاكرة ولا لعدد العمليات.",
+                         "الإلغاء: العملية الفرعية التي تستدعي `setsid()` تبقى بعد انتهاء المهلة (لا توجد عملية `subreaper` على macOS)؛ عندها يُسجَّل التشغيل "
+                         "فاشلاً ويُبلَّغ عنه، لكن العملية قد تستمر في العمل."),
     },
 }
 ENUM = {
@@ -145,7 +166,8 @@ ENUM = {
            "pass": "pass", "fail": "fail", "skipped": "skipped",
            "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive", "not_recorded": "not recorded",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "other", "small": "Small", "large": "Large",
-           "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE"},
+           "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE",
+           "evidence-record": "Evidence record"},
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
@@ -158,12 +180,62 @@ ENUM = {
            "pass": "نجح", "fail": "فشل", "skipped": "تم التخطي",
            "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل", "not_recorded": "غير مسجَّل",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "other": "أخرى", "small": "صغير", "large": "كبير",
-           "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه"},
+           "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه",
+           "evidence-record": "سجل دليل", "manual": "مراجعة يدوية", "sast": "تحليل ثابت للشيفرة", "secrets": "أسرار وبيانات اعتماد",
+           "dependencies": "التبعيات", "iac": "البنية التحتية كشيفرة", "hardening": "تحصين",
+           "tool_failed": "فشل", "tool_not_installed": "غير مثبَّت", "tool_skipped": "تم التخطي"},
 }
 
 
 def label(lang: str, value) -> str:
     return ENUM[lang].get(str(value), str(value))
+
+
+def verbatim(x) -> str:
+    """Engine text quoted verbatim inside a localized sentence: a `code span` the renderers show left-to-right (D13)."""
+    return "`" + " ".join(str(x).replace("`", "'").split()) + "`"
+
+
+# Arabic names for the CWEs the product reports most; any other CWE falls back to the category label (D13: an English audit title in an
+# Arabic report always gets an Arabic label next to it).
+CWE_AR = {
+    "CWE-20": "تحقق غير سليم من المدخلات", "CWE-22": "اجتياز المسارات", "CWE-78": "حقن أوامر نظام التشغيل", "CWE-79": "حقن السكربتات عبر المواقع (XSS)",
+    "CWE-89": "حقن SQL", "CWE-94": "حقن الشيفرة", "CWE-200": "كشف معلومات حساسة", "CWE-209": "كشف معلومات عبر رسائل الخطأ",
+    "CWE-250": "تشغيل بصلاحيات زائدة", "CWE-284": "تحكم غير سليم في الوصول", "CWE-285": "تفويض غير سليم", "CWE-287": "مصادقة غير سليمة",
+    "CWE-295": "تحقق غير سليم من الشهادات", "CWE-306": "غياب المصادقة لوظيفة حساسة", "CWE-311": "غياب تشفير البيانات الحساسة",
+    "CWE-312": "تخزين معلومات حساسة بنص واضح", "CWE-319": "نقل معلومات حساسة بنص واضح", "CWE-327": "تشفير ضعيف أو معطوب",
+    "CWE-330": "عشوائية غير كافية", "CWE-338": "مولّد أرقام عشوائية ضعيف تشفيرياً", "CWE-352": "تزوير الطلبات عبر المواقع (CSRF)",
+    "CWE-362": "حالة تسابق", "CWE-384": "تثبيت الجلسة", "CWE-400": "استهلاك موارد غير مضبوط", "CWE-434": "رفع ملفات بلا قيود",
+    "CWE-502": "إلغاء تسلسل بيانات غير موثوقة", "CWE-532": "معلومات حساسة في السجلات", "CWE-601": "إعادة توجيه مفتوحة",
+    "CWE-611": "كيانات XML خارجية (XXE)", "CWE-613": "انتهاء جلسة غير كافٍ", "CWE-614": "ملف تعريف ارتباط حساس بلا خاصية `Secure`",
+    "CWE-639": "تجاوز التفويض عبر مفتاح يتحكم فيه المستخدم (IDOR)", "CWE-732": "صلاحيات غير صحيحة لمورد حساس", "CWE-770": "تخصيص موارد بلا حدود",
+    "CWE-798": "بيانات اعتماد مضمَّنة في الشيفرة", "CWE-862": "غياب التفويض", "CWE-863": "تفويض غير صحيح", "CWE-918": "تزوير الطلبات من جهة الخادم (SSRF)",
+    "CWE-937": "مكوّن بثغرات معروفة", "CWE-1004": "ملف تعريف ارتباط حساس بلا خاصية `HttpOnly`", "CWE-1104": "مكوّن غير مُصان من طرف ثالث",
+    "CWE-1035": "مكوّن بثغرات معروفة",
+}
+_ARABIC = re.compile("[\u0600-\u06ff]")
+
+
+def title_label(lang: str, title: str, cwe: str, category: str) -> Optional[str]:
+    """Arabic reports: None when the audit title is already Arabic, else an Arabic label from the CWE (or the category)."""
+    if lang != "ar" or _ARABIC.search(title or ""):
+        return None
+    return CWE_AR.get(cwe) or "نتيجة من فئة " + label("ar", category)
+
+
+def gap_text(lang: str, g: dict) -> str:
+    """A recorded coverage gap as report text: as recorded in English; in Arabic a localized sentence with the engine text quoted verbatim."""
+    reason = str(g.get("reason") or g.get("kind"))
+    if lang != "ar":
+        return reason
+    L, kind = T["ar"], str(g.get("kind") or "")
+    if kind == "category_not_covered":
+        return L["gap_category"].format(c=label("ar", g.get("category")))
+    if kind.startswith("tool_"):
+        return L["gap_tool"].format(t=verbatim(g.get("tool") or "?"), st=label("ar", kind), x=verbatim(reason))
+    if kind == "iac_present_not_scanned":
+        return L["gap_iac"].format(x=verbatim(reason))
+    return L["gap_other"].format(k=verbatim(kind), x=verbatim(reason))
 
 
 # ------------------------------------------------------------------ counts: the ONE function every format uses
@@ -275,6 +347,7 @@ def lint_copy(model: dict) -> dict:
     for f in m["findings"]:
         for k in ("title", "description", "impact", "recommended_correction", "category"):
             f[k] = "finding text"
+        f["title_label"] = "label" if f.get("title_label") else None    # CWE names (e.g. the cookie `Secure` flag) are not claims
         f["remediation"]["notes"] = "note" if f["remediation"]["notes"] else None
     for r in m["recommendations"]:
         r["title"] = "recommendation"
@@ -511,6 +584,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     if lang not in T:
         raise ReportError("lang must be en or ar")
     L = T[lang]
+    q = verbatim if lang == "ar" else str          # engine text inside an Arabic sentence is quoted verbatim (D13)
     want = "demonstration" if demo else "actual"
     for name, d in (("findings", findings_doc), ("baseline", baseline_doc)):
         if d is not None and _data_class(d) != want:
@@ -566,27 +640,31 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         ver = {"status": "not_run", "scope": "", "scanners": [], "tests": [], "human_review_required": True}
         if f["verdict"] == "rejected":
             rem["status"] = "false_positive"
-            notes = L["fp_note"].format(x=f.get("triage_reason", ""))
+            notes = L["fp_note"].format(x=q(f.get("triage_reason", "")))
         elif f["id"] in raw_confirmed and not confirmed:
             notes = L["file_downgrade"]
         if fx and f["id"] in hit and f["verdict"] != "rejected":
-            approval = L["approval"].format(p=str(fx.get("plan_sha256") or "")[:16]).strip() if fx.get("plan_sha256") else str(fx.get("gate_settings") or "")
-            sc = [{"name": scanner, "version": scanner.split(" ")[1] if " " in scanner else "unknown", "result": ""}]
+            approval = L["approval"].format(p=q(str(fx.get("plan_sha256") or "")[:16])).strip() if fx.get("plan_sha256") else str(fx.get("gate_settings") or "")
+            sc = [{"name": scanner, "version": next((x for x in scanner.split(" ")[1:] if x[:1].isdigit()), "unknown"), "result": ""}]
             if fx.get("accepted"):
                 rem.update(status="corrected", approval_scope=approval or None, changed_locations=[f["file"]] if f.get("file") else [])
                 sc[0]["result"] = L["res_absent"]
-                ver.update(status="passed_scoped", scope=str(fx.get("verdict") or "").rstrip(".") + ". " + L["absent"].format(s=scanner), scanners=sc,
+                ver.update(status="passed_scoped", scanners=sc,
+                           scope=L["gate_scope"].format(s=verbatim(scanner), v=verbatim(fx.get("verdict") or "")) if lang == "ar" else
+                           str(fx.get("verdict") or "").rstrip(".") + ". " + L["absent"].format(s=scanner),
                            tests=[{"name": L["test_cmd"], "result": "pass"}] + ([{"name": L["sec_tests"], "result": "pass"}] if fx.get("test_backed") else []))
             else:
                 rem.update(status="approved", approval_scope=approval or None)
                 sc[0]["result"] = L["res_rejected"]
-                ver.update(status="failed", scope=L["gate_failed"].format(x="; ".join(map(str, fx.get("gate_failures") or [])) or str(fx.get("verdict", ""))),
+                ver.update(status="failed", scope=L["gate_failed"].format(x=q("; ".join(map(str, fx.get("gate_failures") or [])) or str(fx.get("verdict", "")))),
                            scanners=sc)
         rem["notes"] = notes
         loc = [] if f["file"] in ("", "_UNKNOWN_") else [{"path": f["file"], "start_line": f["line"] if f["line"] >= 1 else None,
                                                          "end_line": f["line"] if f["line"] >= 1 else None, "component": None}]
+        title = _title(f["message"], f["rule_id"])
         findings.append({
-            "id": re.sub(r"[^A-Za-z0-9._:-]", "-", f["id"])[:80], "title": _title(f["message"], f["rule_id"]), "category": f["category"],
+            "id": re.sub(r"[^A-Za-z0-9._:-]", "-", f["id"])[:80], "title": title, "title_label": title_label(lang, title, f["cwe"], f["category"]),
+            "category": f["category"],
             "cwe": [f["cwe"]] if re.fullmatch(r"CWE-\d+", f["cwe"]) else [], "severity": sev, "confidence": conf,
             "evidence_status": "documented" if confirmed else ("partial" if ev.get("evidence_id") else "missing"),
             "evidence_refs": [str(ev["evidence_id"])] if confirmed else [],
@@ -605,8 +683,8 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         verdict = str(fx.get("verdict") or ("accepted by the repair gate (scoped check)" if fx.get("accepted") else "rejected by the repair gate")).rstrip(".")
         tid, tfile = str(t.get("id") or "?"), str(t.get("file") or "?")
         basis = MATCH_BASIS[best] if best is not None else "none"
-        st = L["gate_matched"].format(id=tid, file=tfile, verdict=verdict, ids=", ".join(map(sid, ids)), basis=label(lang, "match_" + basis)) \
-            if ids else L["gate_unmatched"].format(id=tid, file=tfile, verdict=verdict)
+        st = L["gate_matched"].format(id=q(tid), file=q(tfile), verdict=q(verdict), ids=", ".join(q(sid(i)) for i in ids),
+                                      basis=label(lang, "match_" + basis)) if ids else L["gate_unmatched"].format(id=q(tid), file=q(tfile), verdict=q(verdict))
         repair_gates.append({"target_id": tid, "file": tfile, "line": t["line"] if isinstance(t.get("line"), int) and t["line"] >= 1 else None,
                              "rule": str(t["rule"]) if t.get("rule") else None, "cwe": str(t["cwe"]) if t.get("cwe") else None,
                              "result": "passed_scoped" if fx.get("accepted") else "failed", "verdict": verdict,
@@ -618,12 +696,12 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     limitations = [g["reason"] for g in gaps if g.get("kind") == "limitation" and g.get("reason")]
     from .findings import LIMITATION_GAPS
     limitations += [x for x in LIMITATION_GAPS if x not in limitations]
-    if lang == "ar":                    # the two fixed engine limitation sentences are UI text, not scan data
+    if lang == "ar":                    # the two fixed engine limitation sentences are UI text, not scan data; any other is quoted verbatim
         tr = dict(zip(LIMITATION_GAPS, (L["gap_authz"], L["gap_rules"])))
-        limitations = [tr.get(x, x) for x in limitations]
-    unchecked = [str(g.get("reason") or g.get("kind")) for g in gaps if g.get("kind") != "limitation"]
+        limitations = [tr[x] if x in tr else L["engine_note"].format(x=verbatim(x)) for x in limitations]
+    unchecked = [gap_text(lang, g) for g in gaps if g.get("kind") != "limitation"]
     checked = sorted({t["category"] for t in tools if t.get("status") == "ok"})
-    units = {"units_total": 0, "units_completed": 0, "units_failed": 0, "units_skipped": 0}
+    units = {"units_total": None, "units_completed": None, "units_failed": None, "units_skipped": None}   # no ledger: not provided, never zero
     excluded = []
     open_units = 0
     if coverage_ledger:
@@ -643,12 +721,15 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     mode = isolation_mode or (("container" if agent_boxed else "host") if fx else "unknown")
     if mode == "os-sandbox":
         from .reviewiso import RESTRICTIONS
-        iso = {"mode": mode, "classification": "restricted", "limitations": [L["sandbox"]] + list(RESTRICTIONS)}
-        limitations += [L["sandbox"]] + [x for x in RESTRICTIONS if x not in limitations]
+        named = list(L["restrictions"]) if lang == "ar" and len(L["restrictions"]) == len(RESTRICTIONS) else \
+            [x if lang == "en" else L["engine_note"].format(x=verbatim(x)) for x in RESTRICTIONS]
+        iso = {"mode": mode, "classification": "restricted", "limitations": [L["sandbox"]] + named}
+        limitations += [L["sandbox"]] + [x for x in named if x not in limitations]
     elif mode == "container":
         iso = {"mode": mode, "classification": "unverified", "limitations": [L["container"]]}
     elif mode == "host":
-        iso = {"mode": mode, "classification": "unverified", "limitations": [L["host"]] + ([str(fx["agent_isolation"])] if fx.get("agent_isolation") else [])}
+        iso = {"mode": mode, "classification": "unverified", "limitations": [L["host"]] + ([L["agent_iso"].format(x=verbatim(fx["agent_isolation"])) if lang == "ar" else str(fx["agent_isolation"])]
+                                                                 if fx.get("agent_isolation") else [])}
     else:
         iso = {"mode": "unknown", "classification": "not_applicable", "limitations": []}
     if mode != "os-sandbox":            # C10: the macOS reviewer isolation is always stated, also when it was not used
@@ -658,10 +739,10 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     bad = [t["tool"] for t in tools if t.get("status") != "ok"]
     why = []
     if bad:
-        why.append(L["failed_tools"].format(x=", ".join(bad)))
+        why.append(L["failed_tools"].format(x=", ".join(map(q, bad))))
     if run.get("required_missing"):
-        why.append(L["required_missing"].format(x=", ".join(map(str, run["required_missing"]))))
-    cats = [str(g.get("category")) for g in gaps if g.get("kind") == "category_not_covered"]
+        why.append(L["required_missing"].format(x=", ".join(map(q, map(str, run["required_missing"])))))
+    cats = [label(lang, str(g.get("category"))) for g in gaps if g.get("kind") == "category_not_covered"]
     if cats:
         why.append(L["cat_missing"].format(x=", ".join(cats)))
     if open_units:
@@ -674,7 +755,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     if completion:
         status = completion
     if completion_note:
-        why.insert(0, completion_note)
+        why.insert(0, q(completion_note))
     detail = " ".join(why) or L["complete"]
 
     # SDI with the existing drift engine
@@ -687,14 +768,28 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     if base is not None:
         b_snap = to_snapshot(base, "baseline")
         step = analyze([b_snap, cur_snap], w).steps[0]
-        notes = list(step.incomparable_reasons)
+        notes = [L["engine_note"].format(x=verbatim(x)) if lang == "ar" else x for x in step.incomparable_reasons]
         a_scope, b_scope = (base.get("run") or {}).get("scan_root", "."), run.get("scan_root", ".")
         if a_scope != b_scope:
-            notes.append(L["scope_changed"].format(a=a_scope, b=b_scope))
+            notes.append(L["scope_changed"].format(a=q(a_scope), b=q(b_scope)))
         sd.update(baseline={"label": L["before"], "value": round(step.score_from, 4), "finding_count": len(b_snap.findings)},
                   delta=round(step.sdi, 4), new=len(step.new) + len(step.reintroduced), persistent=step.persistent,
                   absent_under_scanner=len(step.disappeared), comparability="not_comparable" if notes else "comparable",
                   comparability_notes=notes + [L["score_note"]])
+
+    def component(snap):
+        sev = {s: 0 for s in SEVERITIES}
+        for x in snap.findings.values():
+            sev[_SEV.get(str(x.severity).upper(), "medium")] += 1
+        return {"finding_count": len(snap.findings), "by_severity": sev, "loc_normalized": bool(w.normalize_by_loc and snap.loc_effective > 0)}
+    snaps = [cur_snap] + ([b_snap] if base is not None else [])
+    unknown_w = w.cwe_weights.get("_UNKNOWN_", 1.0)
+    sd["method_inputs"] = {        # what core.score used, read from the Weights object (weights.py), never restated here
+        "formula": L["sdi_formula"],
+        "severity_multipliers": {_SEV[k]: v for k, v in w.severity_multipliers.items() if k in _SEV},
+        "cwe_weights": {c: w.cwe_weights.get(c, unknown_w) for c in sorted({x.cwe for s_ in snaps for x in s_.findings.values()})},
+        "unknown_cwe_weight": unknown_w, "loc_unit": w.loc_unit,
+        "components": {"before": component(b_snap) if base is not None else None, "after": component(cur_snap)}}
 
     n_rej = sum(f["verdict"] == "rejected" for f in doc["findings"])
     if n_rej:
@@ -714,7 +809,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     recs = []
     for (cat, cwe), fs in sorted(groups.items(), key=lambda kv: (min(_RANK[f["severity"]] for f in kv[1]), -len(kv[1]), kv[0])):
         top = min(fs, key=lambda f: _RANK[f["severity"]])
-        recs.append({"priority": len(recs) + 1, "title": L["rec_title"].format(n=len(fs), category=cat, cwe=(" (" + ", ".join(cwe) + ")") if cwe else ""),
+        recs.append({"priority": len(recs) + 1, "title": L["rec_title"].format(n=len(fs), category=label(lang, cat), cwe=(" (" + ", ".join(map(q, cwe)) + ")") if cwe else ""),
                      "rationale": L["rec_rationale"].format(sev=label(lang, top["severity"]), conf=label(lang, top["confidence"])),
                      "finding_ids": [f["id"] for f in fs], "effort": "unknown"})
         if len(recs) == 10:

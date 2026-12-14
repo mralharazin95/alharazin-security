@@ -9,9 +9,11 @@ import json
 import re
 import sys
 
+from . import __version__
+
 SCHEMA = "sdi-findings/1"
 TOOL = "sdi-drift-audit"
-VERSION = "0.4.0"
+VERSION = __version__
 
 _HASHED_NAME = re.compile(r"([._-])[0-9a-fA-F]{8,}(?=(\.[A-Za-z0-9]+)+$)")
 

@@ -157,3 +157,27 @@ class GeminiInstall(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AntigravityCheck(unittest.TestCase):
+    """--check --agent antigravity scans the official Antigravity CLI skill dirs and warns on differing copies (reads only)."""
+
+    def test_check_reports_agy_dirs_and_shadowing(self):
+        import tempfile, shutil as sh, io, contextlib
+        pass  # module-level I is the installer
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
+            out = I.gemini_report(home, repo, "lite", "antigravity")
+            self.assertTrue(out[0].startswith("agy (Antigravity CLI): "))
+            self.assertIn("not installed for Antigravity CLI", out[1])
+            for rel in (".gemini/config/skills", ".agents/skills"):
+                sh.copytree(os.path.join(ROOT, "skills", "alharazin-security"), os.path.join(home, rel, "alharazin-security"))
+            with open(os.path.join(home, ".agents/skills/alharazin-security/SKILL.md"), "a") as f:
+                f.write("\nstale\n")
+            out = I.gemini_report(home, repo, "lite", "antigravity")
+            self.assertTrue(any("= package" in l and ".gemini/config/skills" in l for l in out))
+            self.assertTrue(any("DIFFERS from package" in l and ".agents/skills" in l for l in out))
+            self.assertTrue(any(l.startswith("WARNING alharazin-security: Antigravity CLI") for l in out))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                I.main(["--agent", "antigravity", "--scope", "user", "--home", home, "--repo", repo, "--check", "--profile", "lite"])
+            self.assertIn("agy (Antigravity CLI)", buf.getvalue())

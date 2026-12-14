@@ -788,8 +788,68 @@ def scan_binding(scan_doc: Dict, repo: str, provenance: Optional[Dict]) -> Tuple
                   "shown to describe this tree)")
 
 
+MAX_SCAN_BYTES = 32 * 1024 * 1024
+
+
+def _is_bound_scan(doc: Optional[Dict], repo: str, provenance: Optional[Dict]) -> bool:
+    """A `scan` document (not an earlier audit-report output) that records this tree's input_hash. Used for the extra places only (D16)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("run"), dict) or not _TREE_HASH.fullmatch(str(doc["run"].get("input_hash") or "")):
+        return False
+    if any(isinstance(t, dict) and t.get("tool") == "sdi-drift-audit" for t in doc.get("tools") or []):
+        return False
+    return scan_binding(doc, repo, provenance)[0]
+
+
+def _select_scan(scan: Optional[str], rfd: Optional[int], dfd: int, out_dir: str, repo: str, provenance: Optional[Dict]) -> Tuple[Optional[Dict], str]:
+    """(scanner document to merge or None, input state). D16: an explicit --scan must be bound to this tree (stale is refused, nothing written);
+    without it, the run-input folder is read first (as before), then the out-dir's parent and the out-dir itself for a scan bound to this tree."""
+    from .reportmodel import read_data_file
+    if scan:
+        data = read_data_file(scan, MAX_SCAN_BYTES)
+        if data is None:
+            raise AuditIOError(f"--scan {scan}: not a readable regular file (symlinks are refused; at most {MAX_SCAN_BYTES} bytes); nothing was written", 2)
+        try:
+            doc = json.loads(data.decode("utf-8"))
+        except ValueError as e:
+            raise AuditIOError(f"--scan {scan}: not valid JSON ({e}); nothing was written", 2)
+        if not isinstance(doc, dict):
+            raise AuditIOError(f"--scan {scan}: not a findings document; nothing was written", 2)
+        bound, state = scan_binding(doc, repo, provenance)
+        if not bound:
+            raise AuditIOError(f"--scan {scan}: {state}; nothing was written", 2)
+        return doc, f"{state}; from --scan"
+    doc = _load_json(rfd, "findings.json")
+    first = None
+    if doc is not None:
+        bound, first = scan_binding(doc, repo, provenance)
+        if bound:
+            return doc, first
+    seen = {(os.fstat(rfd).st_dev, os.fstat(rfd).st_ino)} if rfd is not None else set()
+    try:
+        pfd = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=dfd)
+    except OSError:
+        pfd = None
+    try:
+        for where, fd in ((os.path.dirname(out_dir.rstrip("/")) or ".", pfd), (out_dir, dfd)):
+            if fd is None or (os.fstat(fd).st_dev, os.fstat(fd).st_ino) in seen:
+                continue
+            seen.add((os.fstat(fd).st_dev, os.fstat(fd).st_ino))
+            try:
+                cand = _load_json(fd, "findings.json", MAX_SCAN_BYTES)
+            except AuditIOError:
+                continue
+            if _is_bound_scan(cand, repo, provenance):
+                return cand, scan_binding(cand, repo, provenance)[1] + f"; found in `{where}/findings.json`"
+    finally:
+        if pfd is not None:
+            os.close(pfd)
+    if first is not None:
+        return None, first
+    return None, "NOT PRESENT: no scanner output merged; scanner coverage is unknown, not clean"
+
+
 def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict] = None, stdout_only: bool = False,
-           provenance: Optional[Dict] = None) -> Dict:
+           provenance: Optional[Dict] = None, scan: Optional[str] = None) -> Dict:
     """Build every applicable artifact from fixed inputs. Writes only fixed names under out_dir (derived artifacts may be replaced;
     candidates.json, reviews.json and audit-notes.md are inputs and are never modified here). stdout_only writes nothing.
     `provenance` is measured by the caller (alharazin_security.provenance.collect): this module stays subprocess-free."""
@@ -844,13 +904,7 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         arch = _load_json(rfd, "architecture.json")
         inputs.append(("run inputs read from", run_inputs or "nowhere (no sdi-drift-out/ and no external run directory)"))
         inputs.append(("architecture.json (from `alharazin-security recon`)", "present" if arch is not None else "MISSING: run `alharazin-security recon`; no coverage ledger can be derived"))
-        scan_doc = _load_json(rfd, "findings.json")
-        if scan_doc is None:
-            scan_state = "NOT PRESENT: no scanner output merged; scanner coverage is unknown, not clean"
-        else:
-            bound, scan_state = scan_binding(scan_doc, repo, provenance)
-            if not bound:
-                scan_doc = None         # D4: scanner output of another tree is never merged into this report
+        scan_doc, scan_state = _select_scan(scan, rfd, dfd, out_dir, repo, provenance)   # D4: output of another tree is never merged
         inputs.append(("scanner findings.json (from `alharazin-security scan`)", scan_state))
         inputs.append(("trusted evidence store", "configured" if evidence.get("store") and evidence.get("run_id") else "not configured: nothing can be 'confirmed'"))
 

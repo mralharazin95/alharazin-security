@@ -51,7 +51,9 @@ H = {
            "top": "Top priorities", "skip": "Skip to the executive summary", "report": "Report", "page": "Page",
            "pdf_note": "The PDF is a visual export of this HTML report; HTML and Markdown are the accessible reading formats.",
            "sdi_chart": "Weighted score before and after", "same_numbers": "chart; the table holds the same numbers", "finding_count": "Findings counted", "sarif_note":
-           "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report."},
+           "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report.",
+           "sdi_inputs": "SDI method inputs", "formula": "Formula", "multiplier": "Severity multiplier", "weight": "CWE weight",
+           "other_cwe": "Any other CWE (default weight)", "units_chart": "Coverage units by state"},
     "ar": {"s2": "الملخص التنفيذي", "s3": "نطاق التقييم", "s4": "نظرة عامة على النتائج", "s5": "تفاصيل النتائج", "s6": "ملخص المعالجة",
            "s7": "التحقق", "s8": "النتائج غير المعالجة", "s9": "التغطية والقيود", "s10": "مؤشر الانجراف الأمني (SDI)",
            "s11": "التوصيات حسب الأولوية", "s12": "الملحق", "project": "المشروع", "date": "التاريخ", "data_class": "نوع البيانات",
@@ -79,7 +81,9 @@ H = {
            "top": "الأولويات العليا", "skip": "انتقل إلى الملخص التنفيذي", "report": "التقرير", "page": "صفحة",
            "pdf_note": "ملف PDF تصدير مرئي لتقرير HTML هذا؛ صيغتا HTML وMarkdown هما صيغتا القراءة الميسَّرة.",
            "sdi_chart": "الدرجة الموزونة قبل وبعد", "same_numbers": "رسم بياني؛ الجدول يتضمن الأرقام نفسها", "finding_count": "عدد النتائج", "sarif_note":
-           "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report."},
+           "صيغة SARIF إسقاط لتبادل النتائج من التقرير الأساسي؛ ولا تعني ضماناً أوسع مما في ذلك التقرير.",
+           "sdi_inputs": "مدخلات طريقة حساب SDI", "formula": "المعادلة", "multiplier": "معامل الخطورة", "weight": "وزن CWE",
+           "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة"},
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
 _BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#c98a00", "low": "#36507a", "informational": "#5f6b7a",
@@ -91,6 +95,15 @@ def _nm(v, lang, signed=False):
     if v is None:
         return T[lang]["not_measured"]
     return (f"{v:+.4f}" if signed else f"{v:.4f}").rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+
+
+def _sdi_input_rows(lang: str, mi: dict):
+    """(header, rows) of the SDI method-input table: per severity the multiplier and the counted findings before and after."""
+    L, comp = H[lang], mi["components"]
+    head = [L["severity"], L["multiplier"], L["finding_count"] + " (" + T[lang]["before"] + ")", L["finding_count"] + " (" + T[lang]["after"] + ")"]
+    rows = [[k, _nm(mi["severity_multipliers"].get(k), lang), _nm(comp["before"]["by_severity"][k] if comp["before"] else None, lang),
+             _nm(comp["after"]["by_severity"][k], lang)] for k in SEVERITIES]
+    return head, rows
 
 
 def _fname(model: dict, ext: str) -> str:
@@ -171,6 +184,20 @@ def _ltr(s) -> str:
     return f'<code dir="ltr">{E(str(s))}</code>'
 
 
+_TICK = re.compile(r"`([^`]*)`")
+_tick = lambda x: "`" + str(x).replace("`", "'") + "`"
+
+
+def _rich(s) -> str:
+    """Product text: escaped, with `verbatim engine text` shown as a left-to-right code span (reportmodel.verbatim)."""
+    return "".join(_ltr(x) if i % 2 else E(x) for i, x in enumerate(_TICK.split(str(s))))
+
+
+def _title(lang, f) -> str:
+    """Finding title; in Arabic an untranslated audit title gets its Arabic CWE/category label first (D13)."""
+    return (f'<span class="tlabel">{_rich(f["title_label"])}</span>: ' if f.get("title_label") else "") + _u(f["title"])
+
+
 def _sev(lang, s) -> str:
     return f'<span class="chip sev-{E(s)}"><span aria-hidden="true">{_SHAPE[s]}</span> {E(label(lang, s))}</span>'
 
@@ -235,7 +262,7 @@ def render_html(m: dict) -> str:
              f'<dt>{E(L["project"])}</dt><dd>{_u(a["project_name"])}</dd><dt>{E(L["date"])}</dt><dd>{_ltr(a["date"])}</dd>'
              f'<dt>{E(L["data_class"])}</dt><dd>{E(label(lang, m["data_class"]))}</dd><dt>{E(L["report_id"])}</dt><dd>{_ltr(m["report_id"])}</dd>'
              f'<dt>{E(L["completion"])}</dt><dd><span class="state">{E(label(lang, a["completion_status"]))}</span></dd></dl>'
-             f'<div class="callout{" warn" if warn else ""}" role="status"><strong>{E(L["completion"])}: {E(label(lang, a["completion_status"]))}.</strong> {E(a["completion_detail"])}</div>'
+             f'<div class="callout{" warn" if warn else ""}" role="status"><strong>{E(L["completion"])}: {E(label(lang, a["completion_status"]))}.</strong> {_rich(a["completion_detail"])}</div>'
              "</section>")
     # 2 summary
     p.append(f'<section id="s2"><h2>{E(L["s2"])}</h2>{dtag}<p class="headline">{E(s["headline"])}</p><p>{E(s["executive_summary"])}</p>')
@@ -244,7 +271,7 @@ def render_html(m: dict) -> str:
         (label(lang, "confirmed"), c["by_confidence"]["confirmed"]), (H[lang]["s8"], c["unresolved"])]) + "</div>")
     byid = {f["id"]: f for f in m["findings"]}
     if s["top_priorities"]:
-        p.append(f'<h3>{E(L["top"])}</h3><ol>' + "".join(f'<li>{_sev(lang, byid[i]["severity"])} {_u(byid[i]["title"])} {_ltr(i)}</li>' for i in s["top_priorities"]) + "</ol>")
+        p.append(f'<h3>{E(L["top"])}</h3><ol>' + "".join(f'<li>{_sev(lang, byid[i]["severity"])} {_title(lang, byid[i])} {_ltr(i)}</li>' for i in s["top_priorities"]) + "</ol>")
     p.append("</section>")
     # 3 scope
     nr = L["not_recorded"]
@@ -272,16 +299,16 @@ def render_html(m: dict) -> str:
     for f in m["findings"]:
         locs = "<br>".join(_ltr(x["path"] + (f":{x['start_line']}" if x["start_line"] else "")) for x in f["locations"]) or E(L["not_recorded"])
         r, v = f["remediation"], f["verification"]
-        p.append(f'<article class="finding" id="f-{E(f["id"])}"><h3>{_u(f["title"])}</h3><div class="chips">{_sev(lang, f["severity"])}{_conf(lang, f["confidence"])}'
+        p.append(f'<article class="finding" id="f-{E(f["id"])}"><h3>{_title(lang, f)}</h3><div class="chips">{_sev(lang, f["severity"])}{_conf(lang, f["confidence"])}'
                  f'{_state(lang, r["status"])}</div><dl class="kv"><dt>{E(L["id"])}</dt><dd>{_ltr(f["id"])}</dd>'
-                 f'<dt>{E(L["category"])}</dt><dd>{E(f["category"])}</dd><dt>{E(L["cwe"])}</dt><dd>{" ".join(_ltr(x) for x in f["cwe"]) or E(L["none"])}</dd>'
+                 f'<dt>{E(L["category"])}</dt><dd>{E(label(lang, f["category"]))}</dd><dt>{E(L["cwe"])}</dt><dd>{" ".join(_ltr(x) for x in f["cwe"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["evidence_status"])}</dt><dd>{E(label(lang, f["evidence_status"]))}</dd>'
                  f'<dt>{E(L["evidence_refs"])}</dt><dd>{" ".join(_ltr(x) for x in f["evidence_refs"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["locations"])}</dt><dd>{locs}</dd><dt>{E(L["description"])}</dt><dd>{_u(f["description"])}</dd>'
                  f'<dt>{E(L["impact"])}</dt><dd>{_u(f["impact"])}</dd><dt>{E(L["correction"])}</dt><dd>{_u(f["recommended_correction"])}</dd>'
-                 f'<dt>{E(L["remediation"])}</dt><dd>{E(label(lang, r["status"]))}{(" — " + E(r["approval_scope"])) if r["approval_scope"] else ""}'
-                 f'{("<br>" + E(r["notes"])) if r["notes"] else ""}</dd>'
-                 f'<dt>{E(L["verification"])}</dt><dd>{E(label(lang, v["status"]))}{(" — " + E(v["scope"])) if v["scope"] else ""}</dd>'
+                 f'<dt>{E(L["remediation"])}</dt><dd>{E(label(lang, r["status"]))}{(" — " + _rich(r["approval_scope"])) if r["approval_scope"] else ""}'
+                 f'{("<br>" + _rich(r["notes"])) if r["notes"] else ""}</dd>'
+                 f'<dt>{E(L["verification"])}</dt><dd>{E(label(lang, v["status"]))}{(" — " + _rich(v["scope"])) if v["scope"] else ""}</dd>'
                  f'<dt>{E(L["human"])}</dt><dd>{E(L["yes"] if v["human_review_required"] else L["no"])}</dd>'
                  f'<dt>{E(L["drift"])}</dt><dd>{E(label(lang, f["drift_state"]))}</dd></dl></article>')
     p.append("</section>")
@@ -291,7 +318,7 @@ def render_html(m: dict) -> str:
     rem = [f for f in m["findings"] if f["remediation"]["status"] != "open"]
     if rem:
         p.append(_table(E(L["approval"]), [E(L["id"]), E(L["status"]), E(L["approval"]), E(L["changed"])],
-                        [[_ltr(f["id"]), _state(lang, f["remediation"]["status"]), E(f["remediation"]["approval_scope"] or L["none"]),
+                        [[_ltr(f["id"]), _state(lang, f["remediation"]["status"]), _rich(f["remediation"]["approval_scope"] or L["none"]),
                           " ".join(_ltr(x) for x in f["remediation"]["changed_locations"]) or E(L["none"])] for f in rem]))
     p.append("</section>")
     # 7 verification
@@ -299,9 +326,9 @@ def render_html(m: dict) -> str:
     ver = [f for f in m["findings"] if f["verification"]["status"] != "not_run"]
     for f in ver:
         v = f["verification"]
-        p.append(f'<article class="finding"><h3>{_ltr(f["id"])} {_u(f["title"])}</h3><div class="chips">{_state(lang, v["status"])}</div><dl class="kv">'
-                 f'<dt>{E(L["ver_scope"])}</dt><dd>{_u(v["scope"])}</dd>'
-                 f'<dt>{E(L["scanners"])}</dt><dd>{"<br>".join(E(x["name"]) + " (" + E(x["version"]) + "): " + E(x["result"]) for x in v["scanners"]) or E(L["none"])}</dd>'
+        p.append(f'<article class="finding"><h3>{_ltr(f["id"])} {_title(lang, f)}</h3><div class="chips">{_state(lang, v["status"])}</div><dl class="kv">'
+                 f'<dt>{E(L["ver_scope"])}</dt><dd>{_rich(v["scope"])}</dd>'
+                 f'<dt>{E(L["scanners"])}</dt><dd>{"<br>".join(_ltr(x["name"]) + " (" + _ltr(x["version"]) + "): " + E(x["result"]) for x in v["scanners"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["tests"])}</dt><dd>{"<br>".join(E(x["name"]) + ": " + E(label(lang, x["result"])) for x in v["tests"]) or E(L["none"])}</dd>'
                  f'<dt>{E(L["human"])}</dt><dd>{E(L["yes"] if v["human_review_required"] else L["no"])}</dd></dl></article>')
     gates = m.get("repair_gates") or []
@@ -309,7 +336,7 @@ def render_html(m: dict) -> str:
         p.append(_table(E(L["gates"]), [E(L["target"]), E(L["location"]), E(L["result"]), E(L["matched"])],
                         [[_ltr(g["target_id"]), _ltr(g["file"] + (f":{g['line']}" if g["line"] else "")), _state(lang, g["result"]),
                           " ".join(_ltr(i) for i in g["matched_finding_ids"]) or E(L["none"])] for g in gates]))
-        p.append('<ul class="plain">' + "".join(f"<li>{_u(g['statement'])}</li>" for g in gates) + "</ul>")
+        p.append('<ul class="plain">' + "".join(f"<li>{_rich(g['statement'])}</li>" for g in gates) + "</ul>")
     if not ver and not gates:
         p.append(f"<p>{E(L['no_verification'])}</p>")
     p.append(f'<p class="callout">{E(TL["h05"])}</p></section>')
@@ -318,7 +345,7 @@ def render_html(m: dict) -> str:
     un = [f for f in m["findings"] if f["remediation"]["status"] in ("open", "approved")]
     if un:
         p.append(_table(E(L["s8"]), [E(L["id"]), E(L["title"]), E(L["severity"]), E(L["confidence"]), E(L["location"])],
-                        [[_ltr(f["id"]), _u(f["title"]), _sev(lang, f["severity"]), _conf(lang, f["confidence"]),
+                        [[_ltr(f["id"]), _title(lang, f), _sev(lang, f["severity"]), _conf(lang, f["confidence"]),
                           "<br>".join(_ltr(x["path"]) for x in f["locations"]) or E(L["not_recorded"])] for f in un]))
     else:
         p.append(f"<p>{E(TL['none_unresolved'])}</p>")
@@ -326,17 +353,22 @@ def render_html(m: dict) -> str:
     # 9 coverage
     iso = cov["isolation"]
     p.append(f'<section id="s9"><h2>{E(L["s9"])}</h2>{dtag}')
-    p.append(_table(E(L["units"]), [E(L["units_total"]), E(L["units_completed"]), E(L["units_failed"]), E(L["units_skipped"])],
-                    [[str(cov["units_total"]), str(cov["units_completed"]), str(cov["units_failed"]), str(cov["units_skipped"])]], (0, 1, 2, 3)))
+    if cov["units_total"] is None:                  # no coverage ledger: said, never shown as zeros (table and chart)
+        p.append(f'<h3>{E(L["units"])}</h3><p class="callout">{E(TL["no_ledger"])}</p>')
+    else:
+        p.append(_bars([(L[k], cov[k], "#0050FF") for k in ("units_completed", "units_failed", "units_skipped")], L["units_chart"], rtl,
+                       L["chart_empty"], L["same_numbers"]))
+        p.append(_table(E(L["units"]), [E(L["units_total"]), E(L["units_completed"]), E(L["units_failed"]), E(L["units_skipped"])],
+                        [[str(cov["units_total"]), str(cov["units_completed"]), str(cov["units_failed"]), str(cov["units_skipped"])]], (0, 1, 2, 3)))
     if cov["scanners"]:
         p.append(_table(E(L["scanners"]), [E(L["scanner"]), E(L["version"]), E(L["scope"]), E(L["status"])],
-                        [[E(x["name"]), _ltr(x["version"]), _ltr(x["scope"]), _state(lang, x["status"])] for x in cov["scanners"]]))
-    for key, items in (("checked", cov["checked_areas"]), ("unchecked", cov["unchecked_areas"])):
-        p.append(f'<h3>{E(L[key])}</h3>' + ('<ul class="plain">' + "".join(f"<li>{E(x)}</li>" for x in items) + "</ul>" if items else f"<p>{E(L['none'])}</p>"))
-    p.append(f'<h3>{E(L["limitations"])}</h3><ul class="plain">' + "".join(f"<li>{E(x)}</li>" for x in cov["limitations"]) + "</ul>")
+                        [[_ltr(x["name"]), _ltr(x["version"]), _ltr(x["scope"]), _state(lang, x["status"])] for x in cov["scanners"]]))
+    for key, items in (("checked", [label(lang, x) for x in cov["checked_areas"]]), ("unchecked", cov["unchecked_areas"])):
+        p.append(f'<h3>{E(L[key])}</h3>' + ('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in items) + "</ul>" if items else f"<p>{E(L['none'])}</p>"))
+    p.append(f'<h3>{E(L["limitations"])}</h3><ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in cov["limitations"]) + "</ul>")
     p.append(f'<h3>{E(L["isolation"])}</h3><dl class="kv"><dt>{E(L["iso_mode"])}</dt><dd>{_ltr(iso["mode"])}</dd><dt>{E(L["iso_class"])}</dt>'
              f'<dd><strong>{E(label(lang, iso["classification"]))}</strong></dd></dl>'
-             + ('<ul class="plain">' + "".join(f"<li>{E(x)}</li>" for x in iso["limitations"]) + "</ul>" if iso["limitations"] else "") + "</section>")
+             + ('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in iso["limitations"]) + "</ul>" if iso["limitations"] else "") + "</section>")
     # 10 SDI
     p.append(f'<section id="s10"><h2>{E(L["s10"])}</h2>{dtag}')
     rows = [[E(L["before"]), _nm(sd["baseline"]["value"], lang)], [E(L["after"]), _nm(sd["current"]["value"], lang)],
@@ -351,11 +383,19 @@ def render_html(m: dict) -> str:
                        L["sdi_chart"], rtl, L["chart_empty"], L["same_numbers"]))
     if sd["comparability"] == "not_comparable":
         p.append(f'<p class="callout warn">{E(TL["not_comparable"])}</p>')
-    p.append('<ul class="plain">' + "".join(f"<li>{E(x)}</li>" for x in sd["comparability_notes"]) + "</ul></section>")
+    p.append('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in sd["comparability_notes"]) + "</ul>")
+    mi = sd.get("method_inputs")
+    if mi:
+        head, rows = _sdi_input_rows(lang, mi)
+        p.append(f'<h3>{E(L["sdi_inputs"])}</h3><p><strong>{E(L["formula"])}:</strong> {_rich(mi["formula"])}</p>')
+        p.append(_table(E(L["sdi_inputs"]), [E(h) for h in head], [[_sev(lang, r[0]), *map(E, r[1:])] for r in rows], (1, 2, 3)))
+        p.append(_table(E(L["weight"]), [E(L["cwe"]), E(L["weight"])],
+                        [[_ltr(c), E(_nm(v, lang))] for c, v in mi["cwe_weights"].items()] + [[E(L["other_cwe"]), E(_nm(mi["unknown_cwe_weight"], lang))]], (1,)))
+    p.append("</section>")
     # 11 recommendations
     p.append(f'<section id="s11"><h2>{E(L["s11"])}</h2>{dtag}')
     if m["recommendations"]:
-        p.append("<ol>" + "".join(f'<li><strong>{_u(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(label(lang, r["effort"]))}; {E(L["findings"])}: '
+        p.append("<ol>" + "".join(f'<li><strong>{_rich(r["title"])}</strong> — {E(r["rationale"])} ({E(L["effort"])}: {E(label(lang, r["effort"]))}; {E(L["findings"])}: '
                                   f'{" ".join(_ltr(i) for i in r["finding_ids"])})</li>' for r in m["recommendations"]) + "</ol>")
     else:
         p.append(f"<p>{E(L['no_recs'])}</p>")
@@ -365,9 +405,9 @@ def render_html(m: dict) -> str:
     p.append(f'<section id="s12"><h2>{E(L["s12"])}</h2>{dtag}<h3>{E(L["methodology"])}</h3><p>{E(ap["methodology"])}</p>'
              f'<h3>{E(L["evidence_index"])}</h3>')
     p.append(_table(E(L["evidence_index"]), [E(L["id"]), E(L["kind"]), E(L["evidence_refs"])],
-                    [[_ltr(x["id"]), E(x["kind"]), _ltr(x["redacted_ref"])] for x in ap["evidence_index"]]) if ap["evidence_index"] else f"<p>{E(L['no_evidence'])}</p>")
+                    [[_ltr(x["id"]), E(label(lang, x["kind"])), _ltr(x["redacted_ref"])] for x in ap["evidence_index"]]) if ap["evidence_index"] else f"<p>{E(L['no_evidence'])}</p>")
     p.append(f'<h3>{E(L["glossary"])}</h3><dl class="kv">' + "".join(f'<dt>{E(g["term"])}</dt><dd>{E(g["definition"])}</dd>' for g in ap["glossary"]) + "</dl>")
-    p.append(f'<h3>{E(L["redaction"])}</h3><p>{E(L["redaction_stmt"].format(v=rd["rules_version"], n=rd["redacted_field_count"]))}</p>'
+    p.append(f'<h3>{E(L["redaction"])}</h3><p>{_rich(L["redaction_stmt"].format(v=_tick(rd["rules_version"]), n=rd["redacted_field_count"]))}</p>'
              f'<p>{E(L["pdf_note"])}</p></section></main>')
     p.append(f'<footer><span>Alharazin Security · Audit. Fix. Verify. Protect.</span><span>{E(L["report_id"])}: {_ltr(m["report_id"])} · '
              f'{E(label(lang, m["data_class"]))}</span></footer></body></html>')
@@ -386,6 +426,14 @@ def _mc(s) -> str:
     return "`" + str(s).replace("`", "'").replace("\n", " ").replace("|", "\\|") + "`"
 
 
+def _mdr(s) -> str:
+    return "".join(_mc(x) if i % 2 else _md(x) for i, x in enumerate(_TICK.split(str(s))))
+
+
+def _mtitle(f) -> str:
+    return (_mdr(f["title_label"]) + ": " if f.get("title_label") else "") + _md(f["title"])
+
+
 def _mt(head: List[str], rows: List[List[str]]) -> List[str]:
     return ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows] + [""]
 
@@ -399,12 +447,12 @@ def render_markdown(m: dict) -> str:
     o += [f"## 1. {_md(a['title'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["project"]), _md(a["project_name"])], [_md(L["date"]), _mc(a["date"])], [_md(L["data_class"]), _md(label(lang, m["data_class"]))],
         [_md(L["report_id"]), _mc(m["report_id"])], [_md(L["completion"]), "**" + _md(label(lang, a["completion_status"])) + "**"]])
-    o += [f"> **{_md(L['completion'])}: {_md(label(lang, a['completion_status']))}.** {_md(a['completion_detail'])}", ""]
+    o += [f"> **{_md(L['completion'])}: {_md(label(lang, a['completion_status']))}.** {_mdr(a['completion_detail'])}", ""]
     o += [f"## 2. {_md(L['s2'])}", ""] + demo + [f"**{_md(s['headline'])}**", "", _md(s["executive_summary"]), ""]
     o += _mt([_md(L["metric"]), _md(L["count"])], [[_md(L["findings"]), str(c["total"])], [_md(L["s8"]), str(c["unresolved"])]])
     byid = {f["id"]: f for f in m["findings"]}
     if s["top_priorities"]:
-        o += [f"**{_md(L['top'])}**", ""] + [f"{n}. {_md(label(lang, byid[i]['severity']))}: {_md(byid[i]['title'])} ({_mc(i)})" for n, i in enumerate(s["top_priorities"], 1)] + [""]
+        o += [f"**{_md(L['top'])}**", ""] + [f"{n}. {_md(label(lang, byid[i]['severity']))}: {_mtitle(byid[i])} ({_mc(i)})" for n, i in enumerate(s["top_priorities"], 1)] + [""]
     nr = L["not_recorded"]
     o += [f"## 3. {_md(L['s3'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["authorized"]), ", ".join(_mc(x) for x in a["authorized_scope"]) or _md(L["none"])],
@@ -420,15 +468,15 @@ def render_markdown(m: dict) -> str:
     o += [f"## 5. {_md(L['s5'])}", ""] + demo + ([_md(TL["empty"]), ""] if not m["findings"] else [])
     for f in m["findings"]:
         r, v = f["remediation"], f["verification"]
-        o += [f"### {_md(f['title'])}", "",
+        o += [f"### {_mtitle(f)}", "",
               f"- **{_md(L['id'])}:** {_mc(f['id'])}",
               f"- **{_md(L['severity'])}:** {_md(label(lang, f['severity']))} · **{_md(L['confidence'])}:** {_md(label(lang, f['confidence']))} · "
               f"**{_md(L['evidence_status'])}:** {_md(label(lang, f['evidence_status']))}",
-              f"- **{_md(L['category'])}:** {_md(f['category'])} · **{_md(L['cwe'])}:** {', '.join(_mc(x) for x in f['cwe']) or _md(L['none'])}",
+              f"- **{_md(L['category'])}:** {_md(label(lang, f['category']))} · **{_md(L['cwe'])}:** {', '.join(_mc(x) for x in f['cwe']) or _md(L['none'])}",
               f"- **{_md(L['evidence_refs'])}:** {', '.join(_mc(x) for x in f['evidence_refs']) or _md(L['none'])}",
               f"- **{_md(L['locations'])}:** " + (", ".join(_mc(x["path"] + (f":{x['start_line']}" if x["start_line"] else "")) for x in f["locations"]) or _md(nr)),
-              f"- **{_md(L['remediation'])}:** {_md(label(lang, r['status']))}" + (f" — {_md(r['approval_scope'])}" if r["approval_scope"] else "") + (f" — {_md(r['notes'])}" if r["notes"] else ""),
-              f"- **{_md(L['verification'])}:** {_md(label(lang, v['status']))}" + (f" — {_md(v['scope'])}" if v["scope"] else ""),
+              f"- **{_md(L['remediation'])}:** {_md(label(lang, r['status']))}" + (f" — {_mdr(r['approval_scope'])}" if r["approval_scope"] else "") + (f" — {_mdr(r['notes'])}" if r["notes"] else ""),
+              f"- **{_md(L['verification'])}:** {_md(label(lang, v['status']))}" + (f" — {_mdr(v['scope'])}" if v["scope"] else ""),
               f"- **{_md(L['human'])}:** {_md(L['yes'] if v['human_review_required'] else L['no'])} · **{_md(L['drift'])}:** {_md(label(lang, f['drift_state']))}", "",
               f"**{_md(L['description'])}:** {_md(f['description'])}", "", f"**{_md(L['impact'])}:** {_md(f['impact'])}", "",
               f"**{_md(L['correction'])}:** {_md(f['recommended_correction'])}", ""]
@@ -436,14 +484,14 @@ def render_markdown(m: dict) -> str:
     rem = [f for f in m["findings"] if f["remediation"]["status"] != "open"]
     if rem:
         o += _mt([_md(L["id"]), _md(L["status"]), _md(L["approval"]), _md(L["changed"])],
-                 [[_mc(f["id"]), _md(label(lang, f["remediation"]["status"])), _md(f["remediation"]["approval_scope"] or L["none"]),
+                 [[_mc(f["id"]), _md(label(lang, f["remediation"]["status"])), _mdr(f["remediation"]["approval_scope"] or L["none"]),
                    ", ".join(_mc(x) for x in f["remediation"]["changed_locations"]) or _md(L["none"])] for f in rem])
     o += [f"## 7. {_md(L['s7'])}", ""] + demo
     ver = [f for f in m["findings"] if f["verification"]["status"] != "not_run"]
     if ver:
         o += _mt([_md(L["id"]), _md(L["status"]), _md(L["ver_scope"]), _md(L["scanners"]), _md(L["tests"]), _md(L["human"])],
-                 [[_mc(f["id"]), _md(label(lang, f["verification"]["status"])), _md(f["verification"]["scope"]),
-                   "; ".join(f"{_md(x['name'])} ({_md(x['version'])}): {_md(x['result'])}" for x in f["verification"]["scanners"]) or _md(L["none"]),
+                 [[_mc(f["id"]), _md(label(lang, f["verification"]["status"])), _mdr(f["verification"]["scope"]),
+                   "; ".join(f"{_mc(x['name'])} ({_mc(x['version'])}): {_md(x['result'])}" for x in f["verification"]["scanners"]) or _md(L["none"]),
                    "; ".join(f"{_md(x['name'])}: {_md(label(lang, x['result']))}" for x in f["verification"]["tests"]) or _md(L["none"]),
                    _md(L["yes"] if f["verification"]["human_review_required"] else L["no"])] for f in ver])
     gates = m.get("repair_gates") or []
@@ -451,25 +499,26 @@ def render_markdown(m: dict) -> str:
         o += [f"**{_md(L['gates'])}**", ""] + _mt([_md(L["target"]), _md(L["location"]), _md(L["result"]), _md(L["matched"])],
                                                     [[_mc(g["target_id"]), _mc(g["file"] + (f":{g['line']}" if g["line"] else "")),
                                                       _md(label(lang, g["result"])), ", ".join(_mc(i) for i in g["matched_finding_ids"]) or _md(L["none"])]
-                                                     for g in gates]) + [f"- {_md(g['statement'])}" for g in gates] + [""]
+                                                     for g in gates]) + [f"- {_mdr(g['statement'])}" for g in gates] + [""]
     if not ver and not gates:
         o += [_md(L["no_verification"]), ""]
     o += ["> " + _md(TL["h05"]), ""]
     o += [f"## 8. {_md(L['s8'])}", ""] + demo
     un = [f for f in m["findings"] if f["remediation"]["status"] in ("open", "approved")]
     o += _mt([_md(L["id"]), _md(L["title"]), _md(L["severity"]), _md(L["confidence"]), _md(L["location"])],
-             [[_mc(f["id"]), _md(f["title"]), _md(label(lang, f["severity"])), _md(label(lang, f["confidence"])),
+             [[_mc(f["id"]), _mtitle(f), _md(label(lang, f["severity"])), _md(label(lang, f["confidence"])),
                ", ".join(_mc(x["path"]) for x in f["locations"]) or _md(nr)] for f in un]) if un else [_md(TL["none_unresolved"]), ""]
     iso = cov["isolation"]
-    o += [f"## 9. {_md(L['s9'])}", ""] + demo + _mt([_md(L["units_total"]), _md(L["units_completed"]), _md(L["units_failed"]), _md(L["units_skipped"])],
-                                                    [[str(cov["units_total"]), str(cov["units_completed"]), str(cov["units_failed"]), str(cov["units_skipped"])]])
+    o += [f"## 9. {_md(L['s9'])}", ""] + demo + ([f"**{_md(L['units'])}:** {_md(TL['no_ledger'])}", ""] if cov["units_total"] is None else
+                                                 _mt([_md(L["units_total"]), _md(L["units_completed"]), _md(L["units_failed"]), _md(L["units_skipped"])],
+                                                     [[str(cov["units_total"]), str(cov["units_completed"]), str(cov["units_failed"]), str(cov["units_skipped"])]]))
     if cov["scanners"]:
         o += _mt([_md(L["scanner"]), _md(L["version"]), _md(L["scope"]), _md(L["status"])],
-                 [[_md(x["name"]), _mc(x["version"]), _mc(x["scope"]), _md(label(lang, x["status"]))] for x in cov["scanners"]])
-    for key, items in (("checked", cov["checked_areas"]), ("unchecked", cov["unchecked_areas"])):
-        o += [f"**{_md(L[key])}**", ""] + ([f"- {_md(x)}" for x in items] or [_md(L["none"])]) + [""]
-    o += [f"**{_md(L['limitations'])}**", ""] + [f"- {_md(x)}" for x in cov["limitations"]] + [""]
-    o += [f"**{_md(L['isolation'])}:** {_mc(iso['mode'])} — **{_md(label(lang, iso['classification']))}**", ""] + [f"- {_md(x)}" for x in iso["limitations"]] + [""]
+                 [[_mc(x["name"]), _mc(x["version"]), _mc(x["scope"]), _md(label(lang, x["status"]))] for x in cov["scanners"]])
+    for key, items in (("checked", [label(lang, x) for x in cov["checked_areas"]]), ("unchecked", cov["unchecked_areas"])):
+        o += [f"**{_md(L[key])}**", ""] + ([f"- {_mdr(x)}" for x in items] or [_md(L["none"])]) + [""]
+    o += [f"**{_md(L['limitations'])}**", ""] + [f"- {_mdr(x)}" for x in cov["limitations"]] + [""]
+    o += [f"**{_md(L['isolation'])}:** {_mc(iso['mode'])} — **{_md(label(lang, iso['classification']))}**", ""] + [f"- {_mdr(x)}" for x in iso["limitations"]] + [""]
     o += [f"## 10. {_md(L['s10'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["before"]), _md(_nm(sd["baseline"]["value"], lang))], [_md(L["after"]), _md(_nm(sd["current"]["value"], lang))],
         [_md(L["delta"]) + (" — " + _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""), _md(_nm(sd["delta"], lang, True))],
@@ -479,16 +528,23 @@ def render_markdown(m: dict) -> str:
         [_md(L["absent"]), _md(_nm(sd["absent_under_scanner"], lang))], [_md(L["comparability"]), _md(label(lang, sd["comparability"]))]])
     if sd["comparability"] == "not_comparable":
         o += ["> **" + _md(TL["not_comparable"]) + "**", ""]
-    o += [f"- {_md(x)}" for x in sd["comparability_notes"]] + [""]
+    o += [f"- {_mdr(x)}" for x in sd["comparability_notes"]] + [""]
+    mi = sd.get("method_inputs")
+    if mi:
+        head, rows = _sdi_input_rows(lang, mi)
+        o += [f"### {_md(L['sdi_inputs'])}", "", f"**{_md(L['formula'])}:** {_mdr(mi['formula'])}", ""]
+        o += _mt([_md(h) for h in head], [[_md(label(lang, r[0])), *map(_md, r[1:])] for r in rows])
+        o += _mt([_md(L["cwe"]), _md(L["weight"])], [[_mc(c), _md(_nm(v, lang))] for c, v in mi["cwe_weights"].items()]
+                 + [[_md(L["other_cwe"]), _md(_nm(mi["unknown_cwe_weight"], lang))]])
     o += [f"## 11. {_md(L['s11'])}", ""] + demo
-    o += [f"{r['priority']}. **{_md(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}; {_md(L['findings'])}: "
+    o += [f"{r['priority']}. **{_mdr(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}; {_md(L['findings'])}: "
           f"{', '.join(_mc(i) for i in r['finding_ids'])})" for r in m["recommendations"]] or [_md(L["no_recs"])]
     ap, rd = m["appendix"], m["redaction"]
     o += ["", f"## 12. {_md(L['s12'])}", ""] + demo + [f"### {_md(L['methodology'])}", "", _md(ap["methodology"]), "", f"### {_md(L['evidence_index'])}", ""]
-    o += _mt([_md(L["id"]), _md(L["kind"]), _md(L["evidence_refs"])], [[_mc(x["id"]), _md(x["kind"]), _mc(x["redacted_ref"])] for x in ap["evidence_index"]]) \
+    o += _mt([_md(L["id"]), _md(L["kind"]), _md(L["evidence_refs"])], [[_mc(x["id"]), _md(label(lang, x["kind"])), _mc(x["redacted_ref"])] for x in ap["evidence_index"]]) \
         if ap["evidence_index"] else [_md(L["no_evidence"]), ""]
     o += [f"### {_md(L['glossary'])}", ""] + [f"- **{_md(g['term'])}:** {_md(g['definition'])}" for g in ap["glossary"]] + [""]
-    o += [f"### {_md(L['redaction'])}", "", _md(L["redaction_stmt"].format(v=rd["rules_version"], n=rd["redacted_field_count"])), "",
+    o += [f"### {_md(L['redaction'])}", "", _mdr(L["redaction_stmt"].format(v=_tick(rd["rules_version"]), n=rd["redacted_field_count"])), "",
           "---", "", f"Alharazin Security · {_md(L['report_id'])} {_mc(m['report_id'])} · {_md(label(lang, m['data_class']))}", ""]
     if lang == "ar":
         o += ["</div>", ""]
@@ -531,7 +587,7 @@ def render_sarif(m: dict) -> dict:
     props = {"report_id": m["report_id"], "report_schema": m["schema"], "data_class": m["data_class"], "completion_status": a["completion_status"],
              "headline": m["summary"]["headline"], "counts": m["summary"]["counts"], "limitations": m["coverage"]["limitations"],
              "isolation": m["coverage"]["isolation"], "security_drift": m["security_drift"], "repair_gates": m.get("repair_gates") or [],
-             "note": H["en"]["sarif_note"]}
+             "note": H[m["language"]]["sarif_note"]}
     if m["data_class"] == "demonstration":
         props["demo_banner"] = T["en"]["demo_banner"]
     return {"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": [{
@@ -701,14 +757,19 @@ def run(args) -> int:
             if getattr(args, "repo", None):
                 name = name or os.path.basename(os.path.abspath(args.repo).rstrip(os.sep)) or None      # the directory name only, never a path
                 version = version or project_version_from(args.repo)
-            if not mode and not args.coverage:   # the audit's coverage ledger beside findings.json records the profile (read for that only)
+            ledger = load(args.coverage)
+            if ledger is None:   # the coverage ledger audit-report wrote beside findings.json: units and mode (read as data, capped, no symlink)
                 led = read_data_file(os.path.join(os.path.dirname(os.path.abspath(args.findings)), "coverage-ledger.json"), 16 * 1024 * 1024)
                 try:
-                    mode = mode_from(json.loads(led)) if led else None
+                    ledger = json.loads(led) if led else None
                 except ValueError:
-                    mode = None
+                    ledger = None
+                if not (isinstance(ledger, dict) and ledger.get("schema") == "sdi-coverage-ledger/1" and isinstance(ledger.get("units"), list)
+                        and all(isinstance(u, dict) for u in ledger["units"])):
+                    ledger = None
+            mode = mode or mode_from(ledger)
             model = build_model(load(args.findings), baseline_doc=load(args.baseline), fix_report=load(args.fix_report),
-                                coverage_ledger=load(args.coverage), demo=args.demo, lang=args.lang, project_name=name,
+                                coverage_ledger=ledger, demo=args.demo, lang=args.lang, project_name=name,
                                 isolation_mode=args.isolation, host_platform=getattr(args, "host_platform", "unknown"),
                                 project_version=version, assessment_mode=mode, repo_ref=ref)
         res = render_all(model, args.out, [f.strip() for f in args.formats.split(",") if f.strip()])

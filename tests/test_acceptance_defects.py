@@ -392,5 +392,98 @@ class D14FixPlanAuditTargetId(_PlanFixture):
         self.assertEqual(r["plan"].get("target_map", []), [])
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Live-acceptance run 20261214-1834-e58d1a3, D16: the after-repair audit-report looked only in the before-scan location (correctly refused
+# as stale) and the host had to `merge` by hand. Supported flow: scan into sdi-drift-out/after-scan, audit-report --scan <that>/findings.json
+# into sdi-drift-out/after; without --scan the out-dir's parent and the out-dir itself are searched for a scan bound to this tree.
+SCAN_STATE = "scanner findings.json (from `alharazin-security scan`)"
+
+
+class D16AfterRepairScanAggregation(D4StaleScannerInput):
+    def setUp(self):
+        super().setUp()
+        from alharazin_security.findings import tree_hash
+        self.before_hash, self.before_sha = tree_hash(self.repo), git(self.repo, "rev-parse", "HEAD")
+        p = os.path.join(self.repo, "notesapp", "db.py")
+        _io.owrite(_io.oread(p, encoding="utf-8") + "\n# fixed\n", p, "w")
+        git(self.repo, "commit", "-qam", "fix")
+        # the before scan stays where the first audit read it: stale for the repaired tree
+        self.put_scan({"target": self.repo, "source_ref": self.before_sha, "input_hash": self.before_hash, "scan_root": "."})
+
+    def put_at(self, rel, run=None, tools=None):
+        from alharazin_security.findings import tree_hash
+        d = os.path.join(self.repo, rel)
+        os.makedirs(d, exist_ok=True)
+        self.put_scan(run or {"target": self.repo, "source_ref": git(self.repo, "rev-parse", "HEAD"), "input_hash": tree_hash(self.repo), "scan_root": "."})
+        doc = _io.jload(os.path.join(self.out, "findings.json"))
+        doc["findings"][0]["rule_id"] = "after-scan-rule"
+        if tools:
+            doc["tools"][0]["tool"] = tools
+        _io.jdump(doc, os.path.join(d, "findings.json"), "w")
+        self.put_scan({"target": self.repo, "source_ref": self.before_sha, "input_hash": self.before_hash, "scan_root": "."})
+        return os.path.join(d, "findings.json")
+
+    def after_report(self, out_dir, scan=None):
+        cand = json.loads(json.dumps(self.CAND))
+        cand["audit"]["source_ref"] = git(self.repo, "rev-parse", "HEAD")
+        A.submit(self.repo, "candidates", json.dumps(cand).encode(), out_dir)
+        return A.report(self.repo, out_dir, provenance=PV.collect(self.repo), stdout_only=True, scan=scan)
+
+    def test_explicit_scan_of_this_tree_is_merged(self):
+        p = self.put_at("sdi-drift-out/after-scan")
+        r = self.after_report("sdi-drift-out/after", scan=p)
+        state = dict(r["inputs"])[SCAN_STATE]
+        self.assertTrue(state.startswith("present, merged"), state)
+        self.assertIn("--scan", state)
+        self.assertIn("after-scan-rule", r["report_text"])
+
+    def test_explicit_stale_scan_is_refused(self):
+        with self.assertRaises(A.AuditIOError) as cm:
+            self.after_report("sdi-drift-out/after", scan=os.path.join(self.out, "findings.json"))
+        self.assertIn("STALE", str(cm.exception))
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_explicit_scan_symlink_or_missing_is_refused(self):
+        p = self.put_at("sdi-drift-out/after-scan")
+        link = os.path.join(self.out, "link.json")
+        os.symlink(p, link)
+        for bad in (link, p + ".missing"):
+            with self.assertRaises(A.AuditIOError):
+                self.after_report("sdi-drift-out/after", scan=bad)
+
+    def test_out_dir_parent_and_out_dir_are_searched(self):
+        self.put_at("sdi-drift-out/after")
+        r = self.after_report("sdi-drift-out/after/audit")
+        state = dict(r["inputs"])[SCAN_STATE]
+        self.assertTrue(state.startswith("present, merged"), state)
+        self.assertIn("after-scan-rule", r["report_text"])
+        shutil.rmtree(os.path.join(self.repo, "sdi-drift-out", "after"))
+        self.put_at("sdi-drift-out/after2")
+        r = self.after_report("sdi-drift-out/after2")
+        self.assertTrue(dict(r["inputs"])[SCAN_STATE].startswith("present, merged"))
+
+    def test_only_stale_scans_still_reported_stale_and_audit_output_is_not_a_scan(self):
+        r = self.after_report("sdi-drift-out/after/audit")
+        self.assertIn("STALE, NOT MERGED", dict(r["inputs"])[SCAN_STATE])
+        self.put_at("sdi-drift-out/after/audit", tools="sdi-drift-audit")   # an earlier audit-report output in the out-dir is not scanner output
+        r = A.report(self.repo, "sdi-drift-out/after/audit", provenance=PV.collect(self.repo), stdout_only=True)
+        self.assertIn("STALE, NOT MERGED", dict(r["inputs"])[SCAN_STATE])
+        self.put_at("sdi-drift-out/after", run={"target": self.repo})           # unbound documents are never picked up from the extra places
+        r = A.report(self.repo, "sdi-drift-out/after/audit", provenance=PV.collect(self.repo), stdout_only=True)
+        self.assertIn("STALE, NOT MERGED", dict(r["inputs"])[SCAN_STATE])
+
+    def test_cli_scan_flag(self):
+        p = self.put_at("sdi-drift-out/after-scan")
+        cand = json.loads(json.dumps(self.CAND)); cand["audit"]["source_ref"] = git(self.repo, "rev-parse", "HEAD")
+        A.submit(self.repo, "candidates", json.dumps(cand).encode(), "sdi-drift-out/after")
+        rc, o, e = quiet(["audit-report", "--repo", self.repo, "--out-dir", "sdi-drift-out/after", "--scan", p])
+        self.assertEqual(rc, 0, e)
+        self.assertIn("present, merged", o)
+        self.assertTrue(os.path.isfile(os.path.join(self.repo, "sdi-drift-out", "after", "findings.json")))
+        rc, o, e = quiet(["audit-report", "--repo", self.repo, "--out-dir", "sdi-drift-out/after", "--scan", os.path.join(self.out, "findings.json")])
+        self.assertEqual(rc, 2)
+        self.assertIn("STALE", e)
+
+
 if __name__ == "__main__":
     unittest.main()

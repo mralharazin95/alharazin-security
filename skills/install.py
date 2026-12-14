@@ -446,6 +446,10 @@ def readiness():
 
 # Gemini CLI discovers skills in both folders at both scopes (.agents/skills is its documented alias); workspace beats user on a same name.
 GEMINI_DIRS = (".gemini/skills", ".agents/skills")
+# Antigravity CLI (agy, Gemini CLI's official successor; antigravity.google/docs/skills, 2026-12-14): workspace .agents/skills; user dirs below,
+# ~/.gemini/config/skills winning a same-name clash. No per-activation consent prompt is documented there, so GEMINI_NOTICE is not printed.
+AGY_WS_DIRS = (".agents/skills",)
+AGY_USER_DIRS = (".gemini/config/skills", ".agents/skills", ".gemini/antigravity-cli/skills", ".gemini/skills")
 GEMINI_NOTICE = ("Gemini CLI: workspace skills (<project>/.gemini/skills) load only in a trusted folder: run /trust there, restart if asked.",
                  "Gemini CLI: each activation asks for consent (activate_skill); answer y before the skill reads its files or runs scripts.",
                  "Gemini CLI: a same-name skill in the workspace overrides the user copy (~/.gemini/skills).",
@@ -464,27 +468,33 @@ def _path_digest(p):
         os.close(fd)
 
 
-def gemini_report(home, repo, profile="full"):
+def gemini_report(home, repo, profile="full", host="gemini"):
     """Lines for --check / after a Gemini operation: every copy Gemini CLI would discover, its digest against the package, and a warning
     when copies of one skill differ (the workspace one silently shadows the user one: the ACC-3 stale-version lesson). Looks only."""
-    g = shutil.which("gemini")
-    out = ["gemini CLI on PATH: " + (g if g else "NOT FOUND (nothing was verified inside Gemini CLI)")]
+    if host == "antigravity":
+        g = shutil.which("agy") or next((c for c in (os.path.join(home, ".local/bin/agy"), os.path.join(home, ".gemini/bin/agy")) if os.path.isfile(c)), None)
+        out = ["agy (Antigravity CLI): " + (g if g else "NOT FOUND (nothing was verified inside Antigravity CLI)")]
+        dirs = (("workspace", repo, AGY_WS_DIRS), ("user", home, AGY_USER_DIRS))
+    else:
+        g = shutil.which("gemini")
+        out = ["gemini CLI on PATH: " + (g if g else "NOT FOUND (nothing was verified inside Gemini CLI)")]
+        dirs = (("workspace", repo, GEMINI_DIRS), ("user", home, GEMINI_DIRS))
     for s in PROFILES[profile]:
         pkg = _digest(_snap_pkg(os.path.join(HERE, s)))
         rows, seen = [], set()
-        for scope, base in (("workspace", repo), ("user", home)):
-            for rel in GEMINI_DIRS:
+        for scope, base, rels in dirs:
+            for rel in rels:
                 p = os.path.abspath(os.path.join(base, rel, s))
                 if p not in seen and os.path.lexists(p):
                     seen.add(p)
                     rows.append((scope, p, _path_digest(p)))
         if not rows:
-            out.append(f"{s}: not installed for Gemini CLI (package {pkg[:16]})")
+            out.append(f"{s}: not installed for {'Antigravity CLI' if host == 'antigravity' else 'Gemini CLI'} (package {pkg[:16]})")
         for scope, p, d in rows:
             out.append(f"{s}: {scope} {p}{' (symlink)' if os.path.islink(p) else ''} {(d or 'unreadable')[:16]} "
                        + ("= package" if d == pkg else "DIFFERS from package"))
         if len({d for _, _, d in rows}) > 1:
-            out.append(f"WARNING {s}: Gemini CLI sees differing copies; the workspace one shadows the user one. Remove or --update the stale copy.")
+            out.append(f"WARNING {s}: {'Antigravity CLI' if host == 'antigravity' else 'Gemini CLI'} sees differing copies; one shadows another. Remove or --update the stale copy.")
     return out
 
 
@@ -501,8 +511,8 @@ def main(argv=None):
     if a.check:
         for name, ok, why in readiness():
             print(f"{'ready  ' if ok else 'missing'}  {name}: {why}")
-        if a.agent == "gemini":
-            print("\n".join(gemini_report(a.home, a.repo, a.profile)))
+        if a.agent in ("gemini", "antigravity"):
+            print("\n".join(gemini_report(a.home, a.repo, a.profile, a.agent)))
         return
     if a.uninstall:
         for d in uninstall(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
@@ -518,6 +528,8 @@ def main(argv=None):
             print(("would install " if a.dry_run else "installed ") + d)
     if a.agent == "gemini":
         print("\n".join(GEMINI_NOTICE + tuple(gemini_report(a.home, a.repo, a.profile))))
+    elif a.agent == "antigravity":
+        print("\n".join(gemini_report(a.home, a.repo, a.profile, "antigravity")))
 
 
 if __name__ == "__main__":

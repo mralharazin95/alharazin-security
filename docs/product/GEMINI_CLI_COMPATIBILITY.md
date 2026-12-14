@@ -9,6 +9,56 @@ Sources (official Gemini CLI documentation, fetched 2026-12-14, read-only):
 - https://geminicli.com/docs/cli/creating-skills
 - https://geminicli.com/docs/cli/using-agent-skills
 
+## 0. Current official status (2026-12-14)
+
+**No compatibility claim for Gemini CLI or Antigravity CLI until a live run passes the steps below.** All sources retrieved 2026-12-14,
+read-only. Local facts come from offline `--version`/`--help` runs of the owner-installed binary and a read-only `strings` scan of it.
+
+### Facts
+| # | Fact | Source |
+|---|---|---|
+| F1 | Google announced (2026-05-19) that Gemini CLI transitions to Antigravity CLI; on 2026-06-18 Gemini CLI stopped serving Google AI Pro/Ultra and free Gemini Code Assist for individuals users. Access is unchanged for Gemini Code Assist Standard/Enterprise licenses and Code Assist for GitHub via Google Cloud; "Gemini CLI will remain accessible via paid Gemini and Gemini Enterprise Agent Platform API keys". Carried over to Antigravity: "Agent Skills, Hooks, Subagents, and Extensions (now as Antigravity plugins)", no 1:1 parity. | https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/ |
+| F2 | Gemini CLI is still published and maintained: npm `@google/gemini-cli` latest **0.73.0** (2026-12-08), preview 0.74.0-preview.0, nightly 2026-12-14; not marked deprecated; Node >= 20. Repo active, not archived. | https://registry.npmjs.org/@google/gemini-cli , https://github.com/google-gemini/gemini-cli |
+| F3 | Gemini CLI install: `npm install -g @google/gemini-cli` (or `brew install gemini-cli`, `npx @google/gemini-cli`). Docs still list Sign in with Google, Gemini API key, Vertex AI; the only stated exclusion is "Unpaid tier and Google One users". The README says Gemini CLI is designed for Code Assist Standard/Enterprise. | https://geminicli.com/docs/get-started/installation/ , https://geminicli.com/docs/get-started/authentication/ |
+| F4 | Successor: **Antigravity CLI**, binary **`agy`**. Install (macOS/Linux): `curl -fsSL https://antigravity.google/cli/install.sh \| bash` -> `~/.local/bin/agy`; verify `agy --version`. Sign-in: `agy login` (browser), `agy login --no-browser`, `agy login --status` (exit 0 = signed in). Personal Google Account sign-in covers "Free, Pro, or Ultra" plans; "Google Workspace plans don't include Antigravity plans" (Workspace -> own Cloud project pay-as-you-go); also `GEMINI_API_KEY` with `modelProvider: gemini` in `~/.gemini/antigravity-cli/settings.json`, or ADC (`AGY_ADC_AUTH=true`). | https://antigravity.google/docs/getting-started/ , https://antigravity.google/docs/install/ |
+| F5 | Antigravity CLI supports Agent Skills (`SKILL.md` folder; `description` required, `name` optional and defaults to the folder name; optional `disable-slash-command`). CLI skill folders: workspace `<root>/.agents/skills/<skill>/` (also each parent up to the repo root; `.agent/skills` legacy); user `~/.gemini/config/skills/<skill>/`, `~/.agents/skills/<skill>/`, `~/.gemini/antigravity-cli/skills/`, `~/.gemini/skills/`; plugins `~/.gemini/config/plugins/<plugin>/skills/`. `~/.gemini/config/skills` beats `~/.agents/skills` on a same name. Gemini CLI workspace `.gemini/skills/` is **not** read: "must be manually moved". Migration: `agy plugin import gemini`. | https://antigravity.google/docs/skills , https://antigravity.google/docs/gcli-migration |
+| F6 | Activation: progressive disclosure; each turn the agent sees names/descriptions and reads `SKILL.md` when relevant; every skill is also a `/<skill-name>` slash command; `/skills reload` rereads disk. **No per-skill consent prompt is documented** (unlike Gemini CLI's `activate_skill` prompt). Consent is at the tool level: modes `default` (asks for commands), `accept-edits`, `auto` (sandbox, asks only for risky actions), `plan`; allow/ask/deny rules, `/permissions`; `--dangerously-skip-permissions` disables prompts. Folders you trust are stored in `trustedWorkspaces`. | https://antigravity.google/docs/skills , https://antigravity.google/docs/cli/modes/ , https://antigravity.google/docs/permissions/ |
+| F7 | On this Mac: `~/.gemini/bin/agy --version` = **1.5.30** (the stale `agy.version.json` says 1.5.14); not on PATH (`which agy` empty; no `~/.local/bin/agy`); `gemini` not installed. `agy --help` has no `skills` subcommand (`plugin`, `login`, `usage`, `mcp`, ...). Embedded 1.5.30 docs list workspace `.agents/skills/*/SKILL.md` (walk-up to repo root), global `~/.gemini/config/skills`, changelog 1.5.16 adds `~/.agents/skills` (`~/.gemini` wins on collisions); priority workspace > declared `skills.json` > `~/.gemini/config` > built-in. No alharazin skill exists today in `~/.gemini/config/skills`, `~/.gemini/skills` or `~/.agents/skills`. | local, 2026-12-14 |
+
+### Unknown (needs a live run)
+- Whether the owner's Google account is a personal Free/Pro/Ultra account (Antigravity eligible) or Workspace (not included), and whether it holds a paid Gemini API key or Code Assist Standard/Enterprise license (Gemini CLI eligible).
+- Whether 1.5.30 reads `~/.gemini/antigravity-cli/skills` and `~/.gemini/skills` (on the web page, absent from the embedded docs), and precedence between those and `~/.gemini/config/skills`.
+- Whether invalid frontmatter is dropped (embedded docs: files "without frontmatter or `name`" are dropped by the migrator) — the section 3 YAML defect is already fixed in the current `SKILL.md`.
+- EN/AR routing quality; whether a workspace in an untrusted folder still loads `.agents/skills`.
+
+### Recommended path (no purchases, owner signs in)
+1. **Antigravity CLI (primary)** — already installed. Use `~/.gemini/bin/agy` directly (or let the owner run `~/.gemini/bin/agy install` to put it on PATH; that edits the shell profile). Fresh install only if missing:
+   `curl -fsSL https://antigravity.google/cli/install.sh | bash`. Account: existing personal Google Account (Free plan is enough to try) via `agy login`. Not available on a Workspace account without a pay-as-you-go Cloud project; do not set one up for this.
+2. **Gemini CLI (only if the owner already has a paid Gemini API key, a Gemini Enterprise Agent Platform key, or a Code Assist Standard/Enterprise license):** `npm install -g @google/gemini-cli` (0.73.0), then section 6. Free / Google AI Pro / Ultra accounts cannot use it since 2026-06-18.
+
+### Installer check (skills/install.py)
+- `antigravity` target (`.agents/skills` project, `~/.gemini/config/skills` user) **matches** the official docs (F5). No change required.
+- `gemini` target matches the Gemini CLI docs. Side effect: per F5, Antigravity CLI may also read `~/.gemini/skills` and `~/.agents/skills`, so a `--agent gemini --scope user` or `--agent agents` copy can shadow or duplicate the `antigravity` copy. Proposed (not applied): give `gemini_report` a `dirs` argument and, for `--agent antigravity --check`, scan workspace `.agents/skills` plus user `.gemini/config/skills`, `.agents/skills`, `.gemini/antigravity-cli/skills`, `.gemini/skills`, report `agy` on PATH, and warn when copies differ. Do **not** print `GEMINI_NOTICE` for antigravity (the per-activation consent prompt is not documented there).
+
+### Antigravity acceptance steps (C1–C17, docs/product/PRODUCT_ACCEPTANCE_CHECKLIST.md)
+Run in a throwaway copy of the fixture; default mode only (never `--dangerously-skip-permissions`, `--mode auto` or `accept-edits`); record `agy --version` and `agy login --status`.
+
+| Step | Antigravity CLI procedure | Evidence |
+|---|---|---|
+| C1 | `python3 ~/alharazin-wt-next/skills/install.py --agent antigravity --scope project --repo <fixture>` (project scope avoids the 1380-skill global folder); confirm no other alharazin copy in the user folders of F5 | path, hashes vs commit |
+| C2 | `cd <fixture> && ~/.gemini/bin/agy`, accept the trust prompt if shown, `/skills reload`, type `/alh` and see `/alharazin-security` (once, no duplicates) | slash-menu text verbatim |
+| C3 / C4 | EN "Audit this project for security vulnerabilities"; AR "افحص المشروع أمنيًا" — no skill name typed | does the agent read `alharazin-security/SKILL.md`; reply language |
+| C5–C6 | Let the assessment run; approve each command prompt with `y` only when inside the fixture | scope statement, tools run, ranked findings |
+| C7–C8 | Decline the first remediation request (chat "no"), then approve one scoped fix; agy edit prompts stay on in default mode | approval text, `git diff` |
+| C9 | Scoped re-verification wording, no "secure" claim | output |
+| C10–C14 | HTML, PDF, Markdown, JSON, SARIF from the same data | paths + hashes |
+| C15 | SDI before/after with inputs | values |
+| C16 | Deny one command prompt (`n`) and make one scanner unavailable | exact disclosure wording |
+| C17 | Redaction grep over all five formats | result per format |
+| Cleanup | `install.py --agent antigravity --scope project --repo <fixture> --uninstall`, `/skills reload`, `/alh` no longer lists it | output |
+
+For Gemini CLI (path 2) the existing G1–G13 steps in sections 5–6 apply, with C1–C17 evidence collected as above.
+
 ## 1. What the official pages say
 
 Locations and precedence (lowest to highest; on a name collision the higher tier wins): built-in, extension, user

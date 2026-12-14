@@ -27,6 +27,19 @@ class Packaging(unittest.TestCase):
         mk = _io.jload(os.path.join(ROOT, ".claude-plugin", "marketplace.json"), encoding="utf-8")
         self.assertEqual(mk["plugins"][0]["name"], pm["name"]); self.assertEqual(mk["plugins"][0]["source"], "./")
 
+    def test_every_version_source_states_the_same_release(self):
+        # __version__ is the source of truth (PEP 440, e.g. 0.5.0rc1); plugin manifests carry its SemVer form (0.5.0-rc.1)
+        from alharazin_security import __version__ as v, auditemit
+        m = re.fullmatch(r"(\d+\.\d+\.\d+)(?:rc(\d+))?", v)
+        self.assertTrue(m, v)
+        semver = m.group(1) + (f"-rc.{m.group(2)}" if m.group(2) else "")
+        self.assertIn(f'\nversion = "{v}"\n', _io.oread(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8"))
+        self.assertEqual(auditemit.VERSION, v)
+        ef = _io.oread(os.path.join(SKILLS, "alharazin-security-audit", "scripts", "emit_findings.py"), encoding="utf-8")
+        self.assertEqual(re.search(r'^VERSION = "([^"]+)"', ef, re.M).group(1), v)    # standalone script: cannot import the package
+        for d in (".claude-plugin", ".codex-plugin"):
+            self.assertEqual(_io.jload(os.path.join(ROOT, d, "plugin.json"), encoding="utf-8")["version"], semver, d)
+
     def test_every_skill_has_matching_name_and_a_trigger_description(self):
         for n in I.SKILLS:
             fm, _ = frontmatter(os.path.join(SKILLS, n, "SKILL.md"))

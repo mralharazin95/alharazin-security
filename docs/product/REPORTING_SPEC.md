@@ -76,6 +76,7 @@ under `extensions` and ignored safely by visual renderers.
   "findings": [{
     "id": "stable finding id",
     "title": "short defensive title",
+    "title_label": "Arabic CWE/category label when an Arabic report's title is not Arabic, else null",
     "category": "string",
     "cwe": ["CWE-79"],
     "severity": "critical | high | medium | low | informational",
@@ -109,10 +110,10 @@ under `extensions` and ignored safely by visual renderers.
     "drift_state": "new | persistent | absent_under_scanner | reopened | unknown"
   }],
   "coverage": {
-    "units_total": 0,
-    "units_completed": 0,
-    "units_failed": 0,
-    "units_skipped": 0,
+    "units_total": "integer, or null when no coverage ledger was provided",
+    "units_completed": "integer | null",
+    "units_failed": "integer | null",
+    "units_skipped": "integer | null",
     "scanners": [{"name":"string","version":"string","scope":"string","status":"complete|partial|failed|not_run"}],
     "checked_areas": ["string"],
     "unchecked_areas": ["string"],
@@ -132,7 +133,10 @@ under `extensions` and ignored safely by visual renderers.
     "persistent": 0,
     "absent_under_scanner": 0,
     "comparability": "comparable | not_comparable | unknown",
-    "comparability_notes": ["scanner, scope, rules, or evidence changes"]
+    "comparability_notes": ["scanner, scope, rules, or evidence changes"],
+    "method_inputs": {"formula": "one line", "severity_multipliers": {"high": 1.5}, "cwe_weights": {"CWE-89": 3.0},
+                      "unknown_cwe_weight": 1.0, "loc_unit": 1000,
+                      "components": {"before": {"finding_count": 0, "by_severity": {}, "loc_normalized": false}, "after": {}}}
   },
   "recommendations": [{
     "priority": 1,
@@ -461,9 +465,26 @@ than or differs from the text above:
   always included. The macOS reviewer isolation is always stated (acceptance C10): with `os-sandbox`, the RESTRICTED
   line and `reviewiso.RESTRICTIONS`; otherwise the fixed line "No reviewer ran in the macOS os-sandbox in this
   assessment; where it is used it is RESTRICTED (not complete isolation)." (Arabic in an Arabic report).
-- Arabic: fixed labels, the HTML `<title>` (hence the PDF Title), mode/host-platform/effort values, verification test
-  names and the two engine limitation sentences are Arabic. Finding text, tool notes, scanner names, engine
-  comparability reasons, `reviewiso.RESTRICTIONS` and the repair-gate verdict stay as the tools recorded them.
+- Arabic (D13): every fixed label, heading, table header, status word and product sentence is Arabic, including the
+  six `reviewiso.RESTRICTIONS`, category names and coverage-gap sentences. Engine text that must stay verbatim (the
+  repair-gate verdict, tool notes, gate failures, the fix-check agent-isolation line, engine comparability reasons,
+  triage reasons, identifiers) is quoted inside an Arabic sentence as a `code span`: the model string carries it
+  between backticks (`reportmodel.verbatim`) and HTML/Markdown show it as left-to-right code. English reports are
+  unchanged. Finding titles and descriptions are the audit's own text; when an Arabic report's title has no Arabic
+  script, `title_label` holds an Arabic label from the CWE (`reportmodel.CWE_AR`) or the category, shown before the
+  title. The brand wordmark and slogan stay as the brand. The "Demonstration data" banner stays bilingual.
+- Coverage units: `report` reads `coverage-ledger.json` beside `--findings` (written there by `audit-report`) when
+  `--coverage` is not given: regular file only, no symlink, 16 MiB cap, schema `sdi-coverage-ledger/1`; it gives the
+  unit counts and the assessment mode. Without a ledger the four `units_*` fields are null and the report says
+  "Coverage ledger not provided" (Arabic equivalent) instead of a table or chart; zeros mean a ledger with zero units.
+- SDI method inputs (`security_drift.method_inputs`): the one-line formula, the severity multipliers and the CWE
+  weights of the counted findings read from `core.Weights()` (`weights.py`, never restated in the report code), the
+  default weight for other CWEs, `loc_unit`, and per side the counted findings by severity and whether kLOC
+  normalization applied. HTML and Markdown show them as two tables; JSON and SARIF carry the object as data.
+- After a repair (D16), `audit-report --scan <findings.json>` merges a scan produced for the current tree (a stale one
+  is refused with exit 2, nothing written). Without `--scan` it reads `sdi-drift-out/findings.json` (or the external
+  run directory) first, then the out-dir's parent and the out-dir itself, taking a document there only when it is a
+  `scan` output bound to this tree by `input_hash` (an earlier audit-report output is never taken).
 - Redaction (`alharazin-redact/1`): `secretscan.FORMATS`, PEM private-key blocks, keyword=value credentials that
   contain a digit, URL credentials; the home directory and absolute paths under common local roots; the local
   username and hostname (whole word, at least 3 characters); e-mail addresses; phone numbers in `+` international

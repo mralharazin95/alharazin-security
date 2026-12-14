@@ -318,6 +318,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     arp = sub.add_parser("audit-report", help="NATIVE AUDIT: build findings.json, coverage-ledger.json, REPORT.md, NEEDS-VALIDATION.md from the submitted candidates, recon output and optional scanner output. Missing inputs are listed, never invented")
     arp.add_argument("--repo", default=".")
     arp.add_argument("--out-dir", default="sdi-drift-out/audit", help="same rules as audit-submit --out-dir; with an external directory, recon/scan output is read from its parent")
+    arp.add_argument("--scan", help="findings.json written by `alharazin-security scan` for the CURRENT tree (for example sdi-drift-out/after-scan/findings.json "
+                     "after a repair); a scan of another tree is refused. Default: sdi-drift-out/findings.json, then the out-dir's parent and the out-dir")
     arp.add_argument("--stdout", action="store_true", dest="to_stdout", help="print the report and write nothing (use when file writes are not authorized)")
     arp.add_argument("--evidence-dir"); arp.add_argument("--run-id"); arp.add_argument("--key-file"); arp.add_argument("--strict", action="store_true")
     lv = sub.add_parser("coverage", help="validate a coverage ledger (sdi-coverage-ledger/1); exit 0 only when the file is valid. Prints the run status (complete/incomplete)")
@@ -753,7 +755,7 @@ def _main_rest(a, ap) -> int:
                 return 0
             from . import provenance as PV
             r = AIO.report(a.repo, a.out_dir, {"store": a.evidence_dir, "run_id": a.run_id, "key_file": a.key_file, "strict": a.strict}, a.to_stdout,
-                           provenance=PV.collect(a.repo))
+                           provenance=PV.collect(a.repo), scan=a.scan)
         except AIO.AuditIOError as e:
             print(f"alharazin-security: {a.mode}: {e}", file=sys.stderr)
             return e.code

@@ -4,7 +4,7 @@
 - **Founder:** Mahmoud J. M. Alharazin
 - **Slogan:** Audit. Fix. Verify. Protect.
 - **Experience under test:** Detect → Present → Approve → Fix → Verify → Report → Track Security Drift
-- **Platforms:** Claude Code, OpenAI Codex, Google Gemini CLI — one canonical Agent Skills-compatible implementation, thin platform adapters only
+- **Platforms:** Claude Code, OpenAI Codex, Google Antigravity CLI (`agy`, primary Google platform per owner decision 2026-12-14 19:12; Gemini CLI kept for eligible paid/enterprise users) — one canonical Agent Skills-compatible implementation, thin platform adapters only
 - **Status at authoring:** Release NO-GO. Bench7 unauthorized. Criterion 8 open. I1–I10 unsigned.
 - **Scope rule:** This is a finite acceptance checklist, not a research plan. Every item has a concrete deliverable, a pass/fail/blocked criterion, an evidence record, and a completion condition. No item may be added without owner approval; no item may be silently dropped.
 - **Claims rule:** Passing this checklist proves the integrated product experience works on controlled fixtures. It does **not** prove detection quality, parity with Cloudflare, superiority, or that any assessed project is secure. No such claim may be derived from this checklist.
@@ -67,7 +67,10 @@ Identical rows C1–C17, executed on Codex, with these platform-specific notes:
 | X3/X4 | Invocation tested in a fresh session for both lite and full profiles where applicable; record which profile loaded |
 | X16 | Provider restrictions respected: the blocked independent-review record is preserved; no attempt to use Codex (or another platform) to circumvent a provider safety decision. A provider refusal during acceptance is recorded as BLOCKED with the exact message, never retried via rephrasing to evade the filter |
 
-### 2.3 Google Gemini CLI
+### 2.3 Google Antigravity CLI (primary) and Gemini CLI (eligible users)
+
+Antigravity CLI rows A1–A17 = C1–C17 on `agy`, run per `docs/product/GEMINI_CLI_COMPATIBILITY.md` §0 (official install, `agy login` by the owner, folder trust, project-scope install into `.agents/skills` of the fixture copy, `/skills reload`, per-action approvals in default mode). No compatibility claim before a genuine run on the owner's account and the exact candidate. Gemini CLI rows G1–G16 below apply only to an account that is still eligible for Gemini CLI (paid API key, Code Assist Standard/Enterprise, Vertex).
+
 
 Identical rows C1–C17, executed on Gemini CLI, with these platform-specific notes:
 
@@ -185,8 +188,8 @@ Complete at the end of acceptance. This list is finite: every blocker has an own
 Evidence is recorded per run, outside the repository (transcripts and fixture copies contain the synthetic credential and local paths; they
 are never committed). Only the summary row below is updated in this file, by the owner, after a run.
 
-- Run directory (owner's machine): `~/alharazin-acceptance/product/<platform>/<run-id>/`, where `<platform>` is `claude-code`, `codex` or
-  `gemini-cli` and `<run-id>` is `YYYYMMDD-HHMM-<candidate short hash>` (Europe/Istanbul time).
+- Run directory (owner's machine): `~/alharazin-acceptance/product/<platform>/<run-id>/`, where `<platform>` is `claude-code`, `codex`,
+  `antigravity-cli` or `gemini-cli` (Gemini CLI only for eligible accounts) and `<run-id>` is `YYYYMMDD-HHMM-<candidate short hash>` (Europe/Istanbul time).
 - Contents of each run directory:
   - `EVIDENCE.md`: the Section 5 record, filled in, one row per C/X/G item with PASS / FAIL / BLOCKED and the evidence reference;
   - `transcript-en.txt`, `transcript-ar.txt`: the host session transcripts (exported or copied verbatim);
@@ -202,6 +205,7 @@ are never committed). Only the summary row below is updated in this file, by the
 |---|---|---|---|---|---|
 | Claude Code | not run | | | | |
 | OpenAI Codex | not run | | | | |
+| Google Antigravity CLI | not run | | | | |
 | Google Gemini CLI | not run | | | | |
 
 ---

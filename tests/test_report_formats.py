@@ -853,6 +853,153 @@ class AcceptanceReportGaps(unittest.TestCase):
             self.assertIsNone(RM.project_version_from(repo))
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Live-acceptance residuals (run 20261214-1834-e58d1a3): D13 Arabic localization, coverage ledger beside the findings, SDI method inputs.
+def _visible(text, fmt):
+    """Rendered text a reader sees outside code spans (HTML: tags, styles and <code> removed; Markdown: `code` removed)."""
+    import html as _h
+    if fmt == "html":
+        text = re.sub(r"<head>.*?</head>", " ", text, flags=re.S)        # tab title and stylesheet
+        text = re.sub(r"<code[^>]*>.*?</code>", " ", text, flags=re.S)
+        return _h.unescape(re.sub(r"<[^>]+>", " ", text))
+    return re.sub(r"<[^>]+>", " ", re.sub(r"`[^`\n]*`", " ", text.replace("\\", "")))
+
+
+def _en_ui_strings():
+    """Every fixed English string the product puts in a report: labels, headings, table headers, status words, sentence templates (literal
+    fragments between placeholders), the engine limitation sentences and the os-sandbox restrictions."""
+    from alharazin_security.findings import LIMITATION_GAPS
+    out = set()
+    for table in (RR.H["en"], RM.T["en"]):
+        for k, v in table.items():
+            if k in ("sarif_note",) or v == (RR.H["ar"] if table is RR.H["en"] else RM.T["ar"]).get(k):
+                continue
+            out |= {p.strip(" .;:,()") for p in re.split(r"\{[a-z_]*\}", v)}
+    out |= {v for k, v in RM.ENUM["en"].items() if v not in RM.ENUM["ar"].get(k, "")}     # "مقيَّد (RESTRICTED)" keeps the status keyword
+    out |= set(LIMITATION_GAPS) | set(RESTRICTIONS)
+    return sorted(x for x in out if len(x) >= 3 and re.search("[A-Za-z]{3}", x))
+
+
+ALLOWED_LATIN = {"Alharazin", "Security", "Audit", "Fix", "Verify", "Protect", "SDI", "CWE", "H-05", "macOS", "os-sandbox", "RESTRICTED", "REDACTED",
+                 "kind", "Claude", "Code", "PDF", "HTML", "Markdown", "SARIF", "JSON", "IDOR", "S", "w", "m", "CODEX_HOME", "TCP", "DNS", "setsid",
+                 "CPU", "CLI", "SQL", "XSS", "CSRF", "SSRF", "XXE", "XML"}       # acronyms inside the Arabic CWE names
+
+
+class FinalAcceptanceResiduals(unittest.TestCase):
+    HOST_TEXT = ("Query built from request data.", "Hard-coded credential in configuration.", "Order note rendered without escaping.",
+                 "Non-cryptographic random used for a reset code.", "Unpinned dependency.", "File path built from request data.", "Fixture project")
+
+    def ar_texts(self, iso):
+        m = fixture_model(lang="ar", iso=iso, assessment_mode="standard", host_platform="claude-code")
+        return m, RR.render_texts(m, ["html", "md"])
+
+    def test_d13_arabic_not_comparable_notes_and_engine_text(self):
+        cur, base, fix, ledger = docs()
+        base["tools"][0]["version"], base["run"]["scan_root"] = "2.0.0", "app"      # engine incomparability reasons are English data
+        cur["findings"][0]["message"] = "عنوان عربي من التدقيق."
+        m = RM.build_model(cur, baseline_doc=base, fix_report=fix, coverage_ledger=ledger, lang="ar", report_id=RID, generated_at=GEN)
+        self.assertEqual(m["security_drift"]["comparability"], "not_comparable")
+        t = RR.render_texts(m, ["html", "md"])
+        ui = _en_ui_strings()
+        for fmt in ("html", "md"):
+            vis = _visible(t[fmt], fmt)
+            for host in self.HOST_TEXT:
+                vis = vis.replace(host, " ")
+            self.assertEqual([s for s in ui if re.search(r"(?<![A-Za-z])" + re.escape(s) + r"(?![A-Za-z])", vis)], [])
+            self.assertEqual(sorted({w for w in re.findall(r"[A-Za-z][A-Za-z0-9_.\-]*[A-Za-z0-9]|[A-Za-z]", vis)} - ALLOWED_LATIN), [])
+
+    def test_d13_arabic_report_has_no_english_ui_strings(self):
+        ui = _en_ui_strings()
+        self.assertIn("Coverage and limitations", ui)
+        for iso in ("host", "os-sandbox"):
+            m, t = self.ar_texts(iso)
+            for fmt in ("html", "md"):
+                vis = _visible(t[fmt], fmt)
+                for host in self.HOST_TEXT:
+                    vis = vis.replace(host, " ")
+                with self.subTest(iso=iso, fmt=fmt):
+                    left = [s for s in ui if re.search(r"(?<![A-Za-z])" + re.escape(s) + r"(?![A-Za-z])", vis)]
+                    self.assertEqual(left, [])
+                    latin = sorted({w for w in re.findall(r"[A-Za-z][A-Za-z0-9_.\-]*[A-Za-z0-9]|[A-Za-z]", vis)} - ALLOWED_LATIN)
+                    self.assertEqual(latin, [], "English outside code spans in the Arabic report")
+            # the gate verdict stays verbatim (in a code span) with an Arabic explanation next to it
+            self.assertIn(RR._ltr(VERDICT), t["html"])
+            self.assertIn("بوابة الإصلاح", m["findings"][[f["id"] for f in m["findings"]].index("f1sqli0001")]["verification"]["scope"])
+
+    def test_d13_arabic_category_label_for_english_titles(self):
+        m, t = self.ar_texts("host")
+        f = next(x for x in m["findings"] if x["id"] == "f1sqli0001")
+        self.assertEqual(f["title"], "Query built from request data.")             # audit text kept verbatim
+        self.assertTrue(re.search("[؀-ۿ]", f["title_label"]), f["title_label"])
+        self.assertIn(E_(f["title_label"]), t["html"])
+        cur, base, fix, ledger = docs()
+        cur["findings"][0]["message"] = "استعلام SQL مبني من بيانات الطلب."
+        m2 = RM.build_model(cur, lang="ar", report_id=RID, generated_at=GEN)
+        f2 = next(x for x in m2["findings"] if x["id"] == "f1sqli0001")
+        self.assertEqual((f2["title"], f2["title_label"]), ("استعلام SQL مبني من بيانات الطلب.", None))   # an Arabic audit title is used as is
+        self.assertIsNone(next(x for x in fixture_model()["findings"] if x["id"] == "f1sqli0001").get("title_label"))
+
+    def test_coverage_not_provided_is_never_zero(self):
+        cur, base, fix, ledger = docs()
+        for lang, phrase in (("en", RM.T["en"]["no_ledger"]), ("ar", RM.T["ar"]["no_ledger"])):
+            m = RM.build_model(cur, baseline_doc=base, lang=lang, report_id=RID, generated_at=GEN)
+            cov = m["coverage"]
+            self.assertEqual([cov[k] for k in ("units_total", "units_completed", "units_failed", "units_skipped")], [None] * 4)
+            t = RR.render_texts(m, TEXT_FORMATS)
+            for fmt in ("html", "md"):
+                self.assertIn(phrase, t[fmt].replace("\\", ""))
+            self.assertNotIn("| 0 | 0 | 0 | 0 |", t["md"])
+            self.assertIn("coverage ledger not provided", RM.T["en"]["no_ledger"].lower())
+        t = RR.render_texts(fixture_model(), ["md"])["md"]
+        self.assertNotIn(RM.T["en"]["no_ledger"], t)
+        self.assertIn("| 5 | 3 | 0 | 1 |", t)
+
+    def test_report_discovers_the_ledger_beside_the_findings(self):
+        cur, base, fix, ledger = docs()
+        with tempfile.TemporaryDirectory() as d:
+            _io.jdump(cur, os.path.join(d, "findings.json"))
+            _io.jdump(ledger, os.path.join(d, "coverage-ledger.json"))
+            argv = ["report", "--findings", os.path.join(d, "findings.json"), "--out", os.path.join(d, "o"), "--formats", "json,md"]
+            self.assertEqual(PdfAndCli._cli(self, argv), 0)
+            m = _io.jload(os.path.join(d, "o", "alharazin-report.json"))
+            self.assertEqual((m["coverage"]["units_total"], m["coverage"]["units_completed"], m["assessment"]["assessment_mode"]), (5, 3, "standard"))
+            os.rename(os.path.join(d, "coverage-ledger.json"), os.path.join(d, "real-ledger.json"))
+            os.symlink(os.path.join(d, "real-ledger.json"), os.path.join(d, "coverage-ledger.json"))      # a symlink is never followed
+            self.assertEqual(PdfAndCli._cli(self, argv), 0)
+            m = _io.jload(os.path.join(d, "o", "alharazin-report.json"))
+            self.assertIsNone(m["coverage"]["units_total"])
+            self.assertIn(RM.T["en"]["no_ledger"], _io.oread(os.path.join(d, "o", "alharazin-report.md"), encoding="utf-8"))
+
+    def test_sdi_method_inputs_from_the_scoring_code(self):
+        from alharazin_security.core import Weights
+        w = Weights()
+        for lang in ("en", "ar"):
+            m = fixture_model(lang=lang)
+            mi = m["security_drift"]["method_inputs"]
+            self.assertEqual(mi["severity_multipliers"], {RM._SEV[k]: v for k, v in w.severity_multipliers.items()})
+            for c in ("CWE-89", "CWE-798", "CWE-79", "CWE-22"):
+                self.assertEqual(mi["cwe_weights"][c], w.weight_for(c, "MEDIUM"))
+            self.assertEqual(mi["unknown_cwe_weight"], w.cwe_weights["_UNKNOWN_"])
+            self.assertEqual(mi["components"]["before"]["by_severity"]["high"], 2)          # f1 + f6 (rejected f5 is not counted)
+            self.assertEqual(mi["components"]["after"]["by_severity"], {"critical": 1, "high": 1, "medium": 1, "low": 1, "informational": 0})
+            self.assertEqual(mi["formula"], RM.T[lang]["sdi_formula"])
+            self.assertNotIn("\n", mi["formula"])
+            t = RR.render_texts(m, TEXT_FORMATS)
+            for fmt in ("html", "md"):
+                self.assertIn(RR.H[lang]["sdi_inputs"], t[fmt])
+                self.assertIn(mi["formula"], t[fmt].replace("\\", ""))
+            self.assertIn("CWE-89", t["md"].split(RR.H[lang]["sdi_inputs"])[1])
+            self.assertEqual(json.loads(t["json"])["security_drift"]["method_inputs"], mi)
+            self.assertEqual(json.loads(t["sarif"])["runs"][0]["properties"]["security_drift"]["method_inputs"], mi)
+        src = _io.oread(os.path.join(ROOT, "alharazin_security", "reportmodel.py"), encoding="utf-8")
+        self.assertNotIn("SEVERITY_MULTIPLIERS", src)                                       # read through Weights(), never duplicated
+
+
+def E_(s):
+    import html as _h
+    return _h.escape(s)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--write-demo":
         r = RR.render_all(fixture_model(demo=True), sys.argv[2], RR.FORMATS if browser() else TEXT_FORMATS)
