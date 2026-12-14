@@ -16,8 +16,9 @@ import math
 from typing import Dict, Optional
 
 CALIBRATION = {   # measured on run1 (standard profile, 16 first-pass units), n=1: a starting point, not a validated constant
-    "source": "acceptance/orchestrator/run1 (2026-12-13), corrected for the per-group variant fix",
-    "chain_units_per_unit": 0.75,       # 12 chain units (cap 12) / 16 units
+    "source": "run1 (2026-12-13) for most constants; chain and cross-unit constants revised after the acceptance and lang-target runs (round 3)",
+    "chain_units_per_enabler_unit": 1.7,   # run1 12 chains / 7 enabler-class units; acceptance 12 (cap) / 8; lang-target 0 / 0 (round 3)
+    "calibration_set": "run1 (target/, standard), acceptance (fixture-base, comprehensive), lang-target (standard); validation needs other configurations",
     "variant_units_per_unit": 0.19,     # 3 weakness groups with other call sites / 16 units
     "cross_units_per_unit": 0.1,        # one unit per file cluster (acceptance fixture: 31 units -> 3 clusters); assumption, to be measured
     "retry_rate": 0.05,                 # run1 had 0 failures in 74; 5% expected, 25% allowed at most
@@ -25,6 +26,9 @@ CALIBRATION = {   # measured on run1 (standard profile, 16 first-pass units), n=
     "invocation_s": {"min": 15.0, "expected": 32.0, "max": 120.0},   # run1 Codex: 15.9 s .. 53.1 s, mean 31.2 s
     "tokens_out": {"min": 800, "expected": 2500, "max": 6000},
 }
+ENABLER_CLASSES = ("authentication-authorization", "boundary-review")
+IMPACT_CLASSES = ("sql-injection", "command-injection", "code-injection", "template-injection", "path-traversal", "ssrf",
+                  "unsafe-deserialization", "boundary-review", "general-review")
 STAGES = ("reviewers", "critics", "entry-inconsistency", "lifecycle", "parser-misuse", "chain", "variant", "cross-unit", "pass-critics",
           "second-pass", "second-pass-critics", "retries", "finding-validation")
 
@@ -64,12 +68,21 @@ def estimate(state: Dict, parallel: int = 4, second_limit: Optional[int] = None,
             st[name] = {"min": 0, "expected": 0, "max": 0, "basis": "excluded by the profile"}
         else:
             put(name, det[name], det[name], det[name], "deterministic planner run now (exact, no model call)")
-    for name, key, cap in (("chain", "chain_units_per_unit", P.CHAIN_CAP), ("variant", "variant_units_per_unit", P.CAP),
+    # chains pair an ENABLER weakness (authorization/authentication/business-logic CWEs) with an IMPACT one; they come from units whose
+    # attack class can produce enablers. A per-unit rate ignored that (lang-target: 6 general-review units, expected 4, measured 0).
+    ne = sum(1 for u in pk if str(u.get("attack_class", "")) in ENABLER_CLASSES or str(u.get("attack_class", "")).startswith(("bl-", "inv:")))
+    ni = sum(1 for u in pk if str(u.get("attack_class", "")) in IMPACT_CLASSES)
+    for name, key, cap in (("chain", "chain_units_per_enabler_unit", P.CHAIN_CAP), ("variant", "variant_units_per_unit", P.CAP),
                            ("cross-unit", "cross_units_per_unit", P.CAP)):
-        if name in passes:
-            put(name, 0, min(cap, cal[key] * n), cap, f"depends on first-pass candidates: calibration {cal[key]} per unit (run1, n=1), cap {cap}")
-        else:
+        if name not in passes:
             st[name] = {"min": 0, "expected": 0, "max": 0, "basis": "excluded by the profile"}
+        elif name == "chain":
+            put(name, 0, min(cap, cal[key] * ne) if ni else 0, cap,
+                f"depends on candidates: {cal[key]} per enabler-class unit ({ne}) when impact-class units exist ({ni}); calibration set "
+                f"{cal['calibration_set']}; cap {cap}")
+        else:
+            put(name, 0, min(cap, cal[key] * n), cap, f"depends on first-pass candidates: {cal[key]} per unit (calibration set "
+                f"{cal['calibration_set']}), cap {cap}")
     pass_names = ("entry-inconsistency", "lifecycle", "parser-misuse", "chain", "variant", "cross-unit")
     pu = {k: sum(st[x][k] for x in pass_names) for k in ("min", "expected", "max")}
     if crit_all:

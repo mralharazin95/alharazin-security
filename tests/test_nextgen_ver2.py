@@ -728,5 +728,88 @@ class N11_LaunchCountsAgree(Base):
         self.assertEqual(B.used(st) - len([1 for v in (st.get("dispatch_history") or [])]), U.account(st)["invocations"]["orchestrator_launched"])
 
 
+class N12_ChainReferenceBoundToLinkAndReviewedBytes(Base):
+    def _chain(self):
+        st = U.plan(self.repo, self.out, "quick")
+        uid = self.sel(st)[0]["id"]
+        mk = lambda line, cwe, cid: {"id": cid, "file": "shop/app.py", "line": line, "cwe": cwe, "title": cwe, "verdict": "needs_validation"}
+        st["results"][uid] = {"state": "reviewed_candidate", "errors": [], "doc": {}, "candidates": [mk(28, "CWE-862", "cand-a"), mk(52, "CWE-78", "cand-b")]}
+        U.build_passes(st, ["chain"])
+        ch = next(u["id"] for u in st["units"] if u["pass"] == "chain")
+        U.execute(st, "reviewer", agent("candidate"), parallel=1, only=[ch])
+        return st, ch
+
+    def test_an_unrelated_line_does_not_support_a_link(self):
+        st, ch = self._chain()
+        self.assertEqual(U.account(st)["chains"][0]["status"], "supported-links (not confirmed)")
+        for x in st["results"][ch]["doc"]["link_evidence"]:
+            x["evidence"] = "shop/app.py:1 holds"                       # an existing line, but not the link's
+        self.assertTrue(U.account(st)["chains"][0]["status"].startswith("reviewer-asserted"))
+
+    def test_support_is_judged_on_the_reviewed_bytes(self):
+        st, ch = self._chain()
+        with open(os.path.join(self.repo, "shop", "app.py"), "a") as fh:
+            fh.write("\n# changed after the review\n")
+        self.assertNotEqual(U.account(st)["chains"][0]["status"], "supported-links (not confirmed)")
+
+
+class I7_EscapedDescendantNeverHangsTheController(unittest.TestCase):
+    def test_setsid_descendant_holding_the_output_is_reported_and_bounded(self):
+        import time
+        mark = "29%d" % (os.getpid() % 10000)                     # a unique sleep length to find (and clean up) the escaped process
+        code = ("import os, time\npid = os.fork()\nif pid == 0:\n    os.setsid()\n    if os.fork() == 0:\n"
+                f"        os.execv('/bin/sleep', ['/bin/sleep', '{mark}'])\n    os._exit(0)\ntime.sleep(60)\n")
+        self.addCleanup(lambda: subprocess.run(["pkill", "-9", "-f", f"^/bin/sleep {mark}$"]))
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        t = time.monotonic()
+        r = O.CommandAdapter([sys.executable, "-c", code], name="esc").invoke("reviewer", "x", d, 2)
+        self.assertLess(time.monotonic() - t, 20)                  # before the fix: blocked until the escaped process exited
+        self.assertFalse(r.ok)
+        self.assertIn("left the process group", r.error)
+
+
+class I7_OsSandboxIsLabelledRestricted(unittest.TestCase):
+    def test_restrictions_are_named_in_every_record_and_report(self):
+        self.assertGreaterEqual(len(RI.RESTRICTIONS), 6)
+        for word in ("metadata", "port", "CODEX_HOME", "prompt injection", "memory", "setsid"):
+            self.assertTrue(any(word in r for r in RI.RESTRICTIONS), word)
+        st = {"profile": "quick", "source_revision": "x", "unit_basis": "u", "units": [], "results": {}, "criticism": {}, "packets": {},
+              "log": [{"invocation_id": "inv-1", "isolation_class": "os-sandbox", "provenance": "orchestrator-launched", "ok": True}],
+              "inventory": {"threat_model": {"status": "not provided"}, "limitations": []}, "estimate": {}, "budget": {}}
+        self.assertIn("RESTRICTED", U.report(st))
+
+
+class EstimatorChainModel(Base):
+    def test_no_enabler_class_units_means_no_expected_chains(self):
+        st = U.plan(self.repo, self.out, "standard")
+        for u in st["units"]:
+            u["attack_class"] = "general-review"
+        e = B.estimate(st)
+        self.assertEqual(e["stages"]["chain"]["expected"], 0)
+        self.assertEqual(e["stages"]["chain"]["max"], __import__("alharazin_security.passes", fromlist=["x"]).CHAIN_CAP)
+        self.assertFalse(e["calibration"]["validated"])
+
+    def test_enabler_and_impact_units_give_expected_chains(self):
+        st = U.plan(self.repo, self.out, "standard")
+        classes = {u["attack_class"] for u in st["units"] if u.get("pass", "unit") == "unit"}
+        self.assertTrue(classes & set(B.ENABLER_CLASSES) and classes & set(B.IMPACT_CLASSES), classes)
+        self.assertGreater(B.estimate(st)["stages"]["chain"]["expected"], 0)
+
+
+class N10_PythonCommentIsNotAnAppliedControl(unittest.TestCase):
+    def test_commented_out_limiter_decorator_is_not_present(self):
+        from alharazin_security import frameworks as F
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "requirements.txt"), "w") as fh:
+            fh.write("fastapi==0.110.0\nslowapi==0.1.9\n")
+        with open(os.path.join(d, "main.py"), "w") as fh:
+            fh.write("from fastapi import FastAPI\napp = FastAPI()\n\n# TODO re-enable: @limiter.limit(\"5/minute\")\n"
+                     "@app.get('/login')\ndef login():\n    return 1\n")
+        st = F.scan(d)["matrix"]["fastapi"]["rate-limit"]["state"]
+        self.assertNotEqual(st, "present")
+
+
 if __name__ == "__main__":
     unittest.main()

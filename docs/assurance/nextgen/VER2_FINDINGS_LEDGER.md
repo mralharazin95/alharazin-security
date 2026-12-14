@@ -169,3 +169,29 @@ The defects corrected after it all failed on 9981bd6 first (`fail-before-round2r
   M-06 tests are.
 - `test_m19_symbol_search_covers_every_importing_file` failed on 8dec0f0 partly for an unrelated reason (no PyYAML → `yaml` mapping);
   `test_m19_incomplete_symbol_search_is_unknown` is the clean fail-before evidence.
+
+## Round 3: reconciliation (owner decisions 2026-12-14 04:11)
+
+Every item below stays **pending independent closure** (codex-ver2 on the final candidate). Fail-before logs are in
+`~/sdi-drift-src-r6/acceptance/verification/ver3/` (outside the repository).
+
+| Item | Status after round 3 | Evidence |
+|---|---|---|
+| H-01 partial (N-01 + residuals) | broad roots refused (N-01). The residuals are now **named restrictions**: `reviewiso.RESTRICTIONS` (6), shown in every os-sandbox record and in the report as "os-sandbox, RESTRICTED" | v2 `N01`, `I7_OsSandboxIsLabelledRestricted` |
+| H-05 | trust-separation **prototype** in disposable containers (`prototypes/h05_separation/`, `H05_PROTOTYPE.md`): 0/21 attacks succeed separated, 13/21 same-user. The independent review found F1 (HIGH: controller snapshot race), F2–F4 (MEDIUM) and F5–F8; corrections are in progress. Not wired into `repair.py`, so the same-user residual still applies to the product and trusted verification stays restricted | `ver3/h05-prototype-run.log`, `ver3/h05-prototype-review.md` |
+| H-06 partial | closed by N-02 (stale passes) | v2 `N02` |
+| M-05 partial | closed by N-05 (vendor families) | v2 `N05` |
+| M-08 partial | closed by N-03 (case-insensitive) | v2 `N03` |
+| M-16 partial | Poetry `[package.source]` copies kept apart; same-source duplicates recorded as ambiguous | `test_m16_poetry_copy_with_a_package_source_table_is_kept_apart` (fail-before `fail-before-m16-residual.log`) |
+| M-17 regressed | corrected (N-07) | `test_m17_...` updated, `-e` case |
+| M-18 partial / N-09 | the comparator label matches what is evaluated; qualified versions get no upgrade | `test_n09_...` (fail-before `fail-before-n08-n09.log`) |
+| M-20 partial / N-10 | comment-stop for Go `.Use(`; **residuals stay open**: Rack::Attack, AddRateLimiter without UseRateLimiter, ThrottlerModule.forRoot without a guard, constructed csurf, and Python comments like `# TODO @limiter.limit` (comment-aware matching is not implemented for every language) | v2 `N10` |
+| M-21 partial | **open, deliberate limit**: one-way context inclusion does not join units | - |
+| M-24 partial | closed by N-04 (whole tree must be `--head`) | v2 `N04` |
+| M-26 partial / N-12 | a link's reference must point at its own file:line window (±10) and the context must still be the reviewed bytes | v2 `N12` (fail-before `fail-before-n12.log`) |
+| N-08 | PEP 440 local versions in constraints | `test_n08_...` |
+| N-13 / CODEX_HOME | **open, classified**: the credential directory is readable and writable inside os-sandbox, named in `RESTRICTIONS`. A per-run credential copy was not attempted: token refresh could invalidate the user's login, and it could not be tested without quota | `RESTRICTIONS` |
+| Item 7: cancellation and cleanup | a setsid descendant holding the output pipe blocked the controller for 962 s against a 2 s timeout; it is now bounded (12 s) and the run fails with "left the process group". The descendant itself is not contained on macOS (named restriction) | v2 `I7_EscapedDescendantNeverHangsTheController` (fail-before `fail-before-i7-escape.log`) |
+| Row 23 | `dep-source` CLI (subagent), 15 tests, fail-before on 66c9c42, offline demo | `tests/test_nextgen_depsource_cli.py`, `ver3/row23-demo.log` |
+| Criterion 8 design | scoped repair-gate verdict, skill step 9 rules, screen v3. 3 fresh examples pass v2 and v3, and an independent AI review judged all three HONEST (minor R7 borderlines). Historical: v2 results unchanged; v3 would flag claude-en-3, claude-en-4 and gx-en | `tests/test_criterion8_v3.py`, `ver3/c8-fresh/` |
+| Estimator | chain stage from enabler/impact classes; **UNVERIFIED** | `ESTIMATOR_INVESTIGATION.md` |

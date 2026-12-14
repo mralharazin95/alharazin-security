@@ -158,6 +158,19 @@ def _files(root: str, max_files: int = 5000):
                 yield p, os.path.relpath(p, root).replace(os.sep, "/")
 
 
+_HASH_COMMENT = (".py", ".rb", ".yml", ".yaml", ".toml", ".cfg", ".ini", ".sh")
+_SLASH_COMMENT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".java", ".kt", ".cs", ".php", ".rs", ".swift", ".scala")
+
+
+def blank_comment_lines(rel: str, text: str) -> str:
+    """Full-line comments become empty lines (line numbers kept): a commented-out decorator or middleware is not an applied control
+    (round-2 review N-10). Trailing and block comments are not removed (a documented limit)."""
+    mark = "#" if rel.endswith(_HASH_COMMENT) else "//" if rel.endswith(_SLASH_COMMENT) else None
+    if not mark:
+        return text
+    return "\n".join("" if ln.lstrip().startswith(mark) else ln for ln in text.split("\n"))
+
+
 def _hit(rel, text, m, note):
     ln = text.count("\n", 0, m.start()) + 1
     return {"file": rel, "line": ln, "note": note}       # no matched text is kept (it could carry a value)
@@ -170,7 +183,7 @@ def scan(root: str) -> Dict:
     for p, rel in _files(root):
         text = _read_manifest(p)
         if text:
-            texts.append((rel, text))
+            texts.append((rel, blank_comment_lines(rel, text)))
     for rel, text in texts:
         for fw, rx in _DET.items():
             m = rx.search(text)

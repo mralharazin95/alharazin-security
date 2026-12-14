@@ -252,6 +252,13 @@ def run_bounded(argv: List[str], timeout: int, max_bytes: int = 1 << 20, env: Op
         pass
     for t in ts:
         t.join(timeout=5)
+    if any(t.is_alive() for t in ts):
+        # the group is dead but someone still holds the output pipes: a descendant left the process group (setsid). Closing a stream
+        # here would wait for the reader thread's lock, i.e. for that process to exit (measured: 962 s against a 2 s timeout). Never
+        # wait: report it, leave the daemon readers, and fail the run (round-3 item 7: cancellation and cleanup).
+        if info is not None:
+            info["descendant_escaped"] = True
+        return proc.returncode, bytes(bufs["out"]), bytes(bufs["err"]), True, state["truncated"]
     for st in (proc.stdout, proc.stderr):
         try:
             st.close()

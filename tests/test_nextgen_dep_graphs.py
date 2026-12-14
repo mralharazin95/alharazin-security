@@ -324,6 +324,26 @@ class IndependentReviewM14toM19(Base):
 
 
 class Round2ReviewDeps(unittest.TestCase):
+    def test_m16_poetry_copy_with_a_package_source_table_is_kept_apart(self):
+        lock = ('[[package]]\nname = "a"\nversion = "1.0"\n\n[package.dependencies]\nb = "*"\n\n'
+                '[[package]]\nname = "a"\nversion = "1.0"\n\n[package.dependencies]\nc = "*"\n\n[package.source]\ntype = "legacy"\n'
+                'url = "https://mirror.example/simple"\nreference = "mirror"\n\n'
+                '[[package]]\nname = "b"\nversion = "1"\n\n[[package]]\nname = "c"\nversion = "1"\n')
+        g = D._lock_graph(lock, "poetry")
+        copies = sorted(k for k in g if k.startswith("a@1.0"))
+        self.assertEqual(len(copies), 2, g)                               # never collapsed into the first copy
+        self.assertEqual(sorted(sum((g[k][1] for k in copies), [])), ["b@1", "c@1"])
+
+    def test_n08_local_version_is_admitted_by_a_constraint_without_local(self):
+        self.assertIs(D._admits("2.0.0", "2.0.0+cpu"), True)
+        self.assertIs(D._admits("==2.0.0+cpu", "2.0.0+cu118"), False)
+        self.assertIs(D._admits("<2.0.0", "2.0.0+cpu"), False)
+
+    def test_n09_numeric_versions_of_other_ecosystems_are_labelled_as_evaluated_and_qualified_ones_get_no_upgrade(self):
+        self.assertFalse(D.comparator("Maven", "2.9.0").startswith("unverified"))
+        self.assertTrue(D.comparator("Maven", "2.9.0-SNAPSHOT").startswith("unverified"))
+        self.assertFalse(D.comparator("NuGet", "4.0.1").startswith("unverified"))
+
     def test_n06_pom_reader_is_linear_on_unclosed_tags(self):
         import time
         t = time.monotonic()

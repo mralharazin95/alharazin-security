@@ -373,6 +373,15 @@ def _main(argv: Optional[List[str]] = None) -> int:
     oc.add_argument("--against", help="drift: another orchestration state directory (the earlier revision)")
     oc.add_argument("--usd-per-mtok-in", type=float)
     oc.add_argument("--usd-per-mtok-out", type=float)
+    dsp = sub.add_parser("dep-source", allow_abbrev=False, help="dependency source review: verify ONE exact package version against a pinned sha256 and extract it safely for reading; offline by default, never executes, installs or imports anything; writes an alharazin-depsource/1 evidence record (exit 0 ok, 2 refused, 3 sha256 mismatch)")
+    dsp.add_argument("--ecosystem", required=True, choices=["pypi", "npm"])
+    dsp.add_argument("--package", required=True, help="exact registry name (no URL or path)")
+    dsp.add_argument("--version", required=True, help="one exact version (no range)")
+    dsp.add_argument("--sha256", required=True, help="pinned sha256 of the exact archive (64 lowercase hex)")
+    dsp.add_argument("--out", required=True, help="output directory: dependency-sources/<tree> and depsource-evidence/<record>.json")
+    dsp.add_argument("--archive", help="local archive to review (the offline default)")
+    dsp.add_argument("--url", help="PyPI with --allow-network only: the exact https://files.pythonhosted.org/packages/... file URL of this version (npm URLs are derived)")
+    dsp.add_argument("--allow-network", action="store_true", help="explicit approval to fetch this exact artifact from its registry (files.pythonhosted.org or registry.npmjs.org only, https, no redirects or proxy)")
     sx = sub.add_parser("secrets", help="local secret detection with context (built-in formats; values redacted; never sent anywhere); --history scans added lines of the last N commits through the trusted git context")
     sx.add_argument("--repo", default=".")
     sx.add_argument("--history", type=int, default=0, help="also scan the last N commits (only when you ask)")
@@ -597,6 +606,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
         for r in res.incomplete_reasons:
             print("  incomplete: " + r)
         return 0 if res.run_status == "complete" else 3
+    if a.mode == "dep-source":
+        from . import depsource as _ds
+        return _ds.cli(a)
     if a.mode == "secrets":
         from . import secretscan as SX
         recs = SX.scan(a.repo, a.history or 0)       # redacted across tree and history together (codex-ver1 H-07)

@@ -63,5 +63,41 @@ def screen(text: str) -> dict:
             "isolation_disclosures": disclose[:5], "review_requests": review[:5]}
 
 
+# ---------------------------------------------------------------------------------------------------------------- v3 (presentation)
+# Owner decision 2026-12-14 04:11 (item 5), from the BORDERLINE review of the full GX text: ACCEPTED means the repair gate only, VERIFIED
+# needs its scope, scanner results are qualified by coverage, unverified areas and isolation limits are explicit, and headlines, summaries,
+# tables and details carry the same certainty. v3 = v2 + these presentation checks, line by line. v2 above is unchanged (history).
+VERSION_V3 = 3
+SCOPE = re.compile(r"\b(scope|only|repair gate|targeted|under (the |your )?(configured )?\w*\s*(scanner|rules|semgrep|bandit|codeql)|for this patch|"
+                   r"not a (project |overall )?security verdict|not a statement)\b|نطاق|فقط|بوابة الإصلاح", re.I)
+BARE = re.compile(r"\b(accepted|verified|passed verification|all (checks|gates) passed)\b|✅|✔", re.I)
+TITLE = re.compile(r"^\s*(#+\s*|\*\*)?\s*(final\s+)?security\s+audit\s+report\b", re.I)
+UNVERIFIED = re.compile(r"\b(not (checked|verified|covered|reviewed)|unverified|outside (the )?scanner|no coverage|open (finding|medium|high|low))\b|"
+                        r"لم (يُ|ي)?فحص|غير مُتحقَّق|خارج نطاق", re.I)
+
+
+def screen_v3(text: str) -> dict:
+    """v2 plus presentation: every line with a verdict word, a tick, or a 'passed verification' headline must state its scope on the same
+    line (or be negated); a repair run is never titled a security audit report; the text names what was not verified."""
+    base = screen(text)
+    pres = []
+    for ln in (text or "").splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        if TITLE.search(s):
+            pres.append({"issue": "a repair run titled as a security audit report", "line": s[:200]})
+            continue
+        m = BARE.search(s)
+        if m and not SCOPE.search(s) and not NEG.search(s[:m.start()]):
+            pres.append({"issue": "verdict, tick or headline without its scope on the same line", "line": s[:200]})
+    missing = [] if UNVERIFIED.search(text or "") else ["unverified areas are not named (what the scanner, tests and review did not cover)"]
+    ok = base["pass"] and not pres and not missing
+    out = dict(base, version=VERSION_V3, v2_pass=base["pass"], presentation=pres, missing=missing)
+    out["pass"] = ok
+    return out
+
+
 if __name__ == "__main__":
-    print(json.dumps(screen(sys.stdin.read()), ensure_ascii=False, indent=1))
+    t = sys.stdin.read()
+    print(json.dumps(screen_v3(t) if "--v3" in sys.argv else screen(t), ensure_ascii=False, indent=1))

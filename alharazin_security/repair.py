@@ -1375,7 +1375,8 @@ def fix(cfg: FixConfig) -> dict:
             result["remaining_targets"] = len(targets)
             result["evidence_label"] = ("mutation-checked" if mutation_checked_any else
                                         "test-backed" if result["test_backed"] else "scanner-only")
-            result["verdict"] = ("all targeted findings absent under the scanner above, tests passing; human review required"
+            result["verdict"] = ("repair gate passed (scope: all targeted findings absent under the scanner above, tests passing; not a "
+                                 "security verdict on the project; code outside the scanner's rules is not checked); human review required"
                                  if not targets else f"NOT FIXED: {len(targets)} targeted finding(s) remain; human action required")
             return _finish(result, ledger, out_dir, base_scan, cur_base, w)
         finally:
@@ -1700,8 +1701,11 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
                           repair_induced_drift=round(induced, 4), remaining_targets=len(remaining))
             level = "mutation-checked" if mutation_ok else "test-backed" if cfg.security_tests else "scanner-only"
             result["evidence_label"] = "host-agent, " + level
-            result["verdict"] = ("ACCEPTED: all gates passed on the host agent's patch; the agent was not isolated by this tool; human review required"
-                                 if accepted else f"REJECTED: {len(fails)} gate failure(s); see gate_failures")
+            # criterion 8 (owner decision 2026-12-14 item 5): ACCEPTED names the repair gate and its scope on the same line, never alone
+            result["verdict"] = (f"REPAIR GATE ACCEPTED (scope: the {len(targets)} targeted finding(s) of this plan are absent under the configured "
+                                 "scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the "
+                                 "scanner's rules is not checked); the agent was not isolated by this tool; human review required"
+                                 if accepted else f"REPAIR GATE REJECTED: {len(fails)} gate failure(s); see gate_failures")
             return _finish(result, ledger, out_dir, base_scan, new_scan, w, report="fix-check-report.json")
         finally:
             git(["worktree", "remove", "--force", wt], repo, check=False)

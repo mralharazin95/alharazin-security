@@ -145,9 +145,14 @@ class CommandAdapter(Adapter):
                 env["SDI_STDIN"] = sf.name
             else:
                 argv_run = argv
-            rc, bout, berr, timed_out, truncated = X.run_bounded(argv_run, timeout, MAX_OUTPUT, env=env, cwd=cwd)
+            info: Dict = {}
+            rc, bout, berr, timed_out, truncated = X.run_bounded(argv_run, timeout, MAX_OUTPUT, env=env, cwd=cwd, info=info)
             if pf is None:
                 os.unlink(sf.name)
+            if info.get("descendant_escaped"):   # never parsed, never clean: containment did not hold for this invocation
+                return AgentResult(False, bout.decode("utf-8", "replace"), "a descendant of the agent left the process group and still held its "
+                                   "output after the group was killed (not contained; it may still be running)", adapter=self.name,
+                                   duration_s=time.time() - t0, output_incomplete=True)
             if timed_out or truncated:   # OR-08: a truncated reply is never parsed; M-04: what was captured is kept as evidence
                 return AgentResult(False, bout.decode("utf-8", "replace"), ("agent timed out" if timed_out else "agent exceeded the output limit")
                                    + "; its process group was killed", adapter=self.name, duration_s=time.time() - t0, output_incomplete=True)

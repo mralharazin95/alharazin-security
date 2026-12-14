@@ -66,3 +66,18 @@ each one **holds / does not hold / accepted with residual**, with name and date.
 | I10 | CI cannot leak secrets or run unpinned actions; a skipped mandatory test fails the job | `.github/workflows/ci.yml`, `r17/ci_gate.sh` | test_ci_supply_chain, CI runs | |
 
 Record each decision with the reviewer's name and date in `RISK_REGISTER.md`. Release stays NO-GO until sections 1, 2, 4 and 5 are signed off.
+
+## Additions from the verification cycle (rounds 1–3, 2026-12-13/14), for the human reviewer
+
+I1–I10 are **unsigned**. Nothing below was reviewed by a human. AI reviews (Codex, Claude subagents) are recorded as AI reviews.
+- `VER2_FINDINGS_LEDGER.md` gives, per finding, the fix, the fail-before and pass-after tests, and the open residuals.
+- `PARITY_MATRIX_VER2.md` gives the status of every row.
+
+| # | Area for human review | Where | Why it needs a human |
+|---|---|---|---|
+| H1 | macOS reviewer isolation (Seatbelt, deny-by-default files, root checks, classification by construction, RESTRICTED label) | `alharazin_security/reviewiso.py` | The kernel profile semantics and the six named restrictions decide what an isolated reviewer can still read and reach |
+| H2 | Invocation budget: exclusive lock, durable reservations, started invocations never refunded, provider-limit breaker | `unitreview.py` (lock, `_reserve`), `budget.py`, `orchestrate.py` | A hard spending limit is an owner-facing guarantee |
+| H3 | Dependency source review CLI (offline default, network approval, extraction) | `depsource.py`, `cli.py` `dep-source` | Handles untrusted archives and a network path |
+| H4 | Trust-separation prototype (H-05) | `prototypes/h05_separation/`, `H05_PROTOTYPE.md` | The design that would lift the "trusted verification restricted" state; its independent review found a HIGH controller race (F1) |
+| H5 | Final-report wording (criterion 8): verdict strings, skill step 9, screen v3 | `repair.py`, `skills/alharazin-security/SKILL.md`, `bench/trials/criterion8.py` | What users are told about a repair. Criterion 8 itself stays the owner's decision (BORDERLINE preserved) |
+| H6 | Matrix reclassification of rows 40, 42, 43 (FV → P) and rows 5, 23, 27 (M → IN) | `PARITY_MATRIX_VER2.md` | Status claims shown to readers |

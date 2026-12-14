@@ -57,3 +57,32 @@ R (independent review of the row's code with no open High or Medium defect) is n
 - AI agreement between two models.
 - The implementer's own ledger.
 - Coverage of reviewed units: covered units do not mean every vulnerability was detected.
+
+## Round 3 (owner decisions 2026-12-14 04:11): reassessment and row 23
+
+Criteria are unchanged. FV is not kept by precedent (item 9).
+
+| Status | Round 2 | Round 3 |
+|---|---:|---:|
+| FV | 14 | **11** |
+| IN | 23 | **24** |
+| P | 10 | **13** |
+| M | 1 | **0** |
+
+**Promotions to FV: 0.**
+
+### Changes, each with its evidence
+
+| Row | Change | Evidence and reason |
+|---|---|---|
+| 23: approved dependency-source review | M → IN | The `dep-source` CLI is connected to the audit workflow, together with a skill section.<br>P and N: 15 tests (fail-before on 66c9c42).<br>G: an offline demo on a hand-built archive (`ver3/row23-demo.log`), and a genuine conversational run by a Claude host. From a natural-language request, the host verified the pin, extracted the archive offline with nothing executed (no marker files; `executed: false`, 0 bytes downloaded), and reported the planted risks. Two skill deviations were recorded: shell `cat`/`find` were used to read files.<br>R: **pending** (codex-ver2). Not FV |
+| 40: repair verification gates | **FV → P** | New evidence: in the H-05 prototype's same-user baseline, an agent running as the controller's user read the key, rewrote the ledger and got a forged passing verdict accepted (A1, A10, A14). The product's fix/fix-check workflow runs the host agent as the same user, so its acceptance can be forged by a hostile same-user agent. The FV rested on an unstated non-hostile-agent assumption. P until trust separation is implemented and verified (H-05) |
+| 42: evidence hash-chain ledger | **FV → P** | Same evidence: tamper detection holds only against parties that cannot read the MAC key. A same-user agent can re-key or rewrite the chain consistently (prototype A14 baseline). This is "MAC key custody unproven", now shown |
+| 43: trusted external runner | **FV → P** | The runner signs evidence with a key that the same user can read. The same reason applies |
+
+### Rows that keep their status
+
+- 30 (Docker reproduction), 39 (remediation flow), 41 (SDI) and the other FV rows: the new evidence does not contradict what they claim.
+- All IN rows: R is pending the independent re-review of the final candidate.
+- 6 and 47: the estimator is UNVERIFIED.
+- 8 and 48: macOS os-sandbox is RESTRICTED (named restrictions; the container is the isolated alternative).

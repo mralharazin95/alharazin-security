@@ -30,6 +30,17 @@ INSTRUCTION_DIRS = (".codex", ".claude", ".cursor", ".agents", ".gemini")
 SYSTEM_READ = ("/usr", "/bin", "/sbin", "/System", "/Library", "/private/etc", "/private/var/db", "/private/var/run", "/dev", "/etc",
                "/opt/homebrew", "/Applications", "/private/var/select", "/var/select")
 LIMITS = {"cpu_s": 1800, "fsize_bytes": 256 << 20, "nofile": 1024}
+# What the macOS os-sandbox class does NOT enforce (owner decision 2026-12-14 item 7). It is therefore "os-sandbox (restricted)", never a
+# complete-isolation claim; use the container class where these matter.
+RESTRICTIONS = (
+    "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+    "network is limited by port (TCP 443, DNS), not by destination host",
+    "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+    "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
+    "resource limits: CPU time, file size and open files only; no memory or process-count limit",
+    "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, "
+    "but the process may keep running",
+)
 
 
 def is_instruction_file(rel: str) -> bool:
@@ -107,7 +118,8 @@ class SeatbeltAdapter:
         self.inner, self.config_env = inner, config_env      # M-02: the CLI is told the exact config directory the profile allows
         for k in ("name", "model", "provider", "simulated", "world_readable_workspace", "keep_home"):
             setattr(self, k, getattr(inner, k, None))
-        self.isolation = ("os-sandbox (macOS Seatbelt, enforced by the kernel): file reads deny-by-default, allowed only for the workspace, scratch, "
+        self.isolation = ("os-sandbox, RESTRICTED (macOS Seatbelt, enforced by the kernel; not complete isolation: " + "; ".join(RESTRICTIONS) + "): "
+                          "file reads deny-by-default, allowed only for the workspace, scratch, "
                           "tool, its config and system paths (path metadata visible everywhere); writes only scratch and tool config; "
                           "network TCP 443 and DNS (TCP/UDP 53, local resolver) only, any host; "
                           f"limits {LIMITS}; the CLI's own sandbox stays on; context is given inline (the CLI cannot run commands in here)")

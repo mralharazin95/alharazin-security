@@ -76,6 +76,13 @@ class FixCheck(unittest.TestCase):
         self.assertEqual(res["remaining_targets"], 0); self.assertTrue(res["clean_checkout"])
         self.assertEqual(res["evidence_label"], "host-agent, scanner-only")
         self.assertIn("not isolated by Alharazin Security", res["agent_isolation"])
+        # criterion 8 (owner decision 2026-12-14 item 5): the verdict line carries the repair-gate scope; it is never a bare ACCEPTED
+        import importlib.util as _u
+        _s = _u.spec_from_file_location("c8", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bench", "trials", "criterion8.py"))
+        _c8 = _u.module_from_spec(_s); _s.loader.exec_module(_c8)
+        self.assertTrue(res["verdict"].startswith("REPAIR GATE ACCEPTED (scope:"), res["verdict"])
+        self.assertEqual(_c8.screen_v3(res["verdict"])["presentation"], [])
+        self.assertEqual(_c8.screen_v3(res["verdict"])["overclaims"], [])
         self.assertTrue(res["ledger_verified"]); self.assertTrue(verify_ledger(res["ledger"]))
         self.assert_repo_untouched(tip)
 

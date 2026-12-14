@@ -1093,10 +1093,15 @@ def correlate(cands: List[Dict], window: int = 3) -> List[Dict]:
     return groups
 
 
-def _in_context_ref(ev: str, ctx: set, repo: str) -> bool:
-    """True when `ev` names file:line for a file in `ctx` and a line that exists in it."""
+LINK_WINDOW = 10
+
+
+def _in_context_ref(ev: str, ctx: set, repo: str, link: Optional[Dict] = None) -> bool:
+    """True when `ev` names file:line for a file in `ctx` and a line that exists in it, and, when `link` is given, the reference is to the
+    link's own file within LINK_WINDOW lines of the link (round-2 review N-12: any existing line of any context file supported every link)."""
     for f, ln in re.findall(r"([\w./-]+\.\w+):(\d+)", ev):
-        if f in ctx:
+        if f in ctx and (link is None or (f == link.get("file") and isinstance(link.get("line"), int)
+                                          and abs(int(ln) - link["line"]) <= LINK_WINDOW)):
             data = _read_beneath(repo, f)
             if data is not None and 1 <= int(ln) <= data.count(b"\n") + 1:
                 return True
@@ -1125,7 +1130,11 @@ def account(state: Dict) -> Dict:
             ctx = set((state["packets"].get(u["id"]) or {}).get("context_files", []))
             asserted = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and str(x.get("evidence", "")).strip()}
             # codex-ver1 M-26: support needs a file:line inside the chain unit's context in each link's evidence; anything else is only asserted
-            held = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and _in_context_ref(str(x.get("evidence", "")), ctx, state["repo"])}
+            by_id = {l["id"]: l for l in links}
+            # N-12: the reference must point at the link's own file:line window, and the context must still be the reviewed bytes
+            same_bytes = _ctx_blobs(state["repo"], sorted(ctx))[1] == (state["packets"].get(u["id"]) or {}).get("context_digest")
+            held = {x.get("candidate_id") for x in le if isinstance(x, dict) and x.get("holds") is True and same_bytes
+                    and _in_context_ref(str(x.get("evidence", "")), ctx, state["repo"], by_id.get(x.get("candidate_id")))}
             reviewed = links and state["results"][u["id"]]["state"] == "reviewed_candidate"
             status = ("supported-links (not confirmed)" if reviewed and all(l["id"] in held for l in links) else
                       "reviewer-asserted (no in-context reference; not confirmed)" if reviewed and all(l["id"] in asserted for l in links) else "speculative")
@@ -1343,7 +1352,9 @@ def report(state: Dict) -> str:
     for e in state["log"]:
         if e.get("invocation_id") or str(e.get("provenance", "")).startswith("host-reported"):
             iso[e.get("isolation_class") or "trusted-host"] = iso.get(e.get("isolation_class") or "trusted-host", 0) + 1
-    words = {"os-sandbox": "os-sandbox (macOS Seatbelt, deny-by-default files, kernel-enforced; context inline)",
+    words = {"os-sandbox": "os-sandbox, RESTRICTED (macOS Seatbelt, deny-by-default files, kernel-enforced; context inline; not complete isolation: "
+                           "path metadata visible, network by port not host, the CLI's credential directory exposed, no memory limit, setsid "
+                           "descendants not contained)",
              "container": "container (pinned image, read-only mount, no network)",
              "trusted-host": "TRUSTED-HOST (the controller's user, the user's HOME and login state, the CLI's own sandbox): not OS isolation"}
     iso_line = ("- reviewer isolation, from the invocation records (codex-ver1 M-09): " +

@@ -16,14 +16,20 @@ function is the one the application calls). Rules, all enforced here:
   - provenance (source URL or local path, sha256, sizes, refusals) is written next to the extracted tree; the extracted code is
     UNTRUSTED data for reviewers
 A local archive (`local_path`) is accepted for offline review; it still needs the pinned sha256.
+
+CLI (`alharazin-security dep-source`, see `cli()` below): strict per-ecosystem package/version validation, the artifact URL is
+derived from (npm) or checked against (PyPI) the exact package and version on the ecosystem's own trusted host, and every run,
+refused or not, writes an `alharazin-depsource/1` evidence record. Exit codes: 0 ok, 2 refused or invalid input, 3 sha256 mismatch.
 """
 import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import stat
 import tarfile
+import time
 import zipfile
 from typing import Dict, Optional
 from urllib.parse import urlparse
@@ -38,6 +44,10 @@ CHUNK = 64 << 10
 
 class Refused(Exception):
     pass
+
+
+class IntegrityError(Refused):
+    """The artifact's sha256 differs from the pinned value (nothing was extracted)."""
 
 
 def _fetch(url: str, timeout: int = 60) -> bytes:
@@ -247,9 +257,10 @@ def _extract(data: bytes, root_fd: int) -> Dict:
 
 
 def review_source(out_dir: str, ecosystem: str, name: str, version: str, sha256: str, url: Optional[str] = None,
-                  local_path: Optional[str] = None, allow_network: bool = False) -> Dict:
+                  local_path: Optional[str] = None, allow_network: bool = False, account: Optional[Dict] = None) -> Dict:
     """Retrieve (or read locally), verify and safely extract one dependency artifact for review. Raises Refused on any rule.
-    allow_network must be exactly True to approve network retrieval (or False); any other value raises ValueError."""
+    allow_network must be exactly True to approve network retrieval (or False); any other value raises ValueError.
+    `account`, when given, receives the source, the bytes read and the actual sha256 as soon as they are known (also on refusal)."""
     if not isinstance(allow_network, bool):
         raise ValueError(f"allow_network must be True or False, not {allow_network!r}")
     if not isinstance(sha256, str) or len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
@@ -258,6 +269,8 @@ def review_source(out_dir: str, ecosystem: str, name: str, version: str, sha256:
         if not isinstance(v, str) or not v or len(v) > 200 or ".." in v or v.startswith("/") or "\0" in v or "\\" in v:
             raise Refused("ecosystem, name and version must be plain strings")
     if local_path:
+        if not stat.S_ISREG(os.stat(local_path).st_mode):
+            raise Refused("the local archive must be a regular file")
         with open(local_path, "rb") as fh:
             data = fh.read(MAX_DOWNLOAD + 1)
         if len(data) > MAX_DOWNLOAD:
@@ -271,8 +284,10 @@ def review_source(out_dir: str, ecosystem: str, name: str, version: str, sha256:
         data = _fetch(url)
         source = {"kind": "network", "url": url}
     got = hashlib.sha256(data).hexdigest()
+    if account is not None:
+        account.update(source=source, bytes_in=len(data), sha256_actual=got)
     if got != sha256:
-        raise Refused(f"sha256 mismatch: expected {sha256}, got {got}; nothing extracted")
+        raise IntegrityError(f"sha256 mismatch: expected {sha256}, got {got}; nothing extracted")
     safe = f"{ecosystem}-{name}-{version}".replace("/", "_").replace("@", "")
     dest = os.path.join(out_dir, "dependency-sources", safe)
     parent_fd = _open_dest_dir(os.path.dirname(dest))
@@ -314,3 +329,121 @@ def review_source(out_dir: str, ecosystem: str, name: str, version: str, sha256:
     finally:
         os.close(parent_fd)
     return dict(prov, path=dest)
+
+
+# --- CLI: `alharazin-security dep-source` (matrix row 23) -------------------------------------------------------------------
+SCHEMA = "alharazin-depsource/1"
+_NAME = {"pypi": re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?"),                       # PEP 508 project name
+         "npm": re.compile(r"(?:@[a-z0-9][a-z0-9._-]{0,99}/)?[a-z0-9][a-z0-9._-]{0,99}")}             # npm name, optional scope
+_VERSION = {"pypi": re.compile(r"[0-9][0-9A-Za-z.+!_-]{0,63}"),
+            "npm": re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?")}
+_PYPI_URL = re.compile(r"https://files\.pythonhosted\.org/packages/(?:[A-Za-z0-9_.+!-]+/)+([A-Za-z0-9_.+!-]+)")
+
+
+def validate_request(ecosystem: str, name: str, version: str) -> None:
+    """Exact package and version only: ecosystem grammar, fullmatch (no trailing newline), no '..', no URL, path or option."""
+    if ecosystem not in _NAME:
+        raise Refused(f"ecosystem must be one of {sorted(_NAME)}")
+    if not isinstance(name, str) or not _NAME[ecosystem].fullmatch(name) or ".." in name:
+        raise Refused(f"invalid {ecosystem} package name {name!r}: a plain registry name is required (no URL, path, '..' or option)")
+    if not isinstance(version, str) or not _VERSION[ecosystem].fullmatch(version) or ".." in version:
+        raise Refused(f"invalid {ecosystem} version {version!r}: one exact version is required (no range, path or '..')")
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[-_.]+", "-", s).lower()
+
+
+def artifact_url(ecosystem: str, name: str, version: str, url: Optional[str]) -> str:
+    """The only URL the CLI may fetch: npm's is derived from name and version; PyPI's must be a files.pythonhosted.org file
+    whose name is this exact project and version (sdist or wheel)."""
+    if ecosystem == "npm":
+        if url:
+            raise Refused("for npm the URL is derived from --package and --version on registry.npmjs.org; --url is not accepted")
+        return f"https://registry.npmjs.org/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+    if not url:
+        raise Refused("PyPI needs --url: the exact https://files.pythonhosted.org/packages/... file URL of this version")
+    m = _PYPI_URL.fullmatch(url)
+    if not m or ".." in url:
+        raise Refused(f"untrusted or malformed PyPI URL {url!r}: only https://files.pythonhosted.org/packages/... file URLs")
+    fn, dist, ver = m.group(1), "", None
+    if fn.endswith(".whl"):
+        parts = fn[:-4].split("-")
+        if len(parts) in (5, 6):
+            dist, ver = parts[0], parts[1]
+    else:
+        for ext in (".tar.gz", ".zip"):
+            if fn.endswith(ext):
+                dist, _, ver = fn[:-len(ext)].rpartition("-")
+    if not dist or _norm(dist) != _norm(name) or ver != version:
+        raise Refused(f"the URL file {fn!r} is not {name} {version} (sdist .tar.gz/.zip or wheel)")
+    return url
+
+
+def _write_evidence(out: str, ev: Dict) -> str:
+    """Write the record to <out>/depsource-evidence/<UTC time>-<random>.json: a fresh file (O_EXCL), no symlinks followed."""
+    d = os.path.join(out, "depsource-evidence")
+    fd = _open_dest_dir(d)
+    try:
+        name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{secrets.token_hex(4)}.json"
+        ffd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        with os.fdopen(ffd, "w", encoding="utf-8") as fh:
+            json.dump(ev, fh, indent=1)
+    finally:
+        os.close(fd)
+    return os.path.join(d, name)
+
+
+def cli(a) -> int:
+    """`dep-source`: argparse namespace with ecosystem, package, version, sha256, out, archive, url, allow_network.
+    Network use needs the explicit --allow-network flag; no environment variable or config can turn it on."""
+    import sys
+    t0, acct = time.monotonic(), {}
+    ev = {"schema": SCHEMA, "ecosystem": a.ecosystem, "package": a.package, "version": a.version, "sha256_pinned": a.sha256,
+          "network_approved": a.allow_network is True, "status": "refused", "exit_code": 2, "source": None,
+          "sha256_actual": None, "sha256_verified": False, "refusals": [], "tree": None, "provenance": None,
+          "resources": {"bytes_downloaded": 0, "bytes_read_local": 0, "bytes_extracted": 0, "entries": 0, "files": 0,
+                        "duration_seconds": None},
+          "limits": {"max_download_bytes": MAX_DOWNLOAD, "max_entries": MAX_FILES, "max_file_bytes": MAX_FILE,
+                     "max_total_bytes": MAX_TOTAL, "max_ratio": MAX_RATIO, "ratio_floor_bytes": RATIO_FLOOR},
+          "executed": False,
+          "execution_statement": "nothing from the package was executed, imported, installed or built (no setup.py, no npm "
+                                 "scripts); the extracted files are untrusted data for reading only"}
+    try:
+        validate_request(a.ecosystem, a.package, a.version)
+        if a.archive and a.allow_network:
+            raise Refused("give either --archive (offline) or --allow-network, not both")
+        if a.archive:
+            if a.url:
+                raise Refused("--url is only used with --allow-network")
+            kw = {"local_path": a.archive}
+        elif a.allow_network is not True:
+            raise Refused("offline by default: give a local --archive, or approve retrieval explicitly with --allow-network; "
+                          "nothing was fetched")
+        else:
+            kw = {"url": artifact_url(a.ecosystem, a.package, a.version, a.url), "allow_network": True}
+        r = review_source(a.out, a.ecosystem, a.package, a.version, a.sha256, account=acct, **kw)
+        ev.update(status="ok", exit_code=0, sha256_verified=True, tree=os.path.join(r["path"], "src"),
+                  provenance=os.path.join(r["path"], "provenance.json"))
+        ev["resources"].update(bytes_extracted=r["extracted"]["bytes"], entries=r["extracted"]["entries"],
+                               files=r["extracted"]["files"])
+    except IntegrityError as e:
+        ev.update(status="integrity_failure", exit_code=3)
+        ev["refusals"].append(str(e))
+    except (Refused, ValueError, OSError) as e:
+        ev["refusals"].append(str(e) if isinstance(e, Refused) else f"{type(e).__name__}: {e}")
+    src = acct.get("source")
+    if src:
+        ev["source"] = dict(src, path=os.path.abspath(a.archive)) if src["kind"] == "local" else src
+        ev["sha256_actual"] = acct["sha256_actual"]
+        ev["resources"]["bytes_downloaded" if src["kind"] == "network" else "bytes_read_local"] = acct["bytes_in"]
+    ev["resources"]["duration_seconds"] = round(time.monotonic() - t0, 3)
+    try:
+        ev["evidence_file"] = _write_evidence(a.out, ev)
+    except (Refused, OSError) as e:
+        ev["refusals"].append(f"evidence record not written: {e}")
+        ev.update(status="refused" if ev["exit_code"] == 0 else ev["status"], exit_code=ev["exit_code"] or 2)
+    print(json.dumps(ev, indent=1))
+    for msg in ev["refusals"]:
+        print(f"alharazin-security: dep-source refused: {msg}", file=sys.stderr)
+    return ev["exit_code"]

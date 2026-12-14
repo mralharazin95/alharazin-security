@@ -313,8 +313,12 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
                     in_list = True
         elif section == "package.dependencies" and kind == "poetry":
             cur["deps"].append(key)
+        elif section == "package.source" and kind == "poetry" and key in ("type", "url", "reference"):
+            # the copy's source identity (round-2 review M-16 residual: a [package.source] copy collapsed into the plain one)
+            cur["source"] = (str(cur.get("source") or "") + f" {key}={val.strip().strip(chr(34))}").strip()
     norm = (lambda n: _norm("pypi", n)) if kind == "poetry" else (lambda n: n.lower())
     nodes = {}
+    dup_keys: List[str] = []
     by_name: Dict[str, List[str]] = {}
     count: Dict[str, int] = {}
     for p in pkgs:
@@ -327,10 +331,12 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
         nv = f"{norm(p['name'])}@{p.get('version', '')}"
         src = (p.get("source") or "").strip().strip('"')
         # same name@version from several sources (codex-orch2 DP-01, M-16): each copy keeps its source in its key, so it is never merged
-        k = nv if count[nv] == 1 else f"{nv} ({src})"
-        by_name.setdefault(norm(p["name"]), []).append(k)  # a copy whose source is not told apart (poetry's [package.source]) is listed
-        if k not in nodes:                                 # twice, so an edge to it stays ambiguous
+        k = nv if count[nv] == 1 else f"{nv} ({src or 'default'})"
+        by_name.setdefault(norm(p["name"]), []).append(k)  # a copy whose source is not told apart is listed twice, so an edge to it stays
+        if k not in nodes:                                 # ambiguous; a duplicate key is recorded, never silently dropped
             nodes[k] = p
+        else:
+            dup_keys.append(k)
     out: Dict[str, Tuple[str, List[str], bool]] = {}
     amb = []
     for k, p in nodes.items():
@@ -357,6 +363,7 @@ def _lock_graph(text: str, kind: str) -> Dict[str, Tuple[str, List[str], bool]]:
             elif by_name.get(dn):
                 amb.append(f"{k}->{dn} (several versions or sources)")
         out[k] = (p.get("version", ""), kids, not p.get("source"))
+    amb += [f"{k} (two locked copies with the same name, version and source: the second copy's edges were not used)" for k in dup_keys]
     if amb:
         out["_ambiguous"] = ("", amb[:50], False)
     return out
@@ -708,14 +715,17 @@ def _admits(constraint: str, version: str) -> Optional[bool]:
             if b is None:
                 return None
             op, parts = m.group(1) or "==", [int(x) for x in m.group(2).split(".")]
+            # PEP 440: a bound without a local segment compares the candidate's public version (2.0.0+cpu matches "2.0.0", and is
+            # neither < nor > 2.0.0); round-2 review N-08
+            vv = _vkey(version.split("+", 1)[0], "pypi") if "+" in version and "+" not in cl else v
             if op in ("^", "~", "~="):
                 if op == "~=" and len(parts) < 2:
                     return None
                 i = (next((j for j, x in enumerate(parts) if x), len(parts) - 1) if op == "^" else
                      min(1, len(parts) - 1) if op == "~" else len(parts) - 2)
-                ok = ok and b <= v < _vkey(".".join(map(str, parts[:i] + [parts[i] + 1])), "pypi")
+                ok = ok and b <= vv < _vkey(".".join(map(str, parts[:i] + [parts[i] + 1])), "pypi")
             else:
-                ok = ok and {"==": v == b, "=": v == b, "!=": v != b, ">=": v >= b, "<=": v <= b, ">": v > b, "<": v < b}[op]
+                ok = ok and {"==": vv == b, "=": vv == b, "!=": vv != b, ">=": vv >= b, "<=": vv <= b, ">": vv > b, "<": vv < b}[op]
         alts.append(ok)
     return any(alts)
 
@@ -926,8 +936,10 @@ def comparator(eco: str, version: str) -> str:
     """Which version comparison applies; 'unverified' when the ecosystem has no comparator here or the version does not parse under it
     (Maven qualifiers, Debian epochs, a non-PEP 440 PyPI version ...): affected/not-affected and upgrade targets are then not evaluated."""
     e = (eco or "").lower()
-    if e not in COMPARATORS:
-        return "unverified: no comparator for this ecosystem"
+    if e not in COMPARATORS:                          # round-2 review N-09: the label matches what _vkey actually evaluates
+        if _vkey(version, e) is not None:
+            return "numeric segments only (generic ordering for this ecosystem; qualified versions are not evaluated)"
+        return "unverified: no comparator for this ecosystem and the version is not purely numeric"
     if _vkey(version, e) is None:
         return f"unverified: version does not parse under {COMPARATORS[e].split(' (')[0]}"
     return COMPARATORS[e]
