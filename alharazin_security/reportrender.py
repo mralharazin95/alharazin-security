@@ -95,7 +95,8 @@ H = {
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
 _BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#9a6700", "low": "#36507a", "informational": "#5f6b7a",
-        "open": "#b42318", "approved": "#9a6700", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "not_applicable": "#8a93a6"}
+        "open": "#b42318", "approved": "#9a6700", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "duplicate": "#6b5f7a",
+        "not_applicable": "#8a93a6"}
 
 
 def _nm(v, lang, signed=False):
@@ -847,6 +848,9 @@ def run(args) -> int:
         print(f"alharazin-security: report refused: {e}", file=sys.stderr)
         return 2
     print(json.dumps(res, indent=2))
+    for g in model.get("repair_gates") or []:      # D-Q1: the report is written, the repair is not applied, and the user is told why
+        if g["result"] == "not_applicable":
+            print(f"alharazin-security: {g['statement']}", file=sys.stderr)
     for o in res["outputs"]:
         if o["status"] != "ok":
             print(f"alharazin-security: {o['detail']}", file=sys.stderr)

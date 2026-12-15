@@ -147,10 +147,12 @@ def docs(demo=False):
     gaps = [{"kind": "category_not_covered", "category": "dependencies", "reason": "no dependencies scanner ran successfully"}]
     base = [fnd("f1sqli0001"), cur[1], fnd("f6path0006", sev="HIGH", cwe="CWE-22", file="app/files.py", line=40, rule="py.path-traversal",
                                               msg="File path built from request data.")]
+    # graded at the commit the current findings record (tip) from the baseline's commit (base); the target is absent now (D-Q1)
     fix = {"mode": "fix-check", "accepted": True, "gate_failures": [], "verdict": VERDICT, "scanner": "semgrep 1.99.0 ruleset r1",
            "plan_sha256": "ab" * 32, "test_backed": True, "remaining_targets": 0,
+           "base": "fedcba987654" + "0" * 28, "tip": "0123abcd4567" + "89ab" * 7, "branch": "alharazin-security/fix-fedcba98-0001",
            "agent_isolation": "not isolated by Alharazin Security: the host agent ran with the host's own permissions",
-           "targets": [{"id": "f1sqli0001", "rule": "py.sqli", "cwe": "CWE-89", "severity": "HIGH", "file": "app/db.py", "line": 12}]}
+           "targets": [{"id": "f6path0006", "rule": "py.path-traversal", "cwe": "CWE-22", "severity": "HIGH", "file": "app/files.py", "line": 40}]}
     unit = lambda i, st, ep: {"id": f"CU-{i:012d}", "subsystem": "app", "entry_point": ep, "trust_boundary": "TB-network",
                               "attack_class": "sql-injection", "status": st, "reviewed_paths": ["app/db.py"] if st == "covered" else []}
     ledger = {"schema": "sdi-coverage-ledger/1", "profile": "standard",
@@ -254,7 +256,7 @@ class ModelAndFormats(unittest.TestCase):
     def test_counts_come_from_one_function(self):
         c = self.m["summary"]["counts"]
         self.assertEqual(c, RM.derive_counts(self.m["findings"]))
-        self.assertEqual((c["total"], c["unresolved"], c["by_remediation"]["corrected"], c["by_remediation"]["false_positive"]), (5, 3, 1, 1))
+        self.assertEqual((c["total"], c["unresolved"], c["by_remediation"]["corrected"], c["by_remediation"]["false_positive"]), (6, 4, 1, 1))
         self.assertEqual(c["by_confidence"]["confirmed"], 1)
 
     def test_forbidden_claims_lint(self):
@@ -402,7 +404,8 @@ class ModelAndFormats(unittest.TestCase):
 
     def test_fix_rejected_maps_to_failed_verification(self):
         cur, base, fix, _ = docs()
-        fix = dict(fix, accepted=False, verdict="REPAIR GATE REJECTED: 1 gate failure(s); see gate_failures", gate_failures=["tests fail after the patch"])
+        fix = dict(fix, accepted=False, verdict="REPAIR GATE REJECTED: 1 gate failure(s); see gate_failures", gate_failures=["tests fail after the patch"],
+                   targets=[{"id": "f1sqli0001", "rule": "py.sqli", "cwe": "CWE-89", "severity": "HIGH", "file": "app/db.py", "line": 12}])
         m = RM.build_model(cur, fix_report=fix, report_id=RID, generated_at=GEN)
         f1 = next(f for f in m["findings"] if f["id"] == "f1sqli0001")
         self.assertEqual((f1["remediation"]["status"], f1["verification"]["status"]), ("approved", "failed"))
@@ -570,7 +573,8 @@ def accept_docs():
     for d in (before, after):
         del d["run"]["source_ref"]
     fix = {"mode": "fix-check", "accepted": True, "gate_failures": [], "verdict": VERDICT, "scanner": "Semgrep OSS 1.182.0 ruleset n/a",
-           "plan_sha256": "68" * 32, "test_backed": False,
+           "plan_sha256": "68" * 32, "test_backed": False, "base": "b72461d4cc764276d75f0906e479fd0be1ec2582",
+           "tip": "a1680fc1120326a0b0be6edf4713d01e131cbb3f", "branch": "alharazin-security/fix-b72461d4-0403",
            "agent_isolation": "not isolated by Alharazin Security: the host agent ran with the host's own permissions; descendant containment: not observed",
            "sandbox": {"effective": "docker", "scope": {"tests": True, "scanner": False, "agent": False}},
            "targets": [{"rule": "sql-text-built-with-string-formatting", "cwe": "CWE-89", "severity": "HIGH", "file": "notesapp/db.py", "line": 24,
@@ -613,15 +617,16 @@ class AcceptanceDefects(unittest.TestCase):
 
     def test_d1_match_tiers(self):
         b, a, x = accept_docs()
-        a["findings"].append(fnd("cur-sqli-1", file="notesapp/db.py", line=26, rule="other-rule"))   # same file, CWE, line within 3
-        m = self.build(after=a)
+        x.update(accepted=False, verdict="REPAIR GATE REJECTED: 1 gate failure(s); see gate_failures")   # an accepted result never applies
+        a["findings"].append(fnd("cur-sqli-1", file="notesapp/db.py", line=26, rule="other-rule"))   # to a listed finding (D-Q1); same file, CWE, line within 3
+        m = self.build(after=a, fix=x)
         g = m["repair_gates"][0]
         self.assertEqual((g["match"], g["matched_finding_ids"]), ("location", ["cur-sqli-1"]))
         a2 = accept_docs()[1]
         a2["findings"].append(fnd("cur-sqli-2", file="notesapp/db.py", line=90, rule="other-rule"))  # same file and CWE only
         b2 = accept_docs()[0]
         b2["findings"] = [f for f in b2["findings"] if f["cwe"] != "CWE-89"]
-        g2 = self.build(after=a2, before=b2)["repair_gates"][0]
+        g2 = self.build(after=a2, before=b2, fix=x)["repair_gates"][0]
         self.assertEqual((g2["match"], g2["matched_finding_ids"]), ("file_cwe", ["cur-sqli-2"]))
         x["targets"][0]["id"] = "29d6a7dcc09fa30a"                                                  # exact id wins
         self.assertEqual(self.build(fix=x)["repair_gates"][0]["match"], "id")
@@ -924,7 +929,7 @@ class FinalAcceptanceResiduals(unittest.TestCase):
                     self.assertEqual(latin, [], "English outside code spans in the Arabic report")
             # the gate verdict stays verbatim (in a code span) with an Arabic explanation next to it
             self.assertIn(RR._ltr(VERDICT), t["html"])
-            self.assertIn("بوابة الإصلاح", m["findings"][[f["id"] for f in m["findings"]].index("f1sqli0001")]["verification"]["scope"])
+            self.assertIn("بوابة الإصلاح", m["findings"][[f["id"] for f in m["findings"]].index("f6path0006")]["verification"]["scope"])
 
     def test_d13_arabic_category_label_for_english_titles(self):
         m, t = self.ar_texts("host")
@@ -1075,7 +1080,7 @@ class PresentationInvariants(unittest.TestCase):
                              (c["total"], c["by_remediation"]["corrected"], c["unresolved"], c["by_remediation"]["false_positive"],
                               c["by_confidence"]["confirmed"]))
             self.assertEqual((ov["total_findings"], ov["corrected_scoped"], ov["unresolved"], ov["false_positives"], ov["confirmed_with_evidence"]),
-                             (5, 1, 3, 1, 1))
+                             (6, 1, 4, 1, 1))
             self.assertEqual(ov["assessment_completeness"]["status"], "partial")
             self.assertTrue(ov["assessment_completeness"]["reason"])
             self.assertEqual(ov["sdi_comparison"]["status"], "comparable")

@@ -21,11 +21,11 @@ import tempfile
 from typing import List, Optional
 
 from .adapters import REGISTRY
-from . import _io
+from . import _io, safegit
 
 
 def git(args: List[str], cwd: str, check: bool = True) -> str:
-    r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, timeout=600)
+    r = safegit.run(args, cwd, capture_output=True, text=True, timeout=600)
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()[:200]}")
     return r.stdout
@@ -45,7 +45,7 @@ def _scan_files(tool: str, src: str, files: List[str], wd: str, timeout: int) ->
         out = os.path.join(wd, "bandit.json")
         # -ll: medium severity and above, to keep import-style low-severity notes out of the count
         r = subprocess.run(["bandit", "-q", "-ll", "-f", "json", "-o", out] + files, cwd=src,
-                           capture_output=True, text=True, timeout=timeout)
+                           capture_output=True, text=True, timeout=timeout, env=safegit.env(src))
         if not os.path.exists(out):
             return []
         try:
@@ -59,7 +59,7 @@ def _scan_files(tool: str, src: str, files: List[str], wd: str, timeout: int) ->
         out = os.path.join(wd, "semgrep.json")
         subprocess.run(["semgrep", "scan", "--config", "p/security-audit", "--config", "p/owasp-top-ten",
                         "--json", "-o", out, "--quiet", "--disable-version-check", "--metrics", "off"] + files,
-                       cwd=src, capture_output=True, text=True, timeout=timeout)
+                       cwd=src, capture_output=True, text=True, timeout=timeout, env=safegit.env(src))
         if not os.path.exists(out):
             return []
         try:

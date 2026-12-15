@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from typing import Dict, List, Optional, Tuple
 
 ARCH_SCHEMA = "sdi-architecture/1"
@@ -98,6 +99,12 @@ def _count_files(path: str, cap: int = 100000) -> int:
     return n
 
 
+def _link_target(link: str, root: str) -> str:
+    """D-Q14: what a skipped symlink points to, without writing a path outside the repository into the output."""
+    r, t = os.path.realpath(root), os.path.realpath(link)
+    return os.path.relpath(t, r).replace(os.sep, "/") if (t + os.sep).startswith(r + os.sep) else "points outside repository"
+
+
 def _walk(root: str, max_files: int = 5000, scope: Optional[Dict] = None):
     scope = scope if scope is not None else {}
     user_ex = list(scope.get("user_excludes") or [])
@@ -112,9 +119,9 @@ def _walk(root: str, max_files: int = 5000, scope: Optional[Dict] = None):
                 continue
             if os.path.islink(full):
                 # skipped, but never silently (CD-3): a symlinked directory is out of walk scope and the
-                # report must show it. The target is recorded as written; it is never followed.
+                # report must show it. The target is never followed; outside the repository it is not named (D-Q14).
                 excluded.append({"path": os.path.relpath(full, root).replace(os.sep, "/"), "rule": "symlink-skipped",
-                                 "files": 0, "target": os.readlink(full)})
+                                 "files": 0, "target": _link_target(full, root)})
                 continue
             rel_dir = os.path.relpath(full, root).replace(os.sep, "/")
             rule = _exclusion_rule(rel_dir, user_ex, defaults)
@@ -125,9 +132,17 @@ def _walk(root: str, max_files: int = 5000, scope: Optional[Dict] = None):
         dirs[:] = keep
         for f in sorted(files):
             p = os.path.join(d, f)
-            if os.path.islink(p):
+            try:
+                mode = os.lstat(p).st_mode
+            except OSError:
+                continue                               # vanished during the walk
+            if stat.S_ISLNK(mode):
                 excluded.append({"path": os.path.relpath(p, root).replace(os.sep, "/"), "rule": "symlink-skipped",
-                                 "files": 1, "target": os.readlink(p)})  # CD-3: recorded, never followed
+                                 "files": 1, "target": _link_target(p, root)})  # CD-3: recorded, never followed
+                continue
+            if not stat.S_ISREG(mode):                 # D-Q3: a FIFO, socket or device is never opened (a FIFO blocks the reader)
+                excluded.append({"path": os.path.relpath(p, root).replace(os.sep, "/"), "rule": "non-regular-skipped", "files": 1,
+                                 "kind": "fifo" if stat.S_ISFIFO(mode) else "socket" if stat.S_ISSOCK(mode) else "device-or-other"})
                 continue
             n += 1
             if n > max_files:

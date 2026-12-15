@@ -82,6 +82,8 @@ def comparability(prev: Snapshot, cur: Snapshot) -> List[str]:
         why.append(f"scanner changed ({a.tool} -> {b.tool})")
     elif a.version != b.version:
         why.append(f"scanner version changed ({a.version} -> {b.version})")
+    if a.engine_version != b.engine_version:      # D-Q4: the engine maps, triages and identifies findings; another version is another measure
+        why.append(f"engine version changed ({a.engine_version or 'not recorded'} -> {b.engine_version or 'not recorded'})")
     if a.ruleset_hash and b.ruleset_hash and a.ruleset_hash != b.ruleset_hash:
         why.append("ruleset changed")
     if prev.config_hash and cur.config_hash and prev.config_hash != cur.config_hash:

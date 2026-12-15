@@ -13,6 +13,8 @@ import os
 import subprocess
 from typing import Optional, Tuple
 
+from . import safegit
+
 UNKNOWN_REF = "unknown (not a git repository)"
 
 
@@ -20,16 +22,13 @@ def real_path(p: str) -> str:
     return os.path.realpath(p)
 
 
-# git runs inside a repository an attacker may control: neutralize repo-local config that can execute code
-# (core.hooksPath, core.fsmonitor, aliases, includes). Consultation finding, round-2 review.
-_GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", "-c", "core.untrackedCache=false"]
+# git runs inside a repository an attacker may control: no global/system config, and safegit turns off every program the repository
+# configuration can name (hooks, fsmonitor, drivers; D-Q2). Consultation finding, round-2 review.
 _GIT_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0"}
 
 
 def _git(args, repo, timeout):
-    env = dict(os.environ)
-    env.update(_GIT_ENV)
-    return subprocess.run(["git"] + _GIT_SAFE + args, cwd=repo, capture_output=True, text=True, timeout=timeout, env=env)
+    return safegit.run(args, repo, {**os.environ, **_GIT_ENV}, capture_output=True, text=True, timeout=timeout)
 
 
 def git_head(repo: str) -> Tuple[str, Optional[bool]]:

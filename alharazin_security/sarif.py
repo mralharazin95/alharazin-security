@@ -35,6 +35,7 @@ class Provenance:
     runs: int = 1
     artifact_count: int = 0
     ruleset_complete: bool = False  # True when the SARIF lists more rules than fired (a catalogue), so hashes are comparable
+    engine_version: str = ""        # Alharazin Security version that wrote the findings document (run.sdi_drift); "" when not recorded
 
 
 @dataclass

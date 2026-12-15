@@ -19,7 +19,7 @@ import re
 import subprocess
 from typing import Dict, List, Optional, Set
 
-from . import __version__
+from . import __version__, safegit
 from .scan import scan
 
 
@@ -111,7 +111,7 @@ def run_benchmark(bench_dir: str, tools: Optional[List[str]] = None, semgrep_con
     results.update(rel)
     sha = ""
     try:
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=bench_dir, capture_output=True, text=True, timeout=20).stdout.strip()
+        sha = safegit.run(["rev-parse", "HEAD"], bench_dir, capture_output=True, text=True, timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
     return {"benchmark": "OWASP BenchmarkPython", "benchmark_commit": sha, "tests": len(exp), "real": sum(1 for e in exp.values() if e["real"]),

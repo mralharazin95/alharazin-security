@@ -39,6 +39,21 @@
               }
             },
             {
+              "id": "sast/CWE-22",
+              "name": "sast/CWE-22",
+              "shortDescription": {
+                "text": "sast/CWE-22"
+              },
+              "help": {
+                "text": "Review the reported location, apply the correction recommended by the rule, and add a regression test."
+              },
+              "properties": {
+                "tags": [
+                  "CWE-22"
+                ]
+              }
+            },
+            {
               "id": "sast/CWE-79",
               "name": "sast/CWE-79",
               "shortDescription": {
@@ -177,10 +192,60 @@
             "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
             "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
             "remediation": {
+              "status": "open",
+              "approval_scope": null,
+              "changed_locations": [],
+              "notes": null
+            },
+            "verification": {
+              "status": "not_run",
+              "scope": "",
+              "scanners": [],
+              "tests": [],
+              "human_review_required": true
+            },
+            "drift_state": "persistent",
+            "security-severity": "8.0",
+            "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
+            "data_class": "demonstration"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/db.py",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 12,
+                  "endLine": 12
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "sast/CWE-22",
+          "level": "error",
+          "message": {
+            "text": "File path built from request data. File path built from request data."
+          },
+          "partialFingerprints": {
+            "alharazinFindingId/v1": "ffa85d017a2633535b8d14aec8324008"
+          },
+          "properties": {
+            "alharazin_finding_id": "f6path0006",
+            "severity": "high",
+            "confidence": "needs_validation",
+            "evidence_status": "missing",
+            "evidence_refs": [],
+            "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+            "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+            "remediation": {
               "status": "corrected",
               "approval_scope": "Authorized repair plan abababababababab",
               "changed_locations": [
-                "app/db.py"
+                "app/files.py"
               ],
               "notes": null
             },
@@ -206,7 +271,7 @@
               ],
               "human_review_required": true
             },
-            "drift_state": "persistent",
+            "drift_state": "absent_under_scanner",
             "security-severity": "8.0",
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
@@ -215,12 +280,12 @@
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "app/db.py",
+                  "uri": "app/files.py",
                   "uriBaseId": "SRCROOT"
                 },
                 "region": {
-                  "startLine": 12,
-                  "endLine": 12
+                  "startLine": 40,
+                  "endLine": 40
                 }
               }
             }
@@ -378,12 +443,12 @@
         "report_schema": "alharazin-report/1",
         "data_class": "demonstration",
         "completion_status": "partial",
-        "headline": "5 finding(s) reported within the stated scope, 3 unresolved; assessment status: Partial.",
+        "headline": "6 finding(s) reported within the stated scope, 4 unresolved; assessment status: Partial.",
         "counts": {
-          "total": 5,
+          "total": 6,
           "by_severity": {
             "critical": 1,
-            "high": 1,
+            "high": 2,
             "medium": 1,
             "low": 1,
             "informational": 1
@@ -391,18 +456,19 @@
           "by_confidence": {
             "confirmed": 1,
             "probable": 0,
-            "needs_validation": 3,
+            "needs_validation": 4,
             "informational": 1
           },
           "by_remediation": {
-            "open": 3,
+            "open": 4,
             "approved": 0,
             "corrected": 1,
             "accepted_risk": 0,
             "false_positive": 1,
+            "duplicate": 0,
             "not_applicable": 0
           },
-          "unresolved": 3
+          "unresolved": 4
         },
         "limitations": [
           "Authorization, business-logic and design flaws (for example IDOR, missing access checks) are not detected by these scanners; they need human review or a dedicated audit.",
@@ -498,25 +564,25 @@
         },
         "repair_gates": [
           {
-            "target_id": "f1sqli0001",
-            "file": "app/db.py",
-            "line": 12,
-            "rule": "py.sqli",
-            "cwe": "CWE-89",
+            "target_id": "f6path0006",
+            "file": "app/files.py",
+            "line": 40,
+            "rule": "py.path-traversal",
+            "cwe": "CWE-22",
             "result": "passed_scoped",
             "verdict": "REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required",
             "match": "id",
             "matched_finding_ids": [
-              "f1sqli0001"
+              "f6path0006"
             ],
-            "statement": "Repair gate result for target f1sqli0001 in app/db.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f1sqli0001 (same id)."
+            "statement": "Repair gate result for target f6path0006 in app/files.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f6path0006 (same id)."
           }
         ],
-        "executive_summary": "This report covers the authorized scope listed under Assessment scope. 5 finding(s) were reported: 1 critical, 1 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 3 need validation. 3 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+        "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
         "executive_overview": {
-          "total_findings": 5,
+          "total_findings": 6,
           "corrected_scoped": 1,
-          "unresolved": 3,
+          "unresolved": 4,
           "false_positives": 1,
           "confirmed_with_evidence": 1,
           "assessment_completeness": {

@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 from .doctor import SCANNERS
 from .provenance import git_head
-from . import sandbox
+from . import sandbox, safegit
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".tox", "dist", "build", "sdi-drift-out", "vendor", "target", ".mypy_cache"}
 MAX_FILES = 20000  # ponytail: hard cap on the walk; a monorepo past it is profiled from a sample and says so
@@ -31,11 +31,8 @@ LOCAL_RULESETS = (".semgrep.yml", ".semgrep.yaml", ".semgrep")
 
 
 def _read(path: str, limit: int = 1 << 20) -> str:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read(limit)
-    except OSError:
-        return ""
+    from .adapters import _read_manifest              # O_NOFOLLOW, regular files only (a FIFO never blocks, D-Q3), 1 MiB cap
+    return (_read_manifest(path) or "")[:limit]
 
 
 def _walk(repo: str):
@@ -70,7 +67,7 @@ def _deps(repo: str) -> set:
 
 def _branch(repo: str) -> str:
     try:
-        r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=repo, capture_output=True, text=True, timeout=20)
+        r = safegit.run(["symbolic-ref", "--short", "-q", "HEAD"], repo, capture_output=True, text=True, timeout=20)
         return r.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""

@@ -12,14 +12,13 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import subprocess
 import time
 import uuid
 from enum import Enum
 from typing import Dict, List, Optional
 
 from . import evidence as E
-from . import _io
+from . import _io, safegit
 
 SCHEMA = "sdi-repair-attestation/1"
 
@@ -44,7 +43,7 @@ class Code(str, Enum):
 
 
 def _git(repo: str, *a: str) -> str:
-    r = subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, timeout=120)
+    r = safegit.run(list(a), repo, capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError("git " + a[0] + " failed")
     return r.stdout.strip()
@@ -60,7 +59,7 @@ def _tree_of(repo: str, rev: str) -> str:
         try:
             return E.tree_hash(dst)
         finally:
-            subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", dst], capture_output=True)
+            safegit.run(["worktree", "remove", "--force", dst], repo, capture_output=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

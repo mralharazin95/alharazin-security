@@ -12,6 +12,7 @@ import hashlib, hmac, json, os, re, secrets, shutil, signal, stat, subprocess, s
 from typing import Dict, List, Optional, Tuple
 
 from .evidence import same_user_notice, trust
+from . import safegit
 
 VERSION = "2"
 OPS = ("fix-check",)
@@ -361,9 +362,10 @@ def _env(cfg: Config, home: str, tag: Optional[str] = None) -> Dict[str, str]:
     return env
 
 
-def _run(cfg: Config, argv: List[str], cwd: str, home: str, log_fd: int, timeout: Optional[int] = None, tag: Optional[str] = None) -> int:
+def _run(cfg: Config, argv: List[str], cwd: str, home: str, log_fd: int, timeout: Optional[int] = None, tag: Optional[str] = None,
+         env: Optional[Dict[str, str]] = None) -> int:
     """Own process group; on timeout or exit the whole group is killed (T10/T18: no descendant outlives the request)."""
-    p = subprocess.Popen(argv, cwd=cwd, env=_env(cfg, home, tag), stdout=log_fd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+    p = subprocess.Popen(argv, cwd=cwd, env=env or _env(cfg, home, tag), stdout=log_fd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          start_new_session=True, preexec_fn=_limits(cfg) if os.name == "posix" else None)
     try:
         rc = p.wait(timeout=timeout or cfg.timeout)
@@ -380,13 +382,14 @@ def _run(cfg: Config, argv: List[str], cwd: str, home: str, log_fd: int, timeout
 
 
 def _git(cfg: Config, args: List[str], cwd: str, home: str, log_fd: int) -> None:
-    rc = _run(cfg, ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "protocol.file.allow=always"] + args, cwd, home, log_fd, timeout=600)
+    rc = _run(cfg, safegit.argv(["-c", "protocol.file.allow=always"] + args), cwd, home, log_fd, timeout=600,
+              env=safegit.env(None, _env(cfg, home)))  # repository programs off (D-Q2)
     if rc != 0:
         raise RunnerError(f"git {args[0]} failed (exit {rc})")
 
 
 def _git_out(cfg: Config, args: List[str], cwd: str, home: str) -> str:
-    r = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull] + args, cwd=cwd, env=_env(cfg, home), capture_output=True, text=True, timeout=120)
+    r = subprocess.run(safegit.argv(args), cwd=cwd, env=safegit.env(None, _env(cfg, home)), capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RunnerError(f"git {args[0]} did not resolve")
     return r.stdout.strip()

@@ -4,6 +4,16 @@ from __future__ import annotations
 import json
 
 
+def is_regular(path) -> bool:
+    """True for a regular file that is not a symlink (lstat). Walkers keep only these: opening a FIFO blocks the reader (D-Q3)."""
+    import os
+    import stat
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
 def oread(path, mode="r", *, encoding=None, errors=None):
     with open(path, mode, encoding=encoding, errors=errors) as fh:
         return fh.read()

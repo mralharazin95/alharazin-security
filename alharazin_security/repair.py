@@ -30,7 +30,7 @@ from .core import Weights, noise, score
 from .sarif import Finding, Provenance, Snapshot, load_sarif
 from . import sandbox as sbx
 from .playbooks import for_cwe, forbidden_for
-from . import _io
+from . import _io, safegit
 from .evidence import SAME_USER_NOTE, same_user_notice, trust
 
 SECRET_CWES = {"CWE-798", "CWE-259", "CWE-321", "CWE-312", "CWE-522", "CWE-256"}
@@ -332,6 +332,11 @@ def run_argv(cmd: str, repl: Dict[str, str], cwd: str, timeout: int, pass_env: L
     env = {k: os.environ[k] for k in SAFE_ENV + tuple(pass_env) if k in os.environ}
     if boxed:
         env.update({k: os.environ[k] for k in DOCKER_CLIENT_ENV if k in os.environ})
+    else:                                              # D-Q2: a scanner/test/agent child that starts git never runs repository programs
+        try:
+            env = safegit.env(cwd, env)
+        except subprocess.SubprocessError as e:
+            return 126, str(e)
     if role == "agent" and not boxed and os.name == "posix":
         return _run_agent_group(argv, cwd, timeout, env, tail)
     if role == "agent" and not boxed and os.environ.get("ALHARAZIN_REQUIRE_CONTAINMENT") == "1":   # codex-ver1 M-10: every unboxed branch

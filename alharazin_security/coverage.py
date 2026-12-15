@@ -278,7 +278,7 @@ def _files(root: str) -> List[str]:
         for f in sorted(fs):
             full = os.path.join(d, f)
             rel = os.path.relpath(full, root).replace(os.sep, "/")
-            if not os.path.islink(full) and not is_org_document(rel):       # codex-ver1 M-08: org data is not source
+            if _io.is_regular(full) and not is_org_document(rel):   # no symlink, FIFO or device (D-Q3); M-08: org data is not source
                 out.append(rel)
     return out
 

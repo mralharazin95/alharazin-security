@@ -26,7 +26,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 from typing import Dict, List, Optional
 
@@ -35,7 +34,7 @@ from . import attest as AT
 from . import evidence as E
 from . import findings as F
 from . import orchestrate as O
-from . import _io
+from . import _io, safegit
 
 STAGES = ("discover", "validate", "verify", "measure", "remediate", "reverify", "report")
 ASSERT_PREFIX = "SDI-ASSERT "
@@ -132,7 +131,7 @@ class TrustedExecutor:
 
 
 def _git(args: List[str], cwd: str) -> str:
-    r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, timeout=120)
+    r = safegit.run(args, cwd, capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError("git " + " ".join(args[:2]) + " failed")
     return r.stdout.strip()

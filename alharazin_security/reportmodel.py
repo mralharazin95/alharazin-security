@@ -21,7 +21,7 @@ RULES_VERSION = "alharazin-redact/1"
 PRODUCT = {"name": "Alharazin Security", "slogan": "Audit. Fix. Verify. Protect."}
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 CONFIDENCES = ("confirmed", "probable", "needs_validation", "informational")
-REMEDIATIONS = ("open", "approved", "corrected", "accepted_risk", "false_positive", "not_applicable")
+REMEDIATIONS = ("open", "approved", "corrected", "accepted_risk", "false_positive", "duplicate", "not_applicable")
 UNRESOLVED = ("open", "approved")
 _SEV = {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low", "INFO": "informational"}
 _RANK = {s: i for i, s in enumerate(SEVERITIES)}
@@ -78,6 +78,13 @@ T = {
         "scanner_default": "configured scanner", "unnamed": "Unnamed project",
         "gate_unmatched": "Repair gate result for target {id} in {file}: {verdict}, not matched to a listed finding.",
         "gate_matched": "Repair gate result for target {id} in {file}: {verdict}; applied to finding(s) {ids} ({basis}).",
+        "gate_na": "Repair result not applicable to these findings: {reason}. Target {id} in {file}; no finding is marked corrected by it.",
+        "na_no_tip": "the repair report records no graded commit",
+        "na_no_ref": "these findings record no source commit, so they cannot be tied to the graded commit {tip}",
+        "na_other": "these findings were produced for commit {ref}, but the repair was graded at commit {tip}",
+        "na_base": " (the pre-repair base)",
+        "na_dirty": "these findings were produced from a working tree with uncommitted changes, not from the graded commit {tip}",
+        "na_open": "the targeted finding is still open in these findings ({ids})",
         "sdi_rejected": "SDI counts exclude {n} finding(s) rejected by triage.",
         "head_differs": "{ref} (repository HEAD now {head})",
         "no_sandbox": "No reviewer ran in the macOS os-sandbox in this assessment; where it is used it is RESTRICTED (not complete isolation).",
@@ -131,6 +138,13 @@ T = {
         "scanner_default": "الماسح المهيأ", "unnamed": "مشروع بلا اسم",
         "gate_unmatched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}، ولم تُطابَق مع نتيجة مدرجة.",
         "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ وطُبِّقت على النتائج: {ids} (أساس المطابقة: {basis}).",
+        "gate_na": "نتيجة الإصلاح لا تنطبق على هذه النتائج: {reason}. الهدف {id} في {file}؛ ولا تُعلَّم بها أي نتيجة على أنها مُصحَّحة.",
+        "na_no_tip": "لا يسجّل تقرير الإصلاح الإيداع الذي جرى تقييمه",
+        "na_no_ref": "لا تسجّل هذه النتائج إيداع المصدر، فلا يمكن ربطها بالإيداع الذي جرى تقييمه {tip}",
+        "na_other": "أُنتجت هذه النتائج للإيداع {ref}، بينما جرى تقييم الإصلاح عند الإيداع {tip}",
+        "na_base": " (وهو أساس ما قبل الإصلاح)",
+        "na_dirty": "أُنتجت هذه النتائج من شجرة عمل فيها تغييرات غير مُودَعة، لا من الإيداع الذي جرى تقييمه {tip}",
+        "na_open": "ما زالت النتيجة المستهدفة مفتوحة في هذه النتائج ({ids})",
         "sdi_rejected": "لا تشمل أعداد SDI النتائج التي رُفضت عند الفرز (العدد: {n}).",
         "head_differs": "{ref} (رأس المستودع الآن {head})",
         "no_sandbox": "لم يعمل أي مراجِع داخل os-sandbox على macOS في هذا التقييم؛ وحيث يُستخدم فهو مقيَّد (RESTRICTED) وليس عزلاً كاملاً.",
@@ -164,7 +178,7 @@ ENUM = {
            "confirmed": "Confirmed", "probable": "Probable", "needs_validation": "Needs validation",
            "documented": "Documented", "partial": "Partial", "missing": "Missing", "not_applicable": "Not applicable",
            "open": "Open", "approved": "Approved for repair", "corrected": "Corrected (scoped)", "accepted_risk": "Accepted risk",
-           "false_positive": "False positive", "not_run": "Not run", "passed_scoped": "Passed (scoped)", "failed": "Failed",
+           "false_positive": "False positive", "duplicate": "Duplicate (merged)", "not_run": "Not run", "passed_scoped": "Passed (scoped)", "failed": "Failed",
            "inconclusive": "Inconclusive", "complete": "Complete", "refused": "Refused", "budget_exhausted": "Budget exhausted",
            "new": "New", "persistent": "Persistent", "absent_under_scanner": "Absent under scanner", "reopened": "Reopened", "unknown": "Unknown",
            "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (independently)", "restricted": "RESTRICTED",
@@ -178,7 +192,7 @@ ENUM = {
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
            "open": "مفتوح", "approved": "موافَق على إصلاحه", "corrected": "مُصحَّح (محدود النطاق)", "accepted_risk": "خطر مقبول",
-           "false_positive": "إنذار كاذب", "not_run": "لم يُشغَّل", "passed_scoped": "ناجح (محدود النطاق)", "failed": "فاشل",
+           "false_positive": "إنذار كاذب", "duplicate": "مكرَّرة (مدمجة)", "not_run": "لم يُشغَّل", "passed_scoped": "ناجح (محدود النطاق)", "failed": "فاشل",
            "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "الميزانية مستنفَدة",
            "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غير ظاهر تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
            "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (تحققاً مستقلاً)", "restricted": "مقيَّد (RESTRICTED)",
@@ -639,6 +653,36 @@ def _tool_status(st: str) -> str:
     return {"ok": "complete", "failed": "failed"}.get(st, "not_run")
 
 
+_SHA = re.compile(r"[0-9a-f]{7,64}")
+_DUP_OF = re.compile(r"\bduplicate\s+of\s+(?:(?:the|an?|audit|scanner)\s+)*(?:finding\s+)?[`'\"]?([A-Za-z0-9._:-]+)", re.I)
+
+
+def _fix_not_applicable(doc: dict, fx: dict, L: dict, q) -> Optional[str]:
+    """Why a fix-check report does not apply to this findings document, else None (D-Q1). An accepted result applies only to findings
+    produced for the commit it graded (`tip`); a rejected one to findings of its base or tip. A findings document records its commits as
+    the scan's `run.source_ref`, the audit's `run.report_provenance.git_head` and each merged input run's `source_ref` (an abbreviated hash
+    counts as its prefix; a value that is not a hash is ignored). Every recorded commit must be a graded one, and the tree must be clean."""
+    tip, base = str(fx.get("tip") or ""), str(fx.get("base") or "")
+    graded = [c for c in ([tip] if fx.get("accepted") else [base, tip]) if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", c)]
+    if not graded:
+        return L["na_no_tip"]
+    run = doc.get("run") or {}
+    prov = run.get("report_provenance") if isinstance(run.get("report_provenance"), dict) else {}
+    ins = [r for r in run.get("input_runs") or [] if isinstance(r, dict)]
+    raw = [run.get("source_ref"), prov.get("git_head")] + [r.get("source_ref") for r in ins]
+    refs = sorted({r for r in (str(x).split(" ")[0].lower() for x in raw if isinstance(x, str) and x.strip()) if _SHA.fullmatch(r)})
+    t = q(graded[-1][:12])
+    if not refs:
+        return L["na_no_ref"].format(tip=t)
+    for r in refs:
+        if not any(c.startswith(r) for c in graded):
+            return L["na_other"].format(ref=q(r[:12]), tip=t) + (L["na_base"] if base.startswith(r) else "")
+    if any(d is True or (isinstance(d, str) and "(dirty)" in d) for d in [run.get("source_dirty"), prov.get("git_dirty")] + raw
+           + [r.get("source_dirty") for r in ins]):
+        return L["na_dirty"].format(tip=t)
+    return None
+
+
 def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] = None, coverage_ledger: Optional[dict] = None,
                 demo: bool = False, lang: str = "en", project_name: Optional[str] = None, isolation_mode: Optional[str] = None,
                 completion: Optional[str] = None, completion_note: Optional[str] = None, assessment_mode: Optional[str] = None,
@@ -672,25 +716,34 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     cur_ids = {f["id"] for f in doc["findings"]}
 
     fx = fix_report or {}
+    na = _fix_not_applicable(doc, fx, L, q) if fx else None
     targets = [t for t in fx.get("targets") or [] if isinstance(t, dict)]
     scanner = str(fx.get("scanner") or L["scanner_default"])
     # match every fix-check target: current findings, then baseline findings absent now (the corrected one usually is); best tier wins
     pool = [(f, "current") for f in doc["findings"] if f["verdict"] != "rejected"]
     if base:
         pool += [(f, "absent") for f in base["findings"] if f["verdict"] != "rejected" and f["id"] not in cur_ids]
+    sid = lambda i: re.sub(r"[^A-Za-z0-9._:-]", "-", i)[:80]
     gates, hit, absent_hit = [], set(), {}
     for t in targets:
+        if na:                                                     # D-Q1: graded at another commit (or not tied to one): applied to nothing
+            gates.append((t, None, [], na))
+            continue
         tiers = [((tr, src == "absent"), f, src) for f, src in pool for tr in [_match_tier(f, t)] if tr is not None]
         top = min((k for k, _, _ in tiers), default=None)          # best tier; a current finding wins a tie with an absent one
         sel = [(f, src) for k, f, src in tiers if k == top]
         best = top[0] if top else None
+        if fx.get("accepted") and sel and sel[0][1] == "current":   # D-Q1: the targeted finding is still open here, so it was not corrected
+            gates.append((t, None, [], L["na_open"].format(ids=COMMA[lang].join(q(sid(f["id"])) for f, _ in sel))))
+            continue
         for f, src in sel:
             hit.add(f["id"])
             if src == "absent":
                 absent_hit[f["id"]] = f
-        gates.append((t, best, [f["id"] for f, _ in sel]))
+        gates.append((t, best, [f["id"] for f, _ in sel], None))
     absent_run = (base or {}).get("run") or {}
 
+    live_ids = {f["id"] for f in doc["findings"] if f["verdict"] != "rejected"}
     findings = []
     for f, src in [(f, "current") for f in doc["findings"]] + [(f, "absent") for f in absent_hit.values()]:
         ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
@@ -704,7 +757,9 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         rem = {"status": "open", "approval_scope": None, "changed_locations": [], "notes": None}
         ver = {"status": "not_run", "scope": "", "scanners": [], "tests": [], "human_review_required": True}
         if f["verdict"] == "rejected":
-            rem["status"] = "false_positive"
+            dup = _DUP_OF.search(str(f.get("triage_reason") or ""))
+            # D-Q6: a rejection that names a listed, not rejected finding as the original is a merged duplicate, not a false positive
+            rem["status"] = "duplicate" if dup and dup.group(1).rstrip(".,;:") in live_ids else "false_positive"
             notes = L["fp_note"].format(x=q(f.get("triage_reason", "")))
         elif f["id"] in raw_confirmed and not confirmed:
             notes = L["file_downgrade"]
@@ -742,17 +797,18 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
             ("persistent" if f["id"] in (base_all if f["verdict"] == "rejected" else base_ids) else "new")})
     findings.sort(key=lambda x: (_RANK[x["severity"]], x["remediation"]["status"] not in UNRESOLVED, x["id"]))
     counts = derive_counts(findings)
-    sid = lambda i: re.sub(r"[^A-Za-z0-9._:-]", "-", i)[:80]
     repair_gates = []
-    for t, best, ids in gates:
+    for t, best, ids, why in gates:
         verdict = str(fx.get("verdict") or ("accepted by the repair gate (scoped check)" if fx.get("accepted") else "rejected by the repair gate")).rstrip(".")
         tid, tfile = str(t.get("id") or "?"), str(t.get("file") or "?")
         basis = MATCH_BASIS[best] if best is not None else "none"
         st = L["gate_matched"].format(id=q(tid), file=q(tfile), verdict=q(verdict), ids=COMMA[lang].join(q(sid(i)) for i in ids),
                                       basis=label(lang, "match_" + basis)) if ids else L["gate_unmatched"].format(id=q(tid), file=q(tfile), verdict=q(verdict))
+        if why:
+            st = L["gate_na"].format(reason=why, id=q(tid), file=q(tfile))
         repair_gates.append({"target_id": tid, "file": tfile, "line": t["line"] if isinstance(t.get("line"), int) and t["line"] >= 1 else None,
                              "rule": str(t["rule"]) if t.get("rule") else None, "cwe": str(t["cwe"]) if t.get("cwe") else None,
-                             "result": "passed_scoped" if fx.get("accepted") else "failed", "verdict": verdict,
+                             "result": "not_applicable" if why else "passed_scoped" if fx.get("accepted") else "failed", "verdict": verdict,
                              "match": basis, "matched_finding_ids": [sid(i) for i in ids], "statement": st})
 
     # coverage
@@ -944,6 +1000,7 @@ def finalize(model: dict, identifiers: Iterable[str] = ()) -> dict:
             if "[REDACTED" in loc["path"] and loc["path"].startswith("[REDACTED:path]"):
                 loc["path"] = "[REDACTED:path]"
     try:
+        out["summary"]["counts"]["by_remediation"].setdefault("duplicate", 0)   # a model written before the duplicate status existed
         out["summary"]["overview"] = executive_overview(out)
     except (KeyError, TypeError, AttributeError):  # malformed model: validate_model names what is missing
         pass

@@ -520,6 +520,6 @@ def to_snapshot(doc: dict, snapshot_id: str):
         version="+".join(f"{t['tool']}={t['version']}" for t in sorted(ok, key=lambda x: x["tool"])) or "unknown",
         ruleset_hash=hashlib.sha256("|".join(sorted(f"{t['tool']}:{t.get('ruleset_hash','')}" for t in ok)).encode()).hexdigest()[:12],
         executed_ok=not bad and bool(ok), ruleset_complete=all(t.get("ruleset_hash") for t in ok) and bool(ok),
-        artifact_count=1)
+        artifact_count=1, engine_version=str((doc.get("run") or {}).get("sdi_drift") or ""))
     snap.config_hash = hashlib.sha256("|".join(sorted(f"{t['tool']}:{t.get('config_hash','')}" for t in ok)).encode()).hexdigest()[:12]
     return snap

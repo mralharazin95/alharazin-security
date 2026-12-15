@@ -138,8 +138,10 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
                 and len(starts) == 1 and starts[0].get("plan_sha256") == want,
                 f"authorized {want[:16]}, report {str(rep.get('plan_sha256'))[:16]}, ledger {str(e.get('plan_sha256'))[:16]}")
         else:
-            add("plan fingerprint", True, "not supplied: the gate settings were NOT checked against a user authorization"
-                + (f" (report says plan {str(rep.get('plan_sha256'))[:16]})" if rep.get("plan_sha256") else " (no plan was used)"))
+            used = rep.get("plan_sha256") or e.get("plan_sha256") or next((s["plan_sha256"] for s in starts if s.get("plan_sha256")), None)
+            # G2: a report graded under a plan is only verified against the fingerprint the user authorized; without it, fail
+            add("plan fingerprint", not used, "not supplied: the gate settings were NOT checked against a user authorization"
+                + (f" (graded under plan {str(used)[:16]}: pass --plan-sha256 <the fingerprint the user authorized>)" if used else " (no plan was used)"))
         add("report verdict equals ledger", bool(rep.get("accepted")) == (e.get("verdict") == "accepted"), e.get("verdict"))
         add("accepted", e.get("verdict") == "accepted", "; ".join(e.get("gate_failures") or []) or "all gates passed")
         tip, base = rep.get("tip", ""), rep.get("base", "")

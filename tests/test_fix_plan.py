@@ -5,6 +5,7 @@
 2. Frozen plan: `fix-plan` freezes base, scope, scanner/tests and strict gates before any patch; `fix-check --plan` refuses relaxed flags,
    an edited plan, an edited rule file and a changed verifier; `verify-repair --plan-sha256` binds the verdict to the authorized plan;
    `fix-commit` commits only on the plan branch and never the output dir."""
+import hashlib
 import io
 import json
 import os
@@ -158,8 +159,10 @@ class FrozenPlan(_Fixture):
         _io.owrite(json.dumps(doc, indent=1, sort_keys=True) + "\n", r["path"], "w")
         rc, out, err, rep = self.fixcheck(r["path"], r["sha256"])
         self.assertEqual(rc, 2); self.assertIn("plan fingerprint mismatch", err)
-        rc, out, err, rep = self.fixcheck(r["path"])  # even without the fingerprint, a relaxed plan is refused
-        self.assertEqual(rc, 2); self.assertIn("relaxes a gate", err)
+        rc, out, err, rep = self.fixcheck(r["path"])  # G2: a plan is never used without the authorized fingerprint
+        self.assertEqual(rc, 2); self.assertIn("--plan-sha256 is required", err)
+        rc, out, err, rep = self.fixcheck(r["path"], hashlib.sha256(_io.oread(r["path"], "rb")).hexdigest())   # the edited plan's own hash:
+        self.assertEqual(rc, 2); self.assertIn("relaxes a gate", err)                                              # a relaxed plan is refused
 
     def test_rule_file_edited_after_plan_is_refused(self):
         r = self.plan("--create-branch")
@@ -179,6 +182,8 @@ class FrozenPlan(_Fixture):
         p = os.path.join(self.repo, "app.py")
         _io.owrite(_io.oread(p).replace(*GOOD), p, "w")
         rc, out, err = quiet(["fix-commit", "--plan", r["path"]])
+        self.assertEqual(rc, 2); self.assertIn("--plan-sha256 is required", err)                       # G2
+        rc, out, err = quiet(["fix-commit", "--plan", r["path"], "--plan-sha256", r["sha256"]])
         self.assertEqual(rc, 2); self.assertIn("refusing to commit", err)
         self.assertEqual(g(self.repo, "rev-parse", "main"), self.base)
 

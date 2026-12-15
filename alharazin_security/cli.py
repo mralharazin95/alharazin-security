@@ -16,7 +16,7 @@ from .core import Report, Weights, analyze, evaluate_policy, noise
 from .html import render_html
 from .sarif import Provenance, Snapshot, load_sarif
 from .findings import validate as validate_findings, to_snapshot
-from . import _io
+from . import _io, safegit
 
 
 def render_text(r: Report, explain: bool = False) -> str:
@@ -55,7 +55,7 @@ def render_markdown(r: Report) -> str:
 
 
 def _git(args: List[str], cwd: str) -> str:
-    return subprocess.run(["git"] + args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+    return safegit.run(args, cwd, check=True, capture_output=True, text=True).stdout
 
 
 def config_hash(cmd: str, src: str, config_files: List[str]) -> str:
@@ -86,7 +86,7 @@ def snapshots_from_git(repo: str, rev_range: str, cmd: str, loc: int = 0, config
             _git(["worktree", "add", "--detach", wt, c], repo)
             try:
                 argv = [a.replace("{src}", wt).replace("{out}", out) for a in shlex.split(cmd)]
-                proc = subprocess.run(argv, cwd=wt, capture_output=True, text=True)
+                proc = subprocess.run(argv, cwd=wt, capture_output=True, text=True, env=safegit.env(wt))
                 if os.path.exists(out):
                     snap = load_sarif(out, snapshot_id=c[:10], loc_effective=loc, root=wt)
                     if proc.returncode not in (0, 1):
@@ -183,7 +183,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     fc = sub.add_parser("fix-check", allow_abbrev=False, help="EXPERIMENTAL, RESTRICTED (H-05: same-user check, not tamper-proof; human review required): judge a patch your own coding agent already made on a branch, with the gates of `fix` (read-only for your repo; never commits, merges or pushes)")
     fc.add_argument("--repo", default=".")
     fc.add_argument("--plan", help="authorized repair plan from `fix-plan` (recommended): every gate setting comes from it and cannot be changed here")
-    fc.add_argument("--plan-sha256", help="the plan fingerprint the user authorized; the plan file must hash to it")
+    fc.add_argument("--plan-sha256", help="the plan fingerprint the user authorized; required with --plan, the plan file must hash to it")
     fc.add_argument("--base", help="revision the agent started from (must be an ancestor of --branch; with --plan: the plan base)")
     fc.add_argument("--branch", help="the agent's branch or commit (with --plan: the plan branch)")
     fc.add_argument("--scan-cmd", help="scanner command, uses {src} and {out} (required without --plan)")
@@ -236,13 +236,14 @@ def _main(argv: Optional[List[str]] = None) -> int:
     fst.add_argument("--plan-sha256", required=True)
     fcm = sub.add_parser("fix-commit", help="commit the host agent's edits on the plan's repair branch only (output dir excluded); never merges or pushes")
     fcm.add_argument("--plan", required=True)
-    fcm.add_argument("--plan-sha256")
+    fcm.add_argument("--plan-sha256", help="the plan fingerprint the user authorized (required)")
     fcm.add_argument("-m", "--message", default="host-agent security patch")
     vr = sub.add_parser("verify-repair", help="RESTRICTED (H-05: same-user consistency check, not tamper-proof; human review required) read-only: check that a fix or fix-check branch is exactly the patch that passed the gates (ledger, report, recomputed diff, branch not moved)")
     vr.add_argument("report", help="fix-report.json or fix-check/fix-check-report.json")
     vr.add_argument("--repo", default=".")
     vr.add_argument("--key-file", help="ledger MAC key file; without it only the hash chain is checked")
-    vr.add_argument("--plan-sha256", help="the plan fingerprint the user authorized: the report and its ledger must carry it")
+    vr.add_argument("--plan-sha256", help="the plan fingerprint the user authorized: the report and its ledger must carry it; required for a "
+                    "report graded under a plan (without it the check fails)")
     vr.add_argument("--json", action="store_true")
     sc = sub.add_parser("scan", help="run the installed scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit, npm audit) and merge into findings.json")
     sc.add_argument("src", nargs="?", default=".")

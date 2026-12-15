@@ -20,9 +20,9 @@
 
 | Metric | Value |
 |---|---|
-| Total findings | 5 |
+| Total findings | 6 |
 | Corrected (scoped) | 1 |
-| Unresolved (open or approved for repair) | 3 |
+| Unresolved (open or approved for repair) | 4 |
 | False positives | 1 |
 | Confirmed (documented evidence) | 1 |
 | Assessment completeness | **Partial** — Areas with no successful scanner: dependencies. |
@@ -34,20 +34,21 @@
 
 > **DEMONSTRATION DATA — not an assessment result**
 
-**5 finding(s) reported within the stated scope, 3 unresolved; assessment status: Partial.**
+**6 finding(s) reported within the stated scope, 4 unresolved; assessment status: Partial.**
 
-This report covers the authorized scope listed under Assessment scope. 5 finding(s) were reported: 1 critical, 1 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 3 need validation. 3 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.
+This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.
 
 | Metric | Count |
 |---|---|
-| Findings | 5 |
-| Unresolved findings | 3 |
+| Findings | 6 |
+| Unresolved findings | 4 |
 
 **Top priorities**
 
 1. Critical: Hard-coded credential in configuration. (`f2cred0002`)
-2. Medium: Order note rendered without escaping. (`f3xss00003`)
-3. Low: Non-cryptographic random used for a reset code. (`f4rand0004`)
+2. High: Query built from request data. (`f1sqli0001`)
+3. Medium: Order note rendered without escaping. (`f3xss00003`)
+4. Low: Non-cryptographic random used for a reset code. (`f4rand0004`)
 
 ## 3. Assessment scope
 
@@ -70,7 +71,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 | Severity | Count |
 |---|---|
 | Critical | 1 |
-| High | 1 |
+| High | 2 |
 | Medium | 1 |
 | Low | 1 |
 | Informational | 1 |
@@ -79,16 +80,17 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 |---|---|
 | Confirmed | 1 |
 | Probable | 0 |
-| Needs validation | 3 |
+| Needs validation | 4 |
 | Not rated | 1 |
 
 | Remediation status | Count |
 |---|---|
-| Open | 3 |
+| Open | 4 |
 | Approved for repair | 0 |
 | Corrected (scoped) | 1 |
 | Accepted risk | 0 |
 | False positive | 1 |
+| Duplicate (merged) | 0 |
 | Not applicable | 0 |
 
 ## 5. Findings detail
@@ -120,15 +122,34 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 - **Severity:** High
 - **Confidence:** Needs validation
 - **Evidence status:** Missing
-- **Remediation status:** Corrected (scoped) — Authorized repair plan abababababababab
-- **Scoped verification:** Passed (scoped)
-- **Verification scope:** REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.
+- **Remediation status:** Open
+- **Scoped verification:** Not run
 - **Category:** sast · **CWE:** `CWE-89`
 - **Evidence references:** none
 - **Locations:** `app/db.py:12`
 - **Human review required:** yes · **Drift state:** Persistent
 
 **Description:** Query built from request data.
+
+**Impact:** If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.
+
+**Recommended correction:** Review the reported location, apply the correction recommended by the rule, and add a regression test.
+
+### File path built from request data.
+
+- **ID:** `f6path0006`
+- **Severity:** High
+- **Confidence:** Needs validation
+- **Evidence status:** Missing
+- **Remediation status:** Corrected (scoped) — Authorized repair plan abababababababab
+- **Scoped verification:** Passed (scoped)
+- **Verification scope:** REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.
+- **Category:** sast · **CWE:** `CWE-22`
+- **Evidence references:** none
+- **Locations:** `app/files.py:40`
+- **Human review required:** yes · **Drift state:** Absent under scanner
+
+**Description:** File path built from request data.
 
 **Impact:** If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.
 
@@ -197,16 +218,17 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 
 | Remediation status | Count |
 |---|---|
-| Open | 3 |
+| Open | 4 |
 | Approved for repair | 0 |
 | Corrected (scoped) | 1 |
 | Accepted risk | 0 |
 | False positive | 1 |
+| Duplicate (merged) | 0 |
 | Not applicable | 0 |
 
 | ID | Status | Approval scope | Changed locations |
 |---|---|---|---|
-| `f1sqli0001` | Corrected (scoped) | Authorized repair plan abababababababab | `app/db.py` |
+| `f6path0006` | Corrected (scoped) | Authorized repair plan abababababababab | `app/files.py` |
 | `f5info0005` | False positive | none | none |
 
 ## 7. Verification
@@ -215,15 +237,15 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 
 | ID | Status | Verification scope | Scanners | Tests | Human review required |
 |---|---|---|---|---|---|
-| `f1sqli0001` | Passed (scoped) | REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required. | `semgrep 1.99.0 ruleset r1` (`1.99.0`): absent under scanner | project test command: pass; security test(s): pass | yes |
+| `f6path0006` | Passed (scoped) | REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required. | `semgrep 1.99.0 ruleset r1` (`1.99.0`): absent under scanner | project test command: pass; security test(s): pass | yes |
 
 **Repair-gate results**
 
 | Target | Location | Result | Applied to |
 |---|---|---|---|
-| `f1sqli0001` | `app/db.py:12` | Passed (scoped) | `f1sqli0001` |
+| `f6path0006` | `app/files.py:40` | Passed (scoped) | `f6path0006` |
 
-- Repair gate result for target f1sqli0001 in app/db.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f1sqli0001 (same id).
+- Repair gate result for target f6path0006 in app/files.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f6path0006 (same id).
 
 > Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.
 
@@ -234,6 +256,7 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 | ID | Title | Severity | Confidence | Location |
 |---|---|---|---|---|
 | `f2cred0002` | Hard-coded credential in configuration. | Critical | Confirmed | `config/settings.py` |
+| `f1sqli0001` | Query built from request data. | High | Needs validation | `app/db.py` |
 | `f3xss00003` | Order note rendered without escaping. | Medium | Needs validation | `web/templates/order.html` |
 | `f4rand0004` | Non-cryptographic random used for a reset code. | Low | Needs validation | `app/tokens.py` |
 
@@ -327,8 +350,9 @@ This report covers the authorized scope listed under Assessment scope. 5 finding
 > **DEMONSTRATION DATA — not an assessment result**
 
 1. **Address 1 secrets finding(s) (CWE-798)** — Highest severity Critical; confidence Confirmed. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f2cred0002`)
-2. **Address 1 sast finding(s) (CWE-79)** — Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f3xss00003`)
-3. **Address 1 sast finding(s) (CWE-330)** — Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f4rand0004`)
+2. **Address 1 sast finding(s) (CWE-89)** — Highest severity High; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f1sqli0001`)
+3. **Address 1 sast finding(s) (CWE-79)** — Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f3xss00003`)
+4. **Address 1 sast finding(s) (CWE-330)** — Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required. (Effort: Unknown; Findings: `f4rand0004`)
 
 ## 12. Appendix
 

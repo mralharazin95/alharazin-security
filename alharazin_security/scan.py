@@ -14,7 +14,7 @@ from .asvs import coverage, render_markdown as asvs_md
 from .findings import normalize_path, make_id, SCHEMA, CATEGORIES, LIMITATION_GAPS, SCAN_CATEGORIES, apply_triage, corroborate, load_triage, tree_hash, validate
 from . import deps
 from .standards import owasp_name
-from . import _io
+from . import _io, safegit
 
 STATIC_GAPS = LIMITATION_GAPS
 
@@ -35,7 +35,7 @@ def _git_dirty(src: str):
 def git_toplevel(src: str) -> str:
     """Real path of the enclosing git repository root, or '' when src is not inside one."""
     try:
-        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=src, capture_output=True, text=True, timeout=20)
+        r = safegit.run(["rev-parse", "--show-toplevel"], src, capture_output=True, text=True, timeout=20)
         return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
     except (OSError, subprocess.SubprocessError):
         return ""

@@ -36,6 +36,7 @@ from typing import Dict, List, Optional
 
 from .sandbox import Sandbox, resolve
 from . import execprofile as X
+from . import safegit
 
 SCHEMA = "sdi-evidence/1"
 OUTCOME_PREFIX = "SDI-EVIDENCE-OUTCOME "
@@ -85,8 +86,11 @@ def sha256_bytes(b: bytes) -> str:
 
 
 def sha256_file(path: str) -> str:
+    """Raises OSError for anything but a regular file: a FIFO is opened non-blocking and never read (D-Q3: it would block forever)."""
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise OSError(f"not a regular file: {path}")
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -111,6 +115,8 @@ def tree_hash(root: str, max_files: int = 20000) -> str:
             h.update(rel.encode("utf-8", "surrogateescape") + b"\0")        # codex-ver1 M-24: byte-exact names
             if os.path.islink(p):
                 h.update(b"L" + os.readlink(p).encode("utf-8", "surrogateescape"))
+            elif os.path.lexists(p) and not stat.S_ISREG(os.lstat(p).st_mode):
+                h.update(b"special")                   # a FIFO/socket/device is named, never read (D-Q3), as in findings.tree_hash
             else:
                 try:
                     h.update(sha256_file(p).encode())
@@ -127,7 +133,7 @@ def tree_complete(th) -> bool:
 
 def git_head(root: str) -> str:
     try:
-        p = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
+        p = safegit.run(["rev-parse", "HEAD"], root, capture_output=True, text=True, timeout=30)
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

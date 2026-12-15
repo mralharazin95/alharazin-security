@@ -68,7 +68,7 @@ under `extensions` and ignored safely by visual renderers.
       "total": 0,
       "by_severity": {"critical":0,"high":0,"medium":0,"low":0,"informational":0},
       "by_confidence": {"confirmed":0,"probable":0,"needs_validation":0,"informational":0},
-      "by_remediation": {"open":0,"approved":0,"corrected":0,"accepted_risk":0,"false_positive":0,"not_applicable":0},
+      "by_remediation": {"open":0,"approved":0,"corrected":0,"accepted_risk":0,"false_positive":0,"duplicate":0,"not_applicable":0},
       "unresolved": 0
     },
     "top_priorities": ["finding_id"]
@@ -93,7 +93,7 @@ under `extensions` and ignored safely by visual renderers.
     "impact": "defensive impact statement",
     "recommended_correction": "defensive correction guidance",
     "remediation": {
-      "status": "open | approved | corrected | accepted_risk | false_positive | not_applicable",
+      "status": "open | approved | corrected | accepted_risk | false_positive | duplicate | not_applicable",
       "approval_scope": "exact approved scope or null",
       "changed_locations": ["relative path"],
       "notes": "string or null"
@@ -421,6 +421,11 @@ than or differs from the text above:
   `sarif-export`, so a file's `confirmed` is shown as `needs_validation` with a note. `confirmed` reaches a report only
   from a `VerifiedDoc` (in-process `enforce_evidence`). The builder never assigns `probable`; rejected findings and
   hardening notes are `informational` confidence; rejected findings are `false_positive` with the triage reason.
+  D-Q6: the triage/review record holds only free-text reasons (no structured category), so a rejection is `duplicate`
+  ("Duplicate (merged)" / «مكرَّرة (مدمجة)») only when its reason reads "duplicate of [the|audit|scanner] [finding] <id>"
+  and <id> is a non-rejected finding of the same findings document; any other rejection, including a duplicate of an
+  unlisted or rejected finding, stays `false_positive`. `duplicate` is neither unresolved nor counted under false
+  positives. A model written before this status existed gets `duplicate: 0` when re-rendered with `report --model`.
 - `unresolved` counts remediation `open` and `approved`.
 - Fix-check targets (their ids are scanner fingerprints, usually not the audit finding ids) are matched to non-rejected
   findings in tiers: same id; else same file, line within 3 and same CWE or rule; else same file and CWE. Only the best
@@ -429,6 +434,16 @@ than or differs from the text above:
   `drift_state=absent_under_scanner`, so the corrected finding is listed and counted (by `derive_counts`). Accepted:
   `corrected` / `passed_scoped`, scope = the repair-gate verdict line plus "Absent under scanner X, tests passing, human
   review required." Rejected: `approved` / `failed` with the gate failures.
+- D-Q1 binding: a fix-check result applies only to the findings of the commit it graded. The findings' commits are
+  `run.source_ref`, `run.report_provenance.git_head` and every `run.input_runs[].source_ref` (non-hash values are
+  ignored; an abbreviated hash matches as a prefix). An accepted report applies only when every recorded commit is
+  its `tip`; a rejected one when each is its `base` or `tip`. It does not apply when the report has no such commit,
+  the findings record none, record another commit (for example the pre-repair base, or another copy of the
+  repository) or a dirty tree, and, for an accepted target, when the best match is a finding still listed (open) in
+  `--findings`. Then no finding is changed, the gate entry has `result: not_applicable`, `match: none` and the
+  statement "Repair result not applicable to these findings: <reason>. ..." («نتيجة الإصلاح لا تنطبق على هذه
+  النتائج: ...»). The report is still written (exit 0; the inputs are valid, only the repair claim is withheld) and
+  `report` prints each such statement on stderr.
 - `repair_gates` (optional top-level array, always written by the builder): one entry per fix-check target with the
   verdict, the match basis (`id | location | file_cwe | none`), the finding ids it was applied to and a statement. An
   unmatched target still appears ("Repair gate result for target <id> in <file>: <verdict>, not matched to a listed
@@ -438,7 +453,9 @@ than or differs from the text above:
   findings (outside SDI) with every baseline id. When rejected findings exist, the SDI notes say how many SDI excludes.
 - SDI uses `core.score`/`core.analyze` on `findings.to_snapshot`: `value` is the heuristic weighted score, `delta` the
   SDI step, `new` includes reintroduced findings, and a scan-scope change adds a non-comparable note to the core
-  comparability reasons. Without a baseline the current score is shown, the rest is null ("not measured") and
+  comparability reasons. The core reasons include the engine version (`run.sdi_drift`, D-Q4): a different (or
+  one-sided) engine version is "engine version changed (a -> b)", not comparable, like scanner version and ruleset.
+  Without a baseline the current score is shown, the rest is null ("not measured") and
   comparability is `unknown`.
 - Completion: `failed` when no scanner completed; `partial` when any scanner did not complete, a required scanner is
   missing, a category had no successful scanner, or ledger units remain planned/in progress/blocked/deferred.

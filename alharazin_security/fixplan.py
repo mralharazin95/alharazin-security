@@ -138,23 +138,35 @@ def _audit_findings(repo: str, path: Optional[str]) -> (Optional[str], List[dict
     return None, []
 
 
-def resolve_targets(targets: List[str], found: Dict, repo: str, findings_path: Optional[str] = None) -> (List[str], List[Dict]):
+VERDICT_SHOWN = {"confirmed": "confirmed (as recorded in the audit findings)", "needs_validation": "unconfirmed (needs_validation)",
+                 "none": "none (scanner finding id, no audit verdict)"}
+
+
+def resolve_targets(targets: List[str], found: Dict, repo: str, findings_path: Optional[str] = None) -> (List[str], List[Dict], Dict[str, str]):
     """Map --target ids to the baseline scan's finding ids (acceptance D14). A scanner id is kept as given. An audit finding id (from the audit
     findings document) is resolved with the report's matching tiers (reportmodel._match_tier): same file, line within 3 and same CWE or rule;
-    else same file and CWE. Exactly one scanner finding at the best tier, or the plan is refused: scope is never widened silently."""
+    else same file and CWE. Exactly one scanner finding at the best tier, or the plan is refused: scope is never widened silently.
+    G1: a target whose audit verdict is `rejected` (triage or critic: false positive, duplicate, not applicable) is refused; the audit verdict
+    of every target is returned by scanner id ("none" for a scanner id the audit findings do not list)."""
     from .reportmodel import _match_tier
-    unknown = [t for t in dict.fromkeys(targets) if t not in found]
-    if not unknown:
-        return list(dict.fromkeys(targets)), []
-    all_ids = ", ".join(sorted(found)) or "none"
+    targets = list(dict.fromkeys(targets))
     src, audit = _audit_findings(repo, findings_path)
     by_id = {str(f.get("id")): f for f in audit}
+    rejected = [f"{t} ({by_id[t].get('triage_reason') or 'no reason recorded'})" for t in targets if by_id.get(t, {}).get("verdict") == "rejected"]
+    if rejected:
+        raise RuntimeError(f"target finding(s) rejected by triage or review in the audit findings {src}: {'; '.join(rejected)}. "
+                           "A rejected finding is not repaired; remove it from --target")
+    verdicts = {t: str(by_id[t].get("verdict") or "none") for t in targets if t in found and t in by_id}
+    unknown = [t for t in targets if t not in found]
+    if not unknown:
+        return targets, [], verdicts
+    all_ids = ", ".join(sorted(found)) or "none"
     missing = [t for t in unknown if t not in by_id]
     if missing:
         where = f"nor in the audit findings {src}" if src else "and no audit findings document was found (pass --findings <audit findings.json>)"
         raise RuntimeError(f"target finding id(s) not present in the baseline scan {where}: {', '.join(missing)}. scanner finding ids: {all_ids}")
     sc = [{"id": i, "file": f.uri, "line": f.line, "cwe": f.cwe, "rule_id": f.rule_id} for i, f in found.items()]
-    ids, mapping, errs = [t for t in dict.fromkeys(targets) if t in found], [], []
+    ids, mapping, errs = [t for t in targets if t in found], [], []
     for t in unknown:
         a = by_id[t]
         probe = {"id": t, "file": str(a.get("file") or ""), "line": a.get("line"), "cwe": str(a.get("cwe") or ""), "rule": a.get("rule_id")}
@@ -171,9 +183,10 @@ def resolve_targets(targets: List[str], found: Dict, repo: str, findings_path: O
         else:
             mapping.append({"audit_id": t, "scanner_id": hits[0], "basis": ("location", "file_cwe")[best - 1]})
             ids.append(hits[0])
+            verdicts[hits[0]] = str(a.get("verdict") or "none")
     if errs:
         raise RuntimeError("; ".join(errs))
-    return list(dict.fromkeys(ids)), mapping
+    return list(dict.fromkeys(ids)), mapping, verdicts
 
 
 def self_integrity() -> Dict:
@@ -260,8 +273,9 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
         raise RuntimeError("the baseline scan failed, so there is no frozen baseline to plan against. " + getattr(snap, "diag", ""))
     found = snap.findings
     target_map: List[Dict] = []
+    verdicts: Dict[str, str] = {}
     if targets:
-        targets, target_map = resolve_targets(targets, found, repo, findings_path)
+        targets, target_map, verdicts = resolve_targets(targets, found, repo, findings_path)
     chosen = {i: f for i, f in found.items() if not targets or i in targets}
     branch = f"alharazin-security/fix-{base[:8]}-{secrets.token_hex(2)}"
     plan = {
@@ -274,7 +288,8 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
         "sandbox": {"mode": sandbox, "scope": sandbox_scope, "image": sandbox_image, "scanner_image": scanner_image, "effective_at_plan": sb.effective},
         "gates": {"noise_check": True, "clean_verify": True, "revert_check": True, "playbook_gate": True, "allow": []},
         "scanner": f"{snap.provenance.tool} {snap.provenance.version} ruleset {snap.provenance.ruleset_hash or 'n/a'}",
-        "targets": [{"id": i, "rule": f.rule_id, "cwe": f.cwe, "severity": f.severity, "file": f.uri, "line": f.line}
+        "targets": [{"id": i, "rule": f.rule_id, "cwe": f.cwe, "severity": f.severity, "file": f.uri, "line": f.line,
+                     "audit_verdict": verdicts.get(i, "none")}
                     for i, f in sorted(chosen.items(), key=lambda kv: (kv[1].uri, kv[1].line, kv[1].rule_id))],
         "verifier": self_integrity(),
         **({"target_map": target_map} if target_map else {}),
@@ -292,10 +307,14 @@ def make_plan(repo: str, scan_cmd: str, test_cmd: str, out_dir: str = "sdi-drift
 
 
 def load_plan(path: str, expect_sha: Optional[str] = None) -> (Dict, str):
+    """The plan at `path`, checked against the fingerprint the user authorized. G2: every use of a plan (fix-start, fix-commit,
+    fix-check --plan) needs that fingerprint; a plan is never used unchecked."""
+    if not expect_sha:
+        raise RuntimeError("--plan-sha256 is required with --plan: give the plan fingerprint the user authorized (shown by fix-plan)")
     with open(path, "rb") as fh:
         data = fh.read()
     got = _sha_bytes(data)
-    if expect_sha and got != expect_sha.lower():
+    if got != expect_sha.lower():
         raise RuntimeError(f"plan fingerprint mismatch: the authorized plan was {expect_sha[:16]}, this file is {got[:16]} (the plan was changed)")
     plan = json.loads(data)
     if plan.get("schema") != SCHEMA:
@@ -404,7 +423,8 @@ def render_plan(res: Dict) -> str:
            f"base commit: {p['base']}  (from branch {p['start_branch']})", f"repair branch: {p['branch']}" + (" (created and checked out)" if res.get("branch_created") else ""),
            f"scanner: {p['scanner']}", f"tests: {p['test_cmd']}", f"security tests: {len(p['security_tests'])}",
            f"findings in scope: {len(p['targets'])}"]
-    out += [f"  - {t['severity']} {t['cwe']} {t['rule']} at {t['file']}:{t['line']}  [{t['id']}]" for t in p["targets"]]
+    out += [f"  - {t['severity']} {t['cwe']} {t['rule']} at {t['file']}:{t['line']}  [{t['id']}]  audit verdict: "
+            + VERDICT_SHOWN.get(str(t.get("audit_verdict", "none")), str(t.get("audit_verdict"))) for t in p["targets"]]
     out += [f"  audit finding {m['audit_id']} -> scanner finding {m['scanner_id']} ({m['basis']})" for m in p.get("target_map", [])]
     out += ["gates (fixed, cannot be relaxed by fix-check): mutation check, fresh checkout, noise check, CWE playbook, protected files, suppression/removed-check/concealment",
             f"verifier: {p['verifier']['record']}", "agent: " + p["agent_isolation"]]

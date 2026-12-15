@@ -17,7 +17,7 @@ from . import deps
 from .findings import NFinding, ToolRun, make_id, normalize_path
 from .sarif import load_sarif, _cwe_from
 from .standards import load_data, tag
-from . import _io
+from . import _io, safegit
 
 DEP_CWE = "CWE-1395"  # Dependency on Vulnerable Third-Party Component, used when an advisory has no CWE
 
@@ -95,7 +95,7 @@ class Adapter:
         run.command = " ".join(argv)
         t0 = time.time()
         try:
-            proc = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout)
+            proc = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout, env=safegit.env(src))
         except subprocess.TimeoutExpired:
             run.status, run.note = "failed", f"timed out after {timeout}s"
             return run, []
@@ -564,7 +564,7 @@ class NpmAudit(Adapter):
         run.command = " ".join(argv)
         t0 = time.time()
         try:
-            p = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout, env=safegit.env(src))
         except (OSError, subprocess.SubprocessError) as e:
             run.status, run.note = "failed", str(e)
             return run, []
@@ -624,7 +624,7 @@ class Hadolint(Adapter):
         argv = [exe, "--no-fail", "-f", "json"] + self._files(src)
         run.command = " ".join(argv)
         try:
-            p = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(argv, cwd=src, capture_output=True, text=True, timeout=timeout, env=safegit.env(src))
         except (OSError, subprocess.SubprocessError) as e:
             run.status, run.note = "failed", str(e)[:200]
             return run, []
