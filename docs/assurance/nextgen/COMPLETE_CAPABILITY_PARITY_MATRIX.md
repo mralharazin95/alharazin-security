@@ -1,4 +1,4 @@
-# Capability parity matrix (single matrix): Cloudflare 15939b9 vs Alharazin Security 0.5.0rc1
+# Capability parity matrix (single matrix): Cloudflare 15939b9 vs Alharazin Security 0.5.0rc1 (+ 0.5.0rc2 delta)
 
 Date: 2026-12-15. **Release: NO-GO.** 0.5.0rc1 is preserved unchanged; this document changes no code.
 This is the only parity matrix. It supersedes `docs/assurance/CLOUDFLARE_PARITY_MATRIX.md` (21 rows, upstream c1c8a8c) and
@@ -102,6 +102,24 @@ error up to +75%, not for budget authorization). **Codex provider-blocked**. **A
 | Independently verified | none | 0 |
 | Alharazin-specific | 2, 34, 39, 40, 41, 42, 43 | 7 |
 | Total | | 48 |
+
+## 0.5.0rc2 delta (nextgen/rc2, base d226f0e): no class changes
+
+Every rc2 correction is covered by our own tests and CI only, so no row moves to Independently verified; counts above are unchanged.
+- 29: `audit-submit --kind coverage` records reviewed units with evidence references (E1, `tests/test_rc2_coverage.py`); the engine
+  stores the references, it does not check them. `audit-report` records whether a critic review exists (G10).
+- 31 / 32 / 34: report repair status is re-checked with `repairverify.verify` before "Corrected (scoped)"; otherwise "Unverified repair claim"
+  (G3, H-05 same-user check); `report --model` downgrades `confirmed`/`corrected` (G4); report SARIF carries `suppressions` (D-Q7);
+  full 64-hex plan fingerprint shown (G8). `tests/test_rc2_report.py`.
+- 39 / 40 / 42 (remediation, scoped verification, evidence ledger): fix-check attempts are kept in an append-only ledger with numbered reports (D-Q5);
+  notices for an abbreviated fingerprint and ignored local changes (D-Q10, D-Q13). `tests/test_rc2_evidence.py`. H-05 unchanged.
+- 44: offline local package install passed on Python 3.10 (bundled setuptools) and failed on Python 3.15 without setuptools (no
+  download made); still Partial. `~/sdi-drift-src-r6/acceptance/verification/rc2/doc/install-local.log`.
+- 45: `antigravity` accepted as `--host-platform` label only; still not run, no claim.
+- 48: git >= 2.31 enforced and 600 s timeout on every safegit call; non-blocking regular-file opens in recon/coverage/IaC inventory;
+  `scan` exits 3 when no scanner completed (D-Q8); `sarif-export` refuses unreadable input (D-Q9). Docker-boxed scanners do not receive
+  the git overrides (documented residual). Candidate row "invisible character rejection in CI" now has our own stdlib check
+  (`scripts/check_hidden_chars.py`, no upstream code used).
 
 ## Gaps (every Missing or Partial row)
 
