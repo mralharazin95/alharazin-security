@@ -1,4 +1,4 @@
-"""`verify-repair`: independent, read-only re-verification of a finished repair (`fix` or `fix-check`) before a human merges it.
+"""`verify-repair`: read-only, same-user consistency re-check (H-05, not tamper-proof) of a finished repair (`fix` or `fix-check`) before a human merges it.
 
 It answers one question: is the branch you are about to merge exactly the patch that passed the gates? Checks:
 - the ledger hash chain (and MAC, with a key), with its own stdlib implementation (it does not call repair.verify_ledger);
@@ -125,13 +125,19 @@ def verify(repo: str, report_path: str, key: Optional[bytes] = None, plan_sha256
             return None
 
     if mode == "fix-check":
-        ev = [e for e in entries if e.get("event") == "fix_check"]
+        # D-Q5: the ledger keeps every attempt (append-only); only the latest attempt, from its last fix_check_start on, is verified here
+        cut = max((i for i, x in enumerate(entries) if x.get("event") == "fix_check_start"), default=0)
+        latest = entries[cut:]
+        earlier = [x.get("verdict") for x in entries[:cut] if x.get("event") == "fix_check"]
+        ev = [e for e in latest if e.get("event") == "fix_check"]
         if len(ev) != 1:
-            add("ledger verdict entry", False, f"expected one fix_check entry, found {len(ev)}")
+            add("ledger verdict entry", False, f"expected one fix_check entry in the latest attempt, found {len(ev)}")
             return {"ok": False, "mode": mode, "checks": checks, "trust": trust()}
         e = ev[0]
-        add("report hash equals ledger entry", rep.get("hash") == e["hash"], e["hash"][:16])
-        starts = [x for x in entries if x.get("event") == "fix_check_start"]
+        n = latest[0].get("attempt") if latest and latest[0].get("event") == "fix_check_start" else None
+        add("report hash equals ledger entry", rep.get("hash") == e["hash"], e["hash"][:16] + (f" (latest attempt {n})" if n else "")
+            + (f"; earlier attempt(s) kept in the ledger: {', '.join(map(str, earlier))}" if earlier else ""))
+        starts = [x for x in latest if x.get("event") == "fix_check_start"]
         if plan_sha256:
             want = plan_sha256.lower()
             add("graded under the authorized plan", rep.get("plan_sha256") == want and e.get("plan_sha256") == want

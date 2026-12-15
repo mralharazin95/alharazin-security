@@ -14,6 +14,21 @@ def is_regular(path) -> bool:
         return False
 
 
+def open_regular(path, mode="r", *, encoding=None, errors=None):
+    """Open a file of an untrusted tree for reading: O_NOFOLLOW (no final symlink) and O_NONBLOCK (a FIFO swapped in after a walker's
+    lstat does not block the open), then fstat on the opened descriptor; anything but a regular file raises OSError (D-Q2/D-Q3)."""
+    import os
+    import stat
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"not a regular file: {path}")
+        return os.fdopen(fd, mode, encoding=encoding, errors=errors)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def oread(path, mode="r", *, encoding=None, errors=None):
     with open(path, mode, encoding=encoding, errors=errors) as fh:
         return fh.read()

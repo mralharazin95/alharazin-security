@@ -20,7 +20,7 @@ from urllib.parse import quote
 from . import _io
 from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, COMMA, SEMI, Redactor, ReportError, finalize, label, conf_label,
                           lint_claims, lint_copy,
-                          validate_model, build_model, git_ref, mode_from, project_version_from, read_data_file)
+                          validate_model, build_model, distrust, git_ref, mode_from, project_version_from, read_data_file)
 
 FORMATS = ("html", "pdf", "md", "json", "sarif")
 E = _html.escape
@@ -56,7 +56,7 @@ H = {
            "sdi_inputs": "SDI method inputs", "formula": "Formula", "multiplier": "Severity multiplier", "weight": "CWE weight",
            "other_cwe": "Any other CWE (default weight)", "units_chart": "Coverage units by state",
            "overview": "Executive summary: key figures", "ov_total": "Total findings", "ov_corrected": "Corrected (scoped)",
-           "ov_unresolved": "Unresolved (open or approved for repair)", "ov_fp": "False positives",
+           "ov_unresolved": "Unresolved (open, approved for repair or unverified repair claim)", "ov_fp": "False positives",
            "ov_confirmed": "Confirmed (documented evidence)", "ov_completeness": "Assessment completeness",
            "ov_sdi": "Before/after comparison (SDI)"},
     "ar": {"s2": "الملخص التنفيذي", "s3": "نطاق التقييم", "s4": "نظرة عامة على النتائج", "s5": "تفاصيل النتائج", "s6": "ملخص المعالجة",
@@ -90,12 +90,12 @@ H = {
            "sdi_inputs": "مدخلات طريقة حساب SDI", "formula": "المعادلة", "multiplier": "معامل الشدة", "weight": "وزن CWE",
            "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة",
            "overview": "الملخص التنفيذي: الأرقام الرئيسية", "ov_total": "إجمالي النتائج", "ov_corrected": "مُصحَّحة (محدودة النطاق)",
-           "ov_unresolved": "غير معالَجة (مفتوحة أو موافَق على إصلاحها)", "ov_fp": "إنذارات كاذبة",
+           "ov_unresolved": "غير معالَجة (مفتوحة أو موافَق على إصلاحها أو ادعاء إصلاح غير متحقَّق منه)", "ov_fp": "إنذارات كاذبة",
            "ov_confirmed": "مؤكَّدة (بدليل موثَّق)", "ov_completeness": "اكتمال التقييم", "ov_sdi": "مقارنة قبل/بعد (SDI)"},
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
 _BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#9a6700", "low": "#36507a", "informational": "#5f6b7a",
-        "open": "#b42318", "approved": "#9a6700", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "duplicate": "#6b5f7a",
+        "open": "#b42318", "approved": "#9a6700", "unverified_repair": "#b54708", "corrected": "#0050FF", "accepted_risk": "#5f6b7a", "false_positive": "#36507a", "duplicate": "#6b5f7a",
         "not_applicable": "#8a93a6"}
 
 
@@ -611,8 +611,11 @@ def render_json(m: dict) -> str:
     return json.dumps(m, ensure_ascii=False, indent=2) + "\n"
 
 
+_BASELINE = {"new": "new", "persistent": "unchanged", "absent_under_scanner": "absent"}
+
+
 def render_sarif(m: dict) -> dict:
-    from .sarif_export import _LEVEL, _SECSEV, SARIF_SCHEMA
+    from .sarif_export import _LEVEL, _SECSEV, SARIF_SCHEMA, suppression
     rules: Dict[str, dict] = {}
     results = []
     for f in m["findings"]:
@@ -624,8 +627,15 @@ def render_sarif(m: dict) -> dict:
                  "evidence_refs": f["evidence_refs"], "impact": f["impact"], "recommended_correction": f["recommended_correction"],
                  "remediation": f["remediation"], "verification": f["verification"], "drift_state": f["drift_state"],
                  "security-severity": _SECSEV[up], "report_id": m["report_id"], "data_class": m["data_class"]}
-        base = {"ruleId": rid, "level": _LEVEL[up], "message": {"text": f["title"].rstrip(". ") + ". " + f["description"]},
+        t = f["title"].rstrip(". ")
+        base = {"ruleId": rid, "level": _LEVEL[up],                # G7: the description alone when it already starts with the title
+                "message": {"text": f["description"] if f["description"].startswith(t) else t + ". " + f["description"]},
                 "partialFingerprints": {"alharazinFindingId/v1": hashlib.sha256(f["id"].encode()).hexdigest()[:32]}, "properties": props}
+        st = f["remediation"]["status"]
+        if st in ("corrected", "false_positive", "duplicate"):   # D-Q7: closed findings are suppressed, as sarif-export does
+            base["suppressions"] = [suppression(f["remediation"]["notes"] or f["verification"]["scope"] or label(m["language"], st))]
+        if f["drift_state"] in _BASELINE:
+            base["baselineState"] = _BASELINE[f["drift_state"]]
         for loc in f["locations"] or [None]:
             r = dict(base)
             if loc:
@@ -791,7 +801,9 @@ def add_parser(sub):
     src.add_argument("--findings", help="findings.json (sdi-findings/1) of the current scan or audit")
     src.add_argument("--model", help="re-render an existing alharazin-report/1 JSON (validated and redaction-checked again)")
     p.add_argument("--baseline", help="baseline findings.json for SDI before/after")
-    p.add_argument("--fix-report", help="fix-check-report.json from `fix-check`")
+    p.add_argument("--fix-report", help="fix-check-report.json from `fix-check`; re-checked with verify-repair (needs --repo and --plan-sha256), "
+                   "otherwise shown as an unverified repair claim")
+    p.add_argument("--plan-sha256", help="with --fix-report: the plan fingerprint the user authorized (as for verify-repair)")
     p.add_argument("--coverage", help="coverage ledger (sdi-coverage-ledger/1)")
     p.add_argument("--out", required=True, help="output directory")
     p.add_argument("--formats", default=",".join(FORMATS), help="comma-separated subset of html,pdf,md,json,sarif")
@@ -800,7 +812,7 @@ def add_parser(sub):
     p.add_argument("--project-name", help="display name (redacted like every other field; default with --repo: the checkout directory's name)")
     p.add_argument("--isolation", choices=("container", "os-sandbox", "host", "unknown"), help="isolation mode of the run, when known")
     p.add_argument("--repo", help="git checkout the findings were produced for: only its short HEAD hash and branch name are recorded (no path)")
-    p.add_argument("--host-platform", choices=("claude-code", "codex", "gemini-cli", "other"), default="unknown",
+    p.add_argument("--host-platform", choices=("claude-code", "codex", "gemini-cli", "antigravity", "other"), default="unknown",
                    help="coding-agent host the assessment ran in")
     p.add_argument("--project-version", help="project version shown in the assessment scope (default with --repo: a plain version string from "
                    "its pyproject.toml, package.json or setup.cfg, read as data; else not recorded)")
@@ -816,7 +828,7 @@ def run(args) -> int:
             model = _io.jload(args.model, encoding="utf-8")
             if args.demo and model.get("data_class") != "demonstration":
                 raise ReportError("refusing to mix data classes: --demo given but the model is not demonstration data")
-            model = finalize(model)
+            model = finalize(distrust(model))   # G4: a model file was not verified in this process
         else:
             load = (lambda p: _io.jload(p, encoding="utf-8") if p else None)
             ref = None
@@ -839,10 +851,19 @@ def run(args) -> int:
                         and all(isinstance(u, dict) for u in ledger["units"])):
                     ledger = None
             mode = mode or mode_from(ledger)
+            fv = None
+            if args.fix_report:          # G3: the fix-check JSON is a claim until verify-repair accepts it in this process
+                fv = {"ok": False, "checks": [{"check": "--repo checkout given", "ok": False}]}
+                if getattr(args, "repo", None):
+                    from .repairverify import verify
+                    try:
+                        fv = verify(args.repo, args.fix_report, plan_sha256=getattr(args, "plan_sha256", None))
+                    except Exception as e:   # noqa: BLE001 -- any failure to verify leaves the claim unverified, never corrected
+                        fv = {"ok": False, "checks": [{"check": "verify-repair ran (" + type(e).__name__ + ")", "ok": False}]}
             model = build_model(load(args.findings), baseline_doc=load(args.baseline), fix_report=load(args.fix_report),
                                 coverage_ledger=ledger, demo=args.demo, lang=args.lang, project_name=name,
                                 isolation_mode=args.isolation, host_platform=getattr(args, "host_platform", "unknown"),
-                                project_version=version, assessment_mode=mode, repo_ref=ref)
+                                project_version=version, assessment_mode=mode, repo_ref=ref, fix_verification=fv)
         res = render_all(model, args.out, [f.strip() for f in args.formats.split(",") if f.strip()])
     except (ReportError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"alharazin-security: report refused: {e}", file=sys.stderr)

@@ -46,7 +46,7 @@ Decision unchanged: **NO-GO**. Bench7 not authorized, not run. Main untouched.
 | Untrusted input (scanner output, SARIF, submissions, upstream imports) | size caps, O_NOFOLLOW reads, schema validation, never executed | RR-2/RR-6/RR-12 tests | — | yes (I8) |
 
 ## Not blocking, stated plainly
-- Platforms: Claude Code and Codex verified; OpenCode and Antigravity blocked (account/plan; nothing bought); others experimental
+- Platforms (status at 2026-12-13; superseded for 0.5.0rc1/0.5.0rc2: Claude Code acceptance was on e58d1a3 and not repeated, Codex C5–C15 were blocked by the provider, Antigravity/Gemini not run — see README "Status and current restrictions"): Claude Code and Codex verified; OpenCode and Antigravity blocked (account/plan; nothing bought); others experimental
   (installer path only) — `PLATFORM_COMPATIBILITY_MATRIX.md`. The first release covers Claude Code and Codex only.
 - Cloudflare: consolidated capability parity in `CLOUDFLARE_PARITY_MATRIX.md` (21 rows, mandatory/optional per row); no parity or
   superiority claim from metrics.

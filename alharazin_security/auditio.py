@@ -40,6 +40,9 @@ KINDS = ("vulnerability", "hardening")          # same rule as the orchestrated 
 AUDIT_KEYS = {"target", "source_ref", "started_at", "validation_environment", "hunted_cwes"}
 REVIEW_KEYS = {"id", "severity", "severity_reason", "message", "evidence", "verifier"}
 MAX_REVIEWS = 500
+COVERAGE_SCHEMA = "sdi-audit-coverage/1"
+COVERAGE_KEYS = {"id", "path", "reviewed_paths", "verification_method", "assigned_reviewer", "evidence"}
+MAX_COVERAGE = 2000
 EVIDENCE_REQUIRED = ("validation_limitations", "reproduction_evidence", "reasoning")
 _CWE = re.compile(r"^CWE-\d{1,5}$")
 _NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -171,6 +174,76 @@ def _validate_evidence(ev, w):
             raise AuditIOError(f"{w}.evidence.{k}: required (write what is missing instead of leaving it out)")
 
 
+def _against(raw):
+    """Run binding (TR-3): which candidates run a review or coverage submission was written against."""
+    against = raw.get("against")
+    if against is not None:
+        if not isinstance(against, dict) or set(against) - {"target", "started_at", "source_ref"}:
+            raise AuditIOError("against: object with target/started_at/source_ref only")
+        for k in ("target", "started_at"):
+            _str(against.get(k), "against." + k, 1024)
+        _str(against.get("source_ref", ""), "against.source_ref", 256, empty_ok=True)
+    return against
+
+
+def validate_coverage(raw) -> Dict:
+    """E1: ledger units the auditor reviewed. Each record names a unit by `id` (coverage-ledger.json) or by a source file `path` (every
+    planned unit of that file), the paths read, the method, the reviewer and at least one evidence reference. A record without evidence is
+    refused: a unit without evidence is not covered. The references are recorded as given; the engine does not verify them."""
+    if not isinstance(raw, dict):
+        raise AuditIOError("input must be a JSON object with 'units'")
+    extra = set(raw) - {"units", "schema", "against"}
+    if extra:
+        raise AuditIOError("unknown top-level key(s): " + ", ".join(sorted(map(str, extra))))
+    if "schema" in raw and raw["schema"] != COVERAGE_SCHEMA:
+        raise AuditIOError(f"schema must be {COVERAGE_SCHEMA!r} when present")
+    against = _against(raw)
+    units = raw.get("units")
+    if not isinstance(units, list) or not units or len(units) > MAX_COVERAGE:
+        raise AuditIOError(f"'units' must be a non-empty list of at most {MAX_COVERAGE} records")
+    for i, u in enumerate(units):
+        w = f"units[{i}]"
+        if not isinstance(u, dict):
+            raise AuditIOError(f"{w}: must be an object")
+        extra = set(u) - COVERAGE_KEYS
+        if extra:
+            raise AuditIOError(f"{w}: unknown key(s): " + ", ".join(sorted(map(str, extra))))
+        if ("id" in u) == ("path" in u):
+            raise AuditIOError(f"{w}: name the unit by exactly one of 'id' or 'path'")
+        _str(u["id"], w + ".id", 64) if "id" in u else _repo_rel(u["path"], w + ".path")
+        rp = u.setdefault("reviewed_paths", [u["path"]] if "path" in u else [])
+        if not isinstance(rp, list) or not rp or len(rp) > 200:
+            raise AuditIOError(f"{w}.reviewed_paths: a non-empty list of the repo-relative paths that were read")
+        for j, p in enumerate(rp):
+            _repo_rel(p, f"{w}.reviewed_paths[{j}]")
+        _str(u.get("verification_method"), w + ".verification_method", 300)
+        _str(u.get("assigned_reviewer"), w + ".assigned_reviewer", 128)
+        ev = u.get("evidence")
+        if not isinstance(ev, list) or not ev or len(ev) > 20:
+            raise AuditIOError(f"{w}.evidence: 1 to 20 evidence references (a unit without evidence is not covered)")
+        for j, e in enumerate(ev):
+            _str(e, f"{w}.evidence[{j}]", 500)
+    out = {"schema": COVERAGE_SCHEMA, "units": units}
+    if against is not None:
+        out["against"] = against
+    return out
+
+
+def _check_bound(doc: Dict, subm: Dict, name: str) -> str:
+    """TR-3 at report time: a submission bound to another candidates run is refused; returns the binding state for the inputs table."""
+    against = doc.get("against")
+    if not against:
+        return "WITHOUT run binding (submitted before run binding existed); applied to this candidates run"
+    ca = subm.get("audit") or {}
+    mism = [k for k in ("target", "started_at") if str(against.get(k, "")) != str(ca.get(k, ""))]
+    if against.get("source_ref") and str(against.get("source_ref")) != str(ca.get("source_ref", "")):
+        mism.append("source_ref")
+    if mism:
+        raise AuditIOError(f"{name} was submitted against a different candidates run (" + ", ".join(mism) +
+                           f"); refusing to apply a stale {name} (TR-3): resubmit it against the current candidates", 2)
+    return "bound to this candidates run"
+
+
 def validate_reviews(raw) -> Dict:
     """Strict validation of a review submission (schema sdi-audit-reviews/1, NAT-R2-03). A review attaches a full
     structured evidence record to an existing finding by id. It can never claim `confirmed`, and a severity change
@@ -180,14 +253,7 @@ def validate_reviews(raw) -> Dict:
     extra = set(raw) - {"reviews", "schema", "against"}
     if extra:
         raise AuditIOError("unknown top-level key(s): " + ", ".join(sorted(map(str, extra))))
-    against = raw.get("against")
-    if against is not None:
-        # run binding (TR-3): which candidates run these reviews were submitted against
-        if not isinstance(against, dict) or set(against) - {"target", "started_at", "source_ref"}:
-            raise AuditIOError("against: object with target/started_at/source_ref only")
-        for k in ("target", "started_at"):
-            _str(against.get(k), "against." + k, 1024)
-        _str(against.get("source_ref", ""), "against.source_ref", 256, empty_ok=True)
+    against = _against(raw)
     if "schema" in raw and raw["schema"] != REVIEW_SCHEMA:
         raise AuditIOError(f"schema must be {REVIEW_SCHEMA!r} when present")
     revs = raw.get("reviews")
@@ -496,13 +562,13 @@ def _canon(doc) -> bytes:
 
 def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDIT_DIR, force: bool = False, dry_run: bool = False,
            fmt: str = "json") -> Dict:
-    if kind not in ("candidates", "notes", "review"):
-        raise AuditIOError("--kind must be candidates, notes or review")
+    if kind not in ("candidates", "notes", "review", "coverage"):
+        raise AuditIOError("--kind must be candidates, notes, review or coverage")
     if fmt not in ("json", "text"):
         raise AuditIOError("--format must be json or text")
     if fmt == "text" and kind == "notes":
         raise AuditIOError("notes are already plain text; --format applies to candidates and review")
-    limit = MAX_CANDIDATES_BYTES if kind in ("candidates", "review") else MAX_NOTES_BYTES
+    limit = MAX_CANDIDATES_BYTES if kind != "notes" else MAX_NOTES_BYTES
     if len(stdin_bytes) > limit:
         raise AuditIOError(f"input larger than {limit} bytes; nothing was written")
     try:
@@ -514,7 +580,7 @@ def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDI
             raise AuditIOError("an absolute --out-dir inside the repository is refused: use sdi-drift-out/... (relative) or a directory outside the repo", 3)
     else:
         _split_dest(out_dir)
-    if kind in ("candidates", "review"):
+    if kind != "notes":
         if fmt == "text":
             raw = parse_text_submission(text, kind)
         else:
@@ -529,10 +595,16 @@ def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDI
             note = (f"{len(doc['candidates'])} candidate(s); {claimed} claim(s) of 'confirmed' are NOT accepted here "
                     "and are re-checked by audit-report against trusted evidence")
         else:
-            doc = validate_reviews(raw)
-            data, name = _canon(doc), "reviews.json"
-            note = (f"{len(doc['reviews'])} review(s); they attach to findings by id at audit-report time, can never set "
-                    "'confirmed', and a review of an unknown id is refused")
+            if kind == "review":
+                doc = validate_reviews(raw)
+                data, name = _canon(doc), "reviews.json"
+                note = (f"{len(doc['reviews'])} review(s); they attach to findings by id at audit-report time, can never set "
+                        "'confirmed', and a review of an unknown id is refused")
+            else:
+                doc = validate_coverage(raw)
+                data, name = _canon(doc), "coverage.json"
+                note = (f"{len(doc['units'])} coverage record(s); audit-report marks the named ledger units covered with these evidence "
+                        "references (recorded as given, not verified); an unknown unit or path is refused there")
             if not dry_run:
                 # TR-3: bind the reviews to the candidates run they were written against, so a stale
                 # reviews.json can never be applied silently to a later run.
@@ -542,7 +614,7 @@ def submit(repo: str, kind: str, stdin_bytes: bytes, out_dir: str = DEFAULT_AUDI
                 finally:
                     os.close(cfd)
                 if cur is None:
-                    raise AuditIOError("submit candidates before reviews: reviews are bound to the candidates run they review (TR-3)", 2)
+                    raise AuditIOError(f"submit candidates before {kind}: it is bound to the candidates run it covers (TR-3)", 2)
                 ca = cur.get("audit") or {}
                 doc["against"] = {"target": str(ca.get("target", "")), "started_at": str(ca.get("started_at", "")),
                                   "source_ref": str(ca.get("source_ref", ""))}
@@ -853,7 +925,7 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
     """Build every applicable artifact from fixed inputs. Writes only fixed names under out_dir (derived artifacts may be replaced;
     candidates.json, reviews.json and audit-notes.md are inputs and are never modified here). stdout_only writes nothing.
     `provenance` is measured by the caller (alharazin_security.provenance.collect): this module stays subprocess-free."""
-    from . import auditemit, coverage as CV, evidence as E, findings as F, scan as S
+    from . import audit as A, auditemit, coverage as CV, evidence as E, findings as F, scan as S
     evidence = evidence or {}
     inputs: List[Tuple[str, str]] = []
     dfd = open_dest_dir(repo, out_dir, create=False)
@@ -885,22 +957,14 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         rev_doc = _load_json(dfd, "reviews.json")
         if rev_doc is not None:
             rev_doc = validate_reviews(rev_doc)  # re-validate: the file may have been edited after submit
-            against = rev_doc.get("against")
-            ca = subm.get("audit") or {}
-            if against:
-                mism = [k for k in ("target", "started_at") if str(against.get(k, "")) != str(ca.get(k, ""))]
-                if against.get("source_ref") and str(against.get("source_ref")) != str(ca.get("source_ref", "")):
-                    mism.append("source_ref")
-                if mism:
-                    raise AuditIOError("reviews.json was submitted against a different candidates run (" + ", ".join(mism) +
-                                       "); refusing to apply stale reviews (TR-3): resubmit the reviews against the current candidates", 2)
-                rev_state = f"present, {len(rev_doc['reviews'])} review(s), bound to this candidates run"
-            else:
-                rev_state = (f"present, {len(rev_doc['reviews'])} review(s), WITHOUT run binding "
-                             "(submitted before run binding existed); applied to this candidates run")
+            rev_state = f"present, {len(rev_doc['reviews'])} review(s), " + _check_bound(rev_doc, subm, "reviews.json")
         else:
-            rev_state = "not present (optional; submit with --kind review)"
+            rev_state = "not present: not reviewed by a critic pass (submit with --kind review)"   # G10
         inputs.append(("reviews.json", rev_state))
+        cov_doc = _load_json(dfd, "coverage.json")
+        if cov_doc is not None:
+            cov_doc = validate_coverage(cov_doc)   # re-validate: the file may have been edited after submit
+            cov_bind = _check_bound(cov_doc, subm, "coverage.json")
         arch = _load_json(rfd, "architecture.json")
         inputs.append(("run inputs read from", run_inputs or "nowhere (no sdi-drift-out/ and no external run directory)"))
         inputs.append(("architecture.json (from `alharazin-security recon`)", "present" if arch is not None else "MISSING: run `alharazin-security recon`; no coverage ledger can be derived"))
@@ -931,6 +995,14 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
         prov_notes += TR.triage(mdoc, repo, scan_doc)          # hardening P1: context triage; settled scanner signals move to raw_signals (kept, never deleted)
         prov_notes += _mark_redundant_hardening(mdoc, repo, arch)   # next-gen: a hardening note whose control already exists is marked, never removed
         prov_notes += _attach_variant_leads(mdoc, repo)             # next-gen: other calls to the same sink, as review leads (never findings)
+        # G10: the critic pass (skill step 7a) is a review submission; when it is missing or leaves findings unreviewed, say so in the data
+        reviewed = {r["id"] for r in (rev_doc or {}).get("reviews", [])}
+        unrev = [f["id"] for f in mdoc["findings"] if f.get("id") not in reviewed]
+        critic = {"review_submitted": rev_doc is not None, "findings": len(mdoc["findings"]), "findings_not_reviewed": len(unrev)}
+        if rev_doc is None or unrev:
+            critic["statement"] = ("not reviewed by a critic pass: no review submission (reviews.json) exists for this run" if rev_doc is None else
+                                   f"not reviewed by a critic pass: {len(unrev)} of {len(mdoc['findings'])} finding(s) have no review in reviews.json")
+            mdoc.setdefault("coverage_gaps", []).append({"kind": "limitation", "reason": critic["statement"]})
         if provenance and provenance.get("source_hash"):
             # TR-2: the tree was hashed when the run started; hash it again now. A difference means the report
             # may mix two states of the tree - flagged UNSTABLE, never silently attributed.
@@ -947,6 +1019,30 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
             raise AuditIOError("post-processing produced an invalid findings document: " + "; ".join(errs[:3]), 3)
         merged = F.enforce_evidence(mdoc, ev_arg["store"], repo, ev_arg["run_id"], ev_arg["strict"], key, False, False)[0]
         files: Dict[str, bytes] = {}
+        if arch is not None:
+            led = CV.seed_ledger(arch)
+            CV.integrate_analysis(led, arch)
+            if cov_doc is not None:          # E1: reviewed units with evidence; the critic turns any source file nobody reviewed into a planned unit
+                CV.apply_reviewed(led, cov_doc["units"])
+                led = CV.follow_up(led, arch)["ledger"]
+                unmatched = CV.apply_reviewed(led, cov_doc["units"])
+                if unmatched:
+                    raise AuditIOError("coverage.json names no ledger unit for: " + ", ".join(unmatched[:10]) + "; nothing was applied", 2)
+                errs = A.validate_ledger(led, repo)
+                if errs:
+                    raise AuditIOError("coverage.json makes the ledger invalid: " + "; ".join(errs[:5]) + "; nothing was applied", 2)
+                CV.stamp_hashes(led, repo, arch)                 # `revalidate` reopens a unit whose files, callers or config change
+            led["critic_review"] = critic
+            summ = A.ledger_summary(led)
+            done = summ["counts"]["covered"] + summ["counts"]["candidate"]
+            inputs.append(("coverage.json", f"present, {len(cov_doc['units'])} record(s), {cov_bind}" if cov_doc is not None else
+                           "not present: no unit is recorded as reviewed (submit with --kind coverage)"))
+            inputs.append(("coverage ledger", f"{done} of {len(led['units'])} unit(s) covered with evidence; run status {summ['run_status']}"
+                           + ("" if summ["run_status"] == "complete" else " (partial)")))
+            files["coverage-ledger.json"] = _canon(led)
+            files["architecture.json"] = _canon(arch)
+        elif cov_doc is not None:
+            inputs.append(("coverage.json", "present but NOT applied: no architecture.json, so there is no ledger"))
         with tempfile.TemporaryDirectory() as td:
             paths = S.write_outputs(merged, td)
             body = _io.oread(paths["report"], encoding="utf-8")
@@ -954,11 +1050,6 @@ def report(repo: str, out_dir: str = DEFAULT_AUDIT_DIR, evidence: Optional[Dict]
             files["asvs-coverage.json"] = _io.oread(paths["asvs"], "rb")
         files["REPORT.md"] = (status_header(inputs) + _provenance_md(provenance, prov_notes) + body).encode("utf-8")
         files["NEEDS-VALIDATION.md"] = needs_validation_md(json.loads(files["findings.json"])).encode("utf-8")
-        if arch is not None:
-            led = CV.seed_ledger(arch)
-            CV.integrate_analysis(led, arch)
-            files["coverage-ledger.json"] = _canon(led)
-            files["architecture.json"] = _canon(arch)
         summary = {"inputs": inputs, "downgraded_to_needs_validation": downgraded, "notes": prov_notes,
                    "findings": len(json.loads(files["findings.json"])["findings"]), "written": [], "stdout_only": stdout_only}
         if stdout_only:

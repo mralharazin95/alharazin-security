@@ -35,19 +35,19 @@ pip install git+https://github.com/mralharazin95/alharazin-security
 python -m alharazin_security --help
 ```
 
-## Status and honest limits (v0.2)
+## Status and current restrictions (0.5.0rc2, candidate)
 
-- **Alpha.** The drift metric (`run`, `git`) is the stable part. `fix` is EXPERIMENTAL (tested end to end with a scripted agent and one real LLM smoke test on a seeded regression): review every branch it produces yourself, in a disposable environment.
-- **Tested on real Semgrep OSS 1.187.0 output** (fixtures in `tests/fixtures/real/`, with a fake sample secret literal replaced by a placeholder). That testing found and fixed three real bugs (constant fingerprints, absolute paths, fired-only rule lists). Bandit and CodeQL are supported through the SARIF format but have no real fixtures yet.
-- **`fix` has been run end to end with a scripted agent, and once with a real LLM (a Claude chat session, not a coding-agent CLI) on a small seeded regression.** No real coding-agent CLI has been tested yet. The gates are unit tested.
-- Semgrep writes absolute paths: pass `--root` so paths are normalised.
-- Bandit and CodeQL list only the rules that fired, so the ruleset cannot be verified for them. The file-coverage gate works only when the SARIF lists scanned artifacts.
-- Results are only comparable within the same scanner and ruleset. A scanner cannot see everything: "no new findings" means none that this scanner reports. An agent can hide a problem from the scanner (for example by splitting a secret into pieces); alharazin-security accepts such a patch, and `tests/test_v03.py` demonstrates it on purpose. Human review is the control for that.
-- Secret redaction and untrusted-data fencing are best-effort; they reduce risk and do not stop prompt injection or leaks.
-- SDI weights are a heuristic, not a calibrated risk score.
-- A git worktree is not a sandbox. The agent itself runs with your permissions. `--sandbox auto` (the default) runs the test commands in a Docker container with no network when Docker is usable, and labels the evidence "unsandboxed" when it is not; only `--sandbox docker` fails closed when Docker is missing.
-- No software is vulnerability-free. This tool reduces specific risks and documents the rest. See [THREAT_MODEL.md](THREAT_MODEL.md) and [SECURITY.md](SECURITY.md).
-- Author: Mahmoud J. M. Alharazin. The accompanying paper is under review at Computers & Security.
+Release decision: **NO-GO**; see [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
+
+- **Human review required.** No result is a verdict of "secure" or "fixed"; no human security review has signed off this candidate.
+- **H-05 (trusted verification restricted).** `fix` and `fix-check` run the gates, ledger and key as the agent's OS user: a same-user check, not tamper-proof. The trust-separation design is a [prototype](docs/assurance/nextgen/H05_PROTOTYPE.md), not production.
+- **R17 open.** Production agent isolation was never run; the isolation human review is open.
+- **macOS os-sandbox: RESTRICTED.** Seatbelt reviewer isolation has named restrictions (`alharazin_security/reviewiso.py`), shown in every record.
+- **Estimator: experimental.** Unverified; not for budget authorization.
+- **Platforms.** Claude Code: acceptance run on an earlier commit (e58d1a3), not yet repeated on this candidate. Codex: an earlier acceptance ran on 17ad29b; on the current candidates the provider blocked the assessment steps (C5–C15), so nothing is claimed for this candidate. Antigravity and Gemini CLI: not run; no support is claimed. See [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
+- **Benchmarks.** Bench7 was not run. No comparative or superiority claim is made against any other tool.
+- Results compare only within the same scanner and ruleset; a scanner cannot see everything, and an agent can hide a problem from the scanner (`tests/test_v03.py` shows it). SDI weights are a heuristic. Secret redaction and untrusted-data fencing are best-effort.
+- Semgrep writes absolute paths: pass `--root`. Bandit and CodeQL list only the rules that fired, so their ruleset cannot be verified.
 
 ## Use
 
@@ -320,19 +320,19 @@ alharazin-security fix --since main~5 \
 
 ملاحظات أمان: الوكيل الذي تصله بالأداة يعمل بصلاحياتك، فشغّل الوكلاء غير الموثوقين داخل حاوية أو جهاز افتراضي دون شبكة. أما أوامر الاختبار فيمكن عزلها بالحاويات عبر `--sandbox` (انظر أعلاه)، والتقرير يوضح دائما ما إذا جرى ذلك. `alharazin-security` ليست بيئة معزولة بذاتها. السلسلة المترابطة بالبصمات تكشف التلف العرضي والتعديل الجزئي فقط. وهي غير موقعة رقميا، فيستطيع أي شخص إعادة كتابة الملف كله، فاحتفظ بنسخة في CI إن احتجت دليلا أقوى. للتجربة السريعة بفاحص بسيط ووكيل مبرمج مسبقا: `python examples/run_demo.py`.
 
-### الحالة والحدود بصراحة
+### الحالة والقيود الحالية (0.5.0rc2، إصدار مرشح)
 
-- **نسخة ألفا.** مقياس الانحراف (`run` و`git`) هو الجزء المستقر. أما `fix` فتجريبي: راجع كل فرع تنتجه بنفسك داخل بيئة قابلة للاستبدال.
-- **اختُبرت على مخرجات Semgrep OSS 1.187.0 الحقيقية** (ملفات الاختبار في `tests/fixtures/real/`، وقد استُبدل فيها نص سر تجريبي وهمي بنص بديل). كشف هذا الاختبار ثلاثة أخطاء حقيقية وأُصلحت: بصمات ثابتة، ومسارات مطلقة، وقوائم قواعد تضم ما أُطلق فقط. أما Bandit وCodeQL فمدعومان عبر صيغة SARIF لكن بلا ملفات اختبار حقيقية بعد.
-- **شُغّلت `fix` من البداية إلى النهاية مع وكيل مبرمج، ومرة واحدة مع نموذج لغوي حقيقي** (جلسة محادثة مع Claude وليس أداة سطر أوامر) على تراجع صغير مزروع عمدا. لم تُجرَّب أي أداة وكيل برمجة حقيقية بعد. والبوابات مغطاة باختبارات الوحدة.
-- يكتب Semgrep مسارات مطلقة: مرر `--root` لتوحيد المسارات.
-- Bandit وCodeQL يسردان القواعد التي أُطلقت فقط، فلا يمكن التحقق من مجموعة القواعد معهما. وبوابة تغطية الملفات تعمل فقط إذا ذكر SARIF الملفات المفحوصة.
-- النتائج قابلة للمقارنة فقط ضمن الفاحص نفسه ومجموعة القواعد نفسها. والفاحص لا يرى كل شيء: عبارة «لا اكتشافات جديدة» تعني لا شيء مما يبلغ عنه هذا الفاحص. وقد يخفي الوكيل مشكلة عن الفاحص (كتقسيم سر إلى أجزاء)، وستقبل `alharazin-security` تعديلا كهذا، وهو موضح عمدا في `tests/test_v03.py`. المراجعة البشرية هي وسيلة الضبط هنا.
-- إخفاء الأسرار وسياج البيانات غير الموثوقة جهد بأفضل ما يمكن: يقللان المخاطر ولا يمنعان حقن التعليمات أو التسريب.
-- أوزان SDI تقدير اجتهادي وليست درجة مخاطر معايَرة.
-- شجرة عمل git ليست بيئة معزولة. الوكيل وأمر الاختبار يعملان بصلاحياتك، فاستخدم حاوية دون شبكة.
-- لا يوجد برنامج خالٍ من الثغرات. هذه الأداة تقلل مخاطر محددة وتوثق الباقي. انظر [THREAT_MODEL.md](THREAT_MODEL.md) و[SECURITY.md](SECURITY.md).
-- المؤلف: محمود جميل مسعود الحرازين (Mahmoud J. M. Alharazin). الورقة البحثية المرافقة قيد المراجعة في مجلة Computers & Security.
+قرار الإصدار: **غير جاهز للإصدار (NO-GO)**؛ انظر [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) و[THREAT_MODEL.md](THREAT_MODEL.md).
+
+- **المراجعة البشرية مطلوبة.** لا تعني أي نتيجة أن الشيفرة «آمنة» أو «أُصلحت»، ولم يوقّع أي مراجع أمني بشري على هذا الإصدار المرشح.
+- **H-05 (التحقق الموثوق مقيّد).** يشغّل `fix` و`fix-check` البوابات والسجل والمفتاح بمستخدم نظام التشغيل نفسه الذي يعمل به الوكيل: فحص بالمستخدم نفسه، لا يمنع العبث. وتصميم فصل الثقة [نموذج أولي](docs/assurance/nextgen/H05_PROTOTYPE.md) وليس للإنتاج.
+- **R17 مفتوح.** لم يُشغَّل عزل الوكيل الإنتاجي قط، ومراجعة العزل البشرية مفتوحة.
+- **عزل os-sandbox على macOS مقيّد (RESTRICTED).** لعزل المراجِعين عبر Seatbelt قيود مسمّاة (`alharazin_security/reviewiso.py`) تظهر في كل سجل.
+- **المقدِّر تجريبي.** غير متحقَّق منه، ولا يصلح لاعتماد الميزانيات.
+- **المنصات.** Claude Code: شُغّل اختبار القبول على commit سابق (e58d1a3) ولم يُكرَّر على هذا الإصدار. Codex: شُغّل قبول سابق على 17ad29b، أما على الإصدارات المرشحة الحالية فقد حجب المزوّد خطوات التقييم (C5–C15)، فلا ندّعي شيئًا لهذا الإصدار. Antigravity وGemini CLI: لم يُشغَّلا، ولا ندّعي دعمهما. انظر [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
+- **المقارنات المعيارية.** لم يُشغَّل Bench7، ولا ندّعي أي تفوق أو أفضلية مقارنة بأي أداة أخرى.
+- النتائج قابلة للمقارنة فقط ضمن الفاحص نفسه ومجموعة القواعد نفسها، والفاحص لا يرى كل شيء، وقد يخفي الوكيل مشكلة عنه (يوضحه `tests/test_v03.py`). أوزان SDI تقدير اجتهادي، وإخفاء الأسرار وسياج البيانات غير الموثوقة جهد بأفضل ما يمكن.
+- يكتب Semgrep مسارات مطلقة: مرر `--root`. وBandit وCodeQL يسردان القواعد التي أُطلقت فقط، فلا يمكن التحقق من مجموعة قواعدهما.
 
 ### ما لا تفعله الأداة
 

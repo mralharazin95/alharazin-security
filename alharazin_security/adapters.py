@@ -99,7 +99,7 @@ class Adapter:
         except subprocess.TimeoutExpired:
             run.status, run.note = "failed", f"timed out after {timeout}s"
             return run, []
-        except OSError as e:
+        except (OSError, subprocess.SubprocessError) as e:    # incl. safegit.GitRefused (D-Q2): a failed tool, not a traceback
             run.status, run.note = "failed", str(e)
             return run, []
         run.duration_s = round(time.time() - t0, 2)

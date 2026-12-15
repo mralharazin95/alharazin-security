@@ -68,7 +68,7 @@ under `extensions` and ignored safely by visual renderers.
       "total": 0,
       "by_severity": {"critical":0,"high":0,"medium":0,"low":0,"informational":0},
       "by_confidence": {"confirmed":0,"probable":0,"needs_validation":0,"informational":0},
-      "by_remediation": {"open":0,"approved":0,"corrected":0,"accepted_risk":0,"false_positive":0,"duplicate":0,"not_applicable":0},
+      "by_remediation": {"open":0,"approved":0,"unverified_repair":0,"corrected":0,"accepted_risk":0,"false_positive":0,"duplicate":0,"not_applicable":0},
       "unresolved": 0
     },
     "top_priorities": ["finding_id"]
@@ -93,7 +93,7 @@ under `extensions` and ignored safely by visual renderers.
     "impact": "defensive impact statement",
     "recommended_correction": "defensive correction guidance",
     "remediation": {
-      "status": "open | approved | corrected | accepted_risk | false_positive | duplicate | not_applicable",
+      "status": "open | approved | unverified_repair | corrected | accepted_risk | false_positive | duplicate | not_applicable",
       "approval_scope": "exact approved scope or null",
       "changed_locations": ["relative path"],
       "notes": "string or null"
@@ -426,7 +426,21 @@ than or differs from the text above:
   and <id> is a non-rejected finding of the same findings document; any other rejection, including a duplicate of an
   unlisted or rejected finding, stays `false_positive`. `duplicate` is neither unresolved nor counted under false
   positives. A model written before this status existed gets `duplicate: 0` when re-rendered with `report --model`.
-- `unresolved` counts remediation `open` and `approved`.
+- `unresolved` counts remediation `open`, `approved` and `unverified_repair`.
+- G3 repair claims: `report --fix-report` runs `repairverify.verify` (the `verify-repair` checks: ledger chain, report
+  equals ledger, recomputed patch digest, branch not moved, plan fingerprint) on the fix-check report in the same
+  process, with `--repo` and `--plan-sha256`. Only an accepting result maps an accepted target to `corrected` /
+  `passed_scoped` (notes: "Re-checked with verify-repair in this run ... not tamper-proof (H-05); human review
+  required."). Without `--repo`, without the fingerprint, or when any check fails, the finding is `unverified_repair`
+  in both remediation and verification ("Unverified repair claim" / «ادعاء إصلاح غير متحقَّق منه», unresolved,
+  not suppressed in SARIF), the gate entry has `result: unverified_repair`, and the note names the failed checks.
+  `build_model` callers pass `fix_verification` (the verify result); without it a claim is unverified. The approval
+  scope reads "Repair plan <full 64-hex fingerprint>; authorization recorded outside the tool" («خطة الإصلاح ...؛
+  التفويض مسجَّل خارج الأداة») in every format (G8): the tool records the fingerprint, not who authorized it (H-05).
+- G4 `report --model`: a model file was not verified in this process, so `reportmodel.distrust` shows `confirmed` as
+  `needs_validation` (evidence refs dropped) and `corrected` / `passed_scoped` as `unverified_repair`, then recomputes
+  counts, headline, executive summary, recommendations and the evidence index. A model written before
+  `unverified_repair` existed gets `unverified_repair: 0`.
 - Fix-check targets (their ids are scanner fingerprints, usually not the audit finding ids) are matched to non-rejected
   findings in tiers: same id; else same file, line within 3 and same CWE or rule; else same file and CWE. Only the best
   tier is used; a current finding wins a tie with a baseline one. Candidates are the current findings plus baseline
@@ -522,7 +536,10 @@ than or differs from the text above:
   and the command exits 4; other formats are still written.
 - SARIF: one run; rule id is `category/CWE`; `uriBaseId` `SRCROOT`; `executionSuccessful` is false for failed,
   refused and budget-exhausted assessments, true with a warning for partial ones; fingerprint is
-  `sha256(finding id)[:32]`.
+  `sha256(finding id)[:32]`. `message.text` is the description alone when it already starts with the title (G7),
+  else "title. description". D-Q7: `corrected`, `false_positive` and `duplicate` results carry
+  `suppressions: [{kind: external, status: accepted, justification}]` (the `sarif-export` helper), and
+  `baselineState` follows `drift_state` (`new`, `persistent` -> `unchanged`, `absent_under_scanner` -> `absent`).
 - JSON Schema: `additionalProperties` is false everywhere except `extensions`, which the builder never writes.
   `report_id` is a random UUID unless one is given.
 - Estimator output is not included in reports.
@@ -532,7 +549,7 @@ than or differs from the text above:
 
 - First-page executive figures: `summary.overview` (schema optional, always written; `finalize` recomputes it with
   `reportmodel.executive_overview` and `validate_model` refuses a model whose overview differs). Fields:
-  `total_findings`, `corrected_scoped` (remediation `corrected`), `unresolved` (`open` + `approved`),
+  `total_findings`, `corrected_scoped` (remediation `corrected`), `unresolved` (`open` + `approved` + `unverified_repair`),
   `false_positives`, `confirmed_with_evidence` (confidence `confirmed`), `assessment_completeness` {`status`,
   `reason` = first sentence of `completion_detail`} and `sdi_comparison` {`status`: `comparable` | `not_comparable` |
   `no_baseline`, `delta` (only when comparable, else null), `reason` (first comparability note, or the no-baseline

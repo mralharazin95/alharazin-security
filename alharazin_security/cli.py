@@ -55,7 +55,7 @@ def render_markdown(r: Report) -> str:
 
 
 def _git(args: List[str], cwd: str) -> str:
-    return safegit.run(args, cwd, check=True, capture_output=True, text=True).stdout
+    return safegit.run(args, cwd, check=True, capture_output=True, text=True, timeout=safegit.RUN_TIMEOUT).stdout
 
 
 def config_hash(cmd: str, src: str, config_files: List[str]) -> str:
@@ -123,6 +123,14 @@ def _common(p: argparse.ArgumentParser) -> None:
 def _explicit(argv, flag):
     av = list(sys.argv[1:] if argv is None else argv)
     return any(x == flag or x.startswith(flag + "=") for x in av)
+
+
+def _fix_check_notes(res: dict) -> str:
+    """D-Q13 / D-Q5: what fix-check ignored, and which attempt this is (earlier attempts stay in the ledger)."""
+    loc, n = res.get("local_changes_ignored") or [], res.get("attempt")
+    out = (f"notice: {len(loc)} uncommitted local change(s) were ignored; graded the committed branch tip {str(res.get('tip'))[:12]} "
+           f"in a clean checkout: {', '.join(loc[:5])}{' ...' if len(loc) > 5 else ''}\n") if loc else ""
+    return out + (f"attempt: {n} (earlier attempts and reports are kept beside the ledger)\n" if n and n > 1 else "")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -308,7 +316,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     rc.add_argument("--no-default-excludes", action="store_true", help="also analyse Alharazin Security's own output dir and installed skills (normally excluded and listed)")
     asub = sub.add_parser("audit-submit", help="NATIVE AUDIT: validate candidate/notes JSON or markdown on stdin and write it atomically to sdi-drift-out/audit/ (fixed file names, no symlinks, no overwrite without --force). Never runs commands, uses the network, or edits source")
     asub.add_argument("--repo", default=".")
-    asub.add_argument("--kind", required=True, choices=["candidates", "notes", "review"])
+    asub.add_argument("--kind", required=True, choices=["candidates", "notes", "review", "coverage"],
+                      help="coverage: units reviewed, each with reviewed paths, method, reviewer and evidence references (JSON only, E1)")
     asub.add_argument("--format", default="json", choices=["json", "text"],
                       help="input format on stdin: JSON, or the plain-text key:value format (candidates/review only); both produce the identical stored file")
     asub.add_argument("--out-dir", default="sdi-drift-out/audit", help="inside sdi-drift-out/ under the repo (relative), or an absolute directory OUTSIDE the repo that is new, empty or was created by this tool")
@@ -562,7 +571,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
               + f"where it ran: tests {'in ' + sbx_.get('label', '') if sc_.get('tests') else 'on the host (not boxed)'}; "
               + f"scanner {'in the container' if sc_.get('scanner') else 'on the host (not boxed)'}; agent on the host (not boxed)\n"
               + "".join(f"gate failure: {x}\n" for x in res.get("gate_failures", []))
-              + f"ledger: {res['ledger']} (intact: {res['ledger_verified']})")
+              + _fix_check_notes(res) + f"ledger: {res['ledger']} (intact: {res['ledger_verified']})")
         return 0 if res.get("accepted") else 1
 
     if a.mode == "fix-check":
@@ -584,7 +593,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
             return 2
         print(f"verdict: {res['verdict']}\nevidence: {res.get('evidence_label', 'n/a')}; agent: {res['agent_isolation']}\n"
               + "".join(f"gate failure: {x}\n" for x in res.get("gate_failures", []))
-              + f"ledger: {res['ledger']} (intact: {res['ledger_verified']})")
+              + _fix_check_notes(res) + f"ledger: {res['ledger']} (intact: {res['ledger_verified']})")
         return 0 if res.get("accepted") else 1
 
     if a.mode == "eval-benchmark":
@@ -849,8 +858,12 @@ def _main_rest(a, ap) -> int:
         return 0
     if a.mode == "sarif-export":
         from .sarif_export import to_sarif
-        with open(a.findings, encoding="utf-8") as fh:
-            doc = json.load(fh)
+        try:
+            with open(a.findings, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as e:            # D-Q9: truncated, non-UTF-8 or missing input is refused, never a traceback
+            print(f"alharazin-security: sarif-export: cannot read findings {a.findings}: {e}", file=sys.stderr)
+            return 2
         errs = validate_findings(doc)                  # was an undefined name (pre-existing NameError in sarif-export)
         if errs:
             print("invalid findings document:\n  " + "\n  ".join(errs[:20]), file=sys.stderr)
@@ -1011,6 +1024,10 @@ def _main_rest(a, ap) -> int:
         if miss:
             print("FAIL: required tool(s) did not run: " + ", ".join(miss), file=sys.stderr)
             return 3
+        if not any(t["status"] == "ok" for t in doc["tools"]):   # D-Q8: nothing was scanned; an empty result is not a result
+            print("FAIL: no scanner ran successfully (" + ", ".join(f"{t['tool']}={t['status']}" for t in doc["tools"]) + "); nothing was "
+                  "scanned, and missing results are not evidence of no findings. Install a scanner (see `alharazin-security doctor`)", file=sys.stderr)
+            return 3
         if a.fail_on:
             lv = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
             bad = [f for f in doc["findings"] if f["verdict"] != "rejected" and f["severity"] in lv[lv.index(a.fail_on.upper()):]]
@@ -1059,7 +1076,7 @@ def _main_rest(a, ap) -> int:
         else:
             snaps = snapshots_from_git(a.repo, a.rng, a.cmd, a.loc, a.config_file)
         report = analyze(snaps, w)
-    except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as e:
+    except (ValueError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as e:   # incl. a git timeout or GitRefused (D-Q2)
         print(f"alharazin-security: error: {e}", file=sys.stderr)
         return 2
 

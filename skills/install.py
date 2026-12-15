@@ -499,7 +499,7 @@ def gemini_report(home, repo, profile="full", host="gemini"):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n")[0].split()))   # D-Q11: the whole first paragraph
     p.add_argument("--agent", choices=tuple(HOSTS) + ("all",), required=True)
     p.add_argument("--scope", choices=("user", "project"), required=True)
     p.add_argument("--home", default=os.path.expanduser("~"))
@@ -524,8 +524,12 @@ def main(argv=None):
         for d in kept:
             print("kept " + d)
     else:
-        for d in install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
+        done = install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile)
+        for d in done:
             print(("would install " if a.dry_run else "installed ") + d)
+        for _, d in plan(a.agent, a.scope, a.home, a.repo, a.profile):
+            if d not in done:                          # D-Q11: identical copy, left unchanged (exit 0: re-running is idempotent)
+                print("already installed, identical to the packaged copy; nothing to do (--force replaces only a copy that differs): " + d)
     if a.agent == "gemini":
         print("\n".join(GEMINI_NOTICE + tuple(gemini_report(a.home, a.repo, a.profile))))
     elif a.agent == "antigravity":

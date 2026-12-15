@@ -1,4 +1,4 @@
-# Threat model (v0.2)
+# Threat model (0.5.0rc2 candidate; first written for v0.2)
 
 **Assets:** your working tree, credentials and home directory, the repair branch, the scan evidence.
 
@@ -23,3 +23,14 @@ No claim of security is made. SDI weights are a heuristic.
 ## Evidence integrity (Stage 1, unreleased)
 
 `confirmed` findings require an `sdi-evidence/1` record written by the trusted Docker runner into a store outside the repo and re-verified by `alharazin_security.evidence.verify_evidence` (hashes, commit, run, fingerprint, isolation flags, outcome line). Agent-supplied evidence fields are ignored. Does not stop: a privileged actor who can write the store (unsigned records) or read the HMAC key; a test that prints the outcome line without a real violation; weak host Docker isolation. See `docs/adr/0001-trusted-evidence.md`.
+
+## Untrusted target repositories
+
+A repository under audit is treated as hostile data. Description only; no claim of security is made.
+
+- **Repository-controlled git programs.** A target's `.git/config` (and its includes) can name programs that git starts even on a read: `core.fsmonitor`, hooks (including git 2.54 `hook.<name>.command`), filter/diff/merge drivers, `diff.external`. Engine git calls go through `alharazin_security/safegit.py`, and scanner, test and agent children that may start git get its environment: fixed command-scope overrides (`core.fsmonitor=false`, `core.hooksPath=/dev/null`, `protocol.ext.allow=never`, ...) and every driver or config hook named in the repository/worktree scope turned off; `diff`/`log`/`show` add `--no-ext-diff --no-textconv`.
+- **Non-regular files.** Recon, coverage and evidence hashing keep only regular files: a FIFO, socket or device is skipped and recorded (`non-regular-skipped`), so a FIFO named `*.py` no longer blocks a run. Symlinks are skipped; the record names an in-repository target or "points outside repository", never an outside absolute path.
+- **Tests:** `tests/test_untrusted_git_and_fifo.py` (hostile fsmonitor, hooks, config hook, filter and textconv drivers; FIFO with timeout; symlink target).
+- **Residual limits.** The overrides use `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, which need git >= 2.31; `safegit` refuses to run git older than 2.31 or whose version it cannot read (`GitRefused`), and every `safegit.run` call has a 600 s default timeout. A scanner run inside a Docker container does not receive this host environment; that path is not covered by the tests. The repair path's own git calls use a separate trusted context (`repair.run_git`, which does not read the repository configuration).
+
+The safe-git approach is adapted from cloudflare/security-audit-skill@15939b9 `safe-git.cjs` (MIT, Copyright (c) 2025-2026 Cloudflare, Inc.); no upstream code is copied here.

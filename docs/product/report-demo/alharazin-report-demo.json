@@ -7,7 +7,7 @@
   "product": {
     "name": "Alharazin Security",
     "slogan": "Audit. Fix. Verify. Protect.",
-    "version": "0.5.0rc1",
+    "version": "0.5.0rc2",
     "candidate_commit": null
   },
   "assessment": {
@@ -49,6 +49,7 @@
       "by_remediation": {
         "open": 4,
         "approved": 0,
+        "unverified_repair": 0,
         "corrected": 1,
         "accepted_risk": 0,
         "false_positive": 1,
@@ -188,11 +189,11 @@
       "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
       "remediation": {
         "status": "corrected",
-        "approval_scope": "Authorized repair plan abababababababab",
+        "approval_scope": "Repair plan abababababababababababababababababababababababababababababababab; authorization recorded outside the tool",
         "changed_locations": [
           "app/files.py"
         ],
-        "notes": null
+        "notes": "Re-checked with verify-repair in this run: the branch matches the ledgered patch under the authorized plan. Same-user consistency check, not tamper-proof (H-05); human review required."
       },
       "verification": {
         "status": "passed_scoped",
@@ -527,7 +528,7 @@
       },
       {
         "term": "Remediation status",
-        "definition": "What has been done about the finding: open, approved for repair, corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."
+        "definition": "What has been done about the finding: open, approved for repair, unverified repair claim (not accepted by verify-repair), corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."
       },
       {
         "term": "Scoped verification",

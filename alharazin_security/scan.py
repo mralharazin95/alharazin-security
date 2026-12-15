@@ -65,7 +65,8 @@ def iac_inventory(src: str) -> Dict[str, List[str]]:
                 inv["terraform"].append(rel)
             elif low.endswith((".yml", ".yaml")):
                 try:
-                    head = open(os.path.join(root, fn), encoding="utf-8", errors="ignore").read(4000)
+                    with _io.open_regular(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as fh:   # D-Q2: never a FIFO
+                        head = fh.read(4000)
                 except OSError:
                     continue
                 if "apiVersion:" in head and "kind:" in head or "services:" in head:
@@ -99,6 +100,14 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
                     with open(raw, "rb") as fh:
                         _io.nofollow_write(fh.read().decode("utf-8", "replace"), os.path.join(raw_dir, raw_name[:-4] + ".json"))
     findings = deps.enrich(deps.group(findings, make_id), src)
+    for f in findings:   # D-Q12: say direct or transitive where the record is read, and why it has no line; a line is never invented
+        rel = f.evidence.get("relationship") if f.category == "dependencies" else None
+        if rel:
+            f.evidence["dependency_scope"] = rel
+            if not f.line:
+                f.evidence["location_note"] = (f"file-level record: the scanner reports the resolved {rel} package for {f.file}, not a manifest "
+                                               "line, so there is no line number (line 0 means none)")
+                f.message += f" ({rel} dependency; file-level, no manifest line)"
     corroborate(findings)
     if triage_path:
         apply_triage(findings, load_triage(triage_path))

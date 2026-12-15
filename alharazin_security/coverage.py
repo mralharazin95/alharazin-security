@@ -161,6 +161,25 @@ def integrate_analysis(ledger: Dict, arch: Dict) -> Dict:
     return stats
 
 
+def apply_reviewed(ledger: Dict, records: List[Dict]) -> List[str]:
+    """E1: mark the PLANNED units each coverage record names (by `id`, or every unit of a source file by `path`) covered, with the record's
+    reviewed paths, method, reviewer and evidence references. Units in any other status are left as they are. Returns the records that
+    name no unit at all. validate_ledger still decides whether each covered unit is acceptable."""
+    unmatched = []
+    for r in records:
+        hit = [u for u in ledger.get("units", []) if (u["id"] == r["id"] if "id" in r else
+               r["path"] in (u.get("source_ref"), str(u.get("entry_point") or "").partition(":")[0]))]
+        if not hit:
+            unmatched.append(str(r.get("id") or r.get("path")))
+        for u in hit:
+            if u.get("status") == "planned":
+                u.update(status="covered", reviewed_paths=list(r["reviewed_paths"]), verification_method=r["verification_method"],
+                         assigned_reviewer=r["assigned_reviewer"], evidence=list(r["evidence"]))
+                u["limitations"] = (str(u.get("limitations") or "") + " | covered by a submitted coverage record; its evidence references are "
+                                    "the reviewer's and are not verified by the engine").strip(" |")
+    return unmatched
+
+
 def check_against_architecture(ledger: Dict, arch: Dict) -> List[str]:
     """Deterministic: a ledger must contain every unit the architecture derives for its profile (nothing silently dropped) and may not
     claim a unit for an entry point that does not exist. Units for extra scope are allowed only if explicit."""
@@ -255,8 +274,11 @@ def _hash(root: str, rel: str) -> Optional[str]:
     r = os.path.realpath(root)
     if not (full + os.sep).startswith(r + os.sep) or not os.path.isfile(full) or os.path.islink(os.path.join(root, rel)):
         return None
-    with open(full, "rb") as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+    try:
+        with _io.open_regular(full, "rb") as fh:          # D-Q2: a FIFO swapped in after the checks above is refused, never read
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
 
 
 # --- P1 NEW-06: impact-aware revalidation -------------------------------------------------------------------------------------------
@@ -293,7 +315,8 @@ def _py_imports(root: str, rel: str, pyfiles: set) -> Optional[set]:
     dependencies cannot be determined and callers must treat the impact as unbounded."""
     import ast
     try:
-        text = _io.oread(os.path.join(root, rel), encoding="utf-8", errors="replace")
+        with _io.open_regular(os.path.join(root, rel), "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
         tree = ast.parse(text)
     except (OSError, SyntaxError, ValueError, RecursionError):
         return None

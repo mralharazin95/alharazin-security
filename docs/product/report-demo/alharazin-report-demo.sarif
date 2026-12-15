@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Alharazin Security",
-          "version": "0.5.0rc1",
+          "version": "0.5.0rc2",
           "rules": [
             {
               "id": "secrets/CWE-798",
@@ -126,7 +126,7 @@
           "ruleId": "secrets/CWE-798",
           "level": "error",
           "message": {
-            "text": "Hard-coded credential in configuration. Hard-coded credential in configuration."
+            "text": "Hard-coded credential in configuration."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "dd0e6af19bbd9069c29bb46b43465476"
@@ -159,6 +159,7 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "baselineState": "unchanged",
           "locations": [
             {
               "physicalLocation": {
@@ -178,7 +179,7 @@
           "ruleId": "sast/CWE-89",
           "level": "error",
           "message": {
-            "text": "Query built from request data. Query built from request data."
+            "text": "Query built from request data."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "250f99aee057f16ca9021e0007f753dc"
@@ -209,6 +210,7 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "baselineState": "unchanged",
           "locations": [
             {
               "physicalLocation": {
@@ -228,7 +230,7 @@
           "ruleId": "sast/CWE-22",
           "level": "error",
           "message": {
-            "text": "File path built from request data. File path built from request data."
+            "text": "File path built from request data."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "ffa85d017a2633535b8d14aec8324008"
@@ -243,11 +245,11 @@
             "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
             "remediation": {
               "status": "corrected",
-              "approval_scope": "Authorized repair plan abababababababab",
+              "approval_scope": "Repair plan abababababababababababababababababababababababababababababababab; authorization recorded outside the tool",
               "changed_locations": [
                 "app/files.py"
               ],
-              "notes": null
+              "notes": "Re-checked with verify-repair in this run: the branch matches the ledgered patch under the authorized plan. Same-user consistency check, not tamper-proof (H-05); human review required."
             },
             "verification": {
               "status": "passed_scoped",
@@ -276,6 +278,14 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "suppressions": [
+            {
+              "kind": "external",
+              "status": "accepted",
+              "justification": "Re-checked with verify-repair in this run: the branch matches the ledgered patch under the authorized plan. Same-user consistency check, not tamper-proof (H-05); human review required."
+            }
+          ],
+          "baselineState": "absent",
           "locations": [
             {
               "physicalLocation": {
@@ -295,7 +305,7 @@
           "ruleId": "sast/CWE-79",
           "level": "warning",
           "message": {
-            "text": "Order note rendered without escaping. Order note rendered without escaping."
+            "text": "Order note rendered without escaping."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "91639edb3d6129b8dc6713dbc6055361"
@@ -326,6 +336,7 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "baselineState": "new",
           "locations": [
             {
               "physicalLocation": {
@@ -345,7 +356,7 @@
           "ruleId": "sast/CWE-330",
           "level": "note",
           "message": {
-            "text": "Non-cryptographic random used for a reset code. Non-cryptographic random used for a reset code."
+            "text": "Non-cryptographic random used for a reset code."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "1da4957c3aca55e43f6403ddb8959d5a"
@@ -376,6 +387,7 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "baselineState": "new",
           "locations": [
             {
               "physicalLocation": {
@@ -395,7 +407,7 @@
           "ruleId": "sast/CWE-1104",
           "level": "note",
           "message": {
-            "text": "Unpinned dependency. Unpinned dependency."
+            "text": "Unpinned dependency."
           },
           "partialFingerprints": {
             "alharazinFindingId/v1": "346ea492f24e03600e0ebb8f56dd13de"
@@ -426,6 +438,14 @@
             "report_id": "0f6c2a51-6a7e-4d0b-9a35-2f1d3c4b5a69",
             "data_class": "demonstration"
           },
+          "suppressions": [
+            {
+              "kind": "external",
+              "status": "accepted",
+              "justification": "Rejected by triage: pinned by the lock file"
+            }
+          ],
+          "baselineState": "new",
           "locations": [
             {
               "physicalLocation": {
@@ -462,6 +482,7 @@
           "by_remediation": {
             "open": 4,
             "approved": 0,
+            "unverified_repair": 0,
             "corrected": 1,
             "accepted_risk": 0,
             "false_positive": 1,

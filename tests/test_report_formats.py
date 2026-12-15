@@ -167,8 +167,13 @@ def verified(doc):
     return F.VerifiedDoc._mint(doc, F._MINT)
 
 
+# Test double for a fix-check report that verify-repair accepted in this process (G3: without it, an accepted repair is an unverified claim)
+VERIFIED_FIX = {"ok": True, "mode": "fix-check", "checks": []}
+
+
 def fixture_model(lang="en", demo=False, iso="os-sandbox", **kw):
     cur, base, fix, ledger = docs(demo)
+    kw.setdefault("fix_verification", VERIFIED_FIX)
     cur["findings"][1].update(verdict="confirmed", evidence={"evidence_status": "verified", "evidence_id": "EV-0001-fixture"})
     return RM.build_model(verified(cur), baseline_doc=base, fix_report=fix, coverage_ledger=ledger, demo=demo, lang=lang,
                           project_name="Orchard Lane Bakery (fictional)" if demo else "Fixture project", isolation_mode=iso,
@@ -585,6 +590,7 @@ def accept_docs():
 class AcceptanceDefects(unittest.TestCase):
     def build(self, after=None, before=None, fix=None, **kw):
         b, a, x = accept_docs()
+        kw.setdefault("fix_verification", VERIFIED_FIX)      # G3: these tests are about matching, with a verified repair
         return RM.build_model(after or a, baseline_doc=before or b, fix_report=fix or x, report_id=RID, generated_at=GEN, **kw)
 
     def test_d1_accepted_repair_of_absent_baseline_finding_is_reported(self):

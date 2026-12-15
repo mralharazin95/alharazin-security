@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0rc2 — release candidate, not released (NO-GO)
+- Version identifier changed from `0.5.0rc1` to `0.5.0rc2` (PEP 440) / `0.5.0-rc.2` (SemVer plugin manifests). 0.5.0rc1 (c3d3a09, ac68816)
+  is preserved unchanged; this candidate starts from d226f0e (Cloudflare 15939b9 parity corrections D-Q1..D-Q4, D-Q6, D-Q14, G1, G2)
+  and adds the finite-completion corrections listed in the commits that follow. Not released, not merged, not published;
+  human review required.
+
 ## 0.5.0rc1 — release candidate, not released
 - Version identifier changed from 0.4.0 to the release candidate `0.5.0rc1` (PEP 440: `pyproject.toml`, `__version__`, `--version`,
   `doctor` engine_version, report `product.version`, audit tool version) and `0.5.0-rc.1` (SemVer: `.claude-plugin/plugin.json`,

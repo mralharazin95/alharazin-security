@@ -94,7 +94,7 @@ class ConversationalFlow(unittest.TestCase):
 
     def test_report_step_with_formats_language_and_sdi_before_after(self):
         t = skill("alharazin-security")
-        self.assertRegex(t, r"`alharazin-security report --findings \S+ --baseline \S+ --fix-report \S+ --repo \. --host-platform <[^>]+> --out <report dir> "
+        self.assertRegex(t, r"`alharazin-security report --findings \S+ --baseline \S+ --fix-report \S+ --plan-sha256 <[^>]+> --repo \. --host-platform <[^>]+> --out <report dir> "
                             r"--formats html,pdf,md,json,sarif --lang en`")
         self.assertIn("`--lang ar` when the user writes in Arabic", t)
         self.assertIn("Security Drift Index before and after", t)

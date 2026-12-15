@@ -1050,9 +1050,20 @@ def scan_gates(base: Snapshot, cur: Snapshot, targets: Set[str]) -> List[str]:
 
 # ---------------------------------------------------------------- ledger
 class Ledger:
-    def __init__(self, path: str, key: Optional[bytes] = None):
+    def __init__(self, path: str, key: Optional[bytes] = None, append: bool = False):
         self.path, self.prev, self.key = path, "0" * 64, key
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if append and os.path.isfile(path) and os.path.getsize(path):
+            # D-Q5: earlier attempts stay in the file and the chain continues from their last entry. A chain that no longer verifies is
+            # moved aside (kept, never extended) and a new chain starts. Same-user check (H-05), not tamper-proof.
+            try:
+                ok = verify_ledger(path, key)
+            except (ValueError, KeyError, TypeError):
+                ok = False
+            if ok:
+                self.prev = json.loads(list(_io.olines(path, encoding="utf-8"))[-1])["hash"]
+                return
+            os.replace(path, _free_name(path + ".unverified"))
         open(path, "w").close()
 
     def add(self, entry: dict) -> dict:
@@ -1064,6 +1075,16 @@ class Ledger:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
         self.prev = entry["hash"]                        # only once the entry is on disk (a failed write never advances the chain)
         return entry
+
+
+def _free_name(path: str) -> str:
+    """`path`, or `path` with -2, -3 ... before the extension when it exists: an earlier evidence file is never overwritten."""
+    stem, ext = os.path.splitext(path)
+    n, out = 1, path
+    while os.path.lexists(out):
+        n += 1
+        out = f"{stem}-{n}{ext}"
+    return out
 
 
 def verify_ledger(path: str, key: Optional[bytes] = None) -> bool:
@@ -1597,10 +1618,22 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
     w = cfg.weights or Weights()
     out_dir = os.path.join(os.path.abspath(cfg.out_dir), "fix-check")
     os.makedirs(out_dir, exist_ok=True)
+    # D-Q5: the ledger is append-only across attempts; each attempt starts with a fix_check_start record numbered `attempt`
+    ledger = Ledger(os.path.join(out_dir, "ledger.jsonl"), cfg.evidence_key, append=True)
+    attempt = 1 + sum(json.loads(ln).get("event") == "fix_check_start" for ln in _io.olines(ledger.path, encoding="utf-8"))
     stale = os.path.join(out_dir, "fix-check-report.json")
     if os.path.exists(stale):
-        os.remove(stale)  # never leave a previous run's report behind to be misread as this run's
-    ledger = Ledger(os.path.join(out_dir, "ledger.jsonl"), cfg.evidence_key)
+        # the previous attempt's report is kept as fix-check-report.<its attempt>.json, never left to be misread as this run's
+        try:
+            n = int(_io.jload(stale, encoding="utf-8").get("attempt") or attempt - 1)
+        except (ValueError, TypeError, AttributeError, OSError):
+            n = attempt - 1
+        os.replace(stale, _free_name(os.path.join(out_dir, f"fix-check-report.{n}.json")))
+    from .fixplan import _dirty, _rel_out
+    try:
+        local = _dirty(repo, _rel_out(repo, cfg.out_dir))   # D-Q13: grading uses the committed tip in a clean checkout; say what was ignored
+    except RuntimeError:
+        local = []
     protect = DEFAULT_PROTECT + cfg.protect + cfg.security_test_files
     if cfg.sandbox_scope not in ("tests", "all"):
         raise ValueError("sandbox_scope must be 'tests' or 'all'")
@@ -1611,11 +1644,11 @@ def fix_check(cfg: FixConfig, base: str, branch: str, only: Optional[List[str]] 
     ssb = sb if (cfg.sandbox_scope == "all" and sb.effective == "docker") else None
     scope = {"tests": sb.effective == "docker", "scanner": ssb is not None, "agent": False, "agent_network": "host (unboxed)"}
     result = {"mode": "fix-check", "base": base_sha, "branch": branch, "tip": tip, "agent_isolation": host_agent_isolation(external=True),
-              "plan_sha256": plan_sha256 if plan is not None else None,
+              "plan_sha256": plan_sha256 if plan is not None else None, "attempt": attempt, "local_changes_ignored": local,
               "gate_settings": "from the authorized plan (strict, not relaxable)" if plan is not None else "from command-line flags (no frozen plan)",
               "sandbox": {"requested": sb.requested, "effective": sb.effective, "label": sb.label(), "reason": sb.reason,
                           "scope_requested": cfg.sandbox_scope, "scope": scope}}
-    ledger.add({"event": "fix_check_start", "base": base_sha, "tip": tip, "branch": branch, "agent_isolation": host_agent_isolation(external=True),
+    ledger.add({"event": "fix_check_start", "attempt": attempt, "base": base_sha, "tip": tip, "branch": branch, "agent_isolation": host_agent_isolation(external=True),
                 "plan_sha256": plan_sha256 if plan is not None else None,
                 "sandbox": sb.label(), "boxed": scope})
     with tempfile.TemporaryDirectory() as tmp:

@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from alharazin_security import _io, core, reportmodel as RM, reportrender as RR, repairverify as V  # noqa: E402
 from alharazin_security.cli import main  # noqa: E402
-from test_report_formats import GEN, RID, accept_docs, fdoc, fnd  # noqa: E402  (functions only: no TestCase is re-run here)
+from test_report_formats import GEN, RID, VERIFIED_FIX, accept_docs, fdoc, fnd  # noqa: E402  (functions only: no TestCase is re-run here)
 import test_acceptance_defects as TAD  # noqa: E402  (module import: its TestCases are not re-run here)
 from test_verify_binding import git, ledger  # noqa: E402
 
@@ -32,6 +32,7 @@ def bound_docs():
 
 class DQ1RepairBoundToFindings(unittest.TestCase):
     def build(self, findings, baseline=None, fix=None, **kw):
+        kw.setdefault("fix_verification", VERIFIED_FIX)      # G3: binding is tested with a verified repair
         return RM.build_model(findings, baseline_doc=baseline, fix_report=fix, report_id=RID, generated_at=GEN, **kw)
 
     def test_pre_patch_findings_are_not_marked_corrected(self):

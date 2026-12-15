@@ -110,6 +110,10 @@ needs their explicit go-ahead).
    Never reject because a finding is low severity, and never reject a dependency advisory only because reachability is unknown. Write all
    reviews in the review text format to `OUT/reviews.txt`, submit once with `audit-submit --kind review --format text --input OUT/reviews.txt`,
    then run `audit-report` again. Rejected findings stay in findings.json with their reason; nothing is deleted.
+7b. Coverage record (only for units you actually read): write JSON `{"units": [{"path": "<repo-relative file>", "reviewed_paths": [...],
+   "verification_method": "...", "assigned_reviewer": "...", "evidence": ["<file:line or command>"]}]}` (or `"id"` from coverage-ledger.json)
+   to `OUT/coverage.json`, submit with `audit-submit --kind coverage --input OUT/coverage.json`, then run `audit-report` again. A unit with no
+   evidence stays planned and the run stays partial; never list a file you did not read. The engine records the references, it does not check them.
 8. Coverage and limitations: read `sdi-drift-out/audit/REPORT.md` and `NEEDS-VALIDATION.md` and tell the user what was and was not covered,
    which inputs were missing, and that every candidate still needs validation.
 

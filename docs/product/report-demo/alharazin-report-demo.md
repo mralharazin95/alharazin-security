@@ -22,7 +22,7 @@
 |---|---|
 | Total findings | 6 |
 | Corrected (scoped) | 1 |
-| Unresolved (open or approved for repair) | 4 |
+| Unresolved (open, approved for repair or unverified repair claim) | 4 |
 | False positives | 1 |
 | Confirmed (documented evidence) | 1 |
 | Assessment completeness | **Partial** — Areas with no successful scanner: dependencies. |
@@ -87,6 +87,7 @@ This report covers the authorized scope listed under Assessment scope. 6 finding
 |---|---|
 | Open | 4 |
 | Approved for repair | 0 |
+| Unverified repair claim | 0 |
 | Corrected (scoped) | 1 |
 | Accepted risk | 0 |
 | False positive | 1 |
@@ -141,7 +142,7 @@ This report covers the authorized scope listed under Assessment scope. 6 finding
 - **Severity:** High
 - **Confidence:** Needs validation
 - **Evidence status:** Missing
-- **Remediation status:** Corrected (scoped) — Authorized repair plan abababababababab
+- **Remediation status:** Corrected (scoped) — Repair plan abababababababababababababababababababababababababababababababab; authorization recorded outside the tool — Re-checked with verify-repair in this run: the branch matches the ledgered patch under the authorized plan. Same-user consistency check, not tamper-proof (H-05); human review required.
 - **Scoped verification:** Passed (scoped)
 - **Verification scope:** REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required. Absent under scanner semgrep 1.99.0 ruleset r1, tests passing, human review required.
 - **Category:** sast · **CWE:** `CWE-22`
@@ -220,6 +221,7 @@ This report covers the authorized scope listed under Assessment scope. 6 finding
 |---|---|
 | Open | 4 |
 | Approved for repair | 0 |
+| Unverified repair claim | 0 |
 | Corrected (scoped) | 1 |
 | Accepted risk | 0 |
 | False positive | 1 |
@@ -228,7 +230,7 @@ This report covers the authorized scope listed under Assessment scope. 6 finding
 
 | ID | Status | Approval scope | Changed locations |
 |---|---|---|---|
-| `f6path0006` | Corrected (scoped) | Authorized repair plan abababababababab | `app/files.py` |
+| `f6path0006` | Corrected (scoped) | Repair plan abababababababababababababababababababababababababababababababab; authorization recorded outside the tool | `app/files.py` |
 | `f5info0005` | False positive | none | none |
 
 ## 7. Verification
@@ -372,7 +374,7 @@ Findings come from the scanners and reviews listed under Coverage. Scanner outpu
 
 - **Severity:** How harmful the weakness could be if exploitable; separate from confidence.
 - **Confidence:** How strongly the finding is supported. Confirmed requires a documented evidence record. Not rated: confidence was not assessed (hardening notes and findings rejected by triage).
-- **Remediation status:** What has been done about the finding: open, approved for repair, corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence.
+- **Remediation status:** What has been done about the finding: open, approved for repair, unverified repair claim (not accepted by verify-repair), corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence.
 - **Scoped verification:** The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a project-wide verdict.
 - **Repair gate:** Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict.
 - **Absent under scanner:** The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone.

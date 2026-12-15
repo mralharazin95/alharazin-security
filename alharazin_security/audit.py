@@ -10,6 +10,8 @@ import re
 import stat
 from typing import Dict, List, Optional, Tuple
 
+from . import _io
+
 ARCH_SCHEMA = "sdi-architecture/1"
 LEDGER_SCHEMA = "sdi-coverage-ledger/1"
 STATUSES = ("planned", "in_progress", "covered", "candidate", "blocked", "deferred", "out_of_scope")
@@ -163,7 +165,7 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
         p = os.path.join(root, name)
         if os.path.isfile(p) and not os.path.islink(p):
             try:
-                with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                with _io.open_regular(p, "r", encoding="utf-8", errors="replace") as fh:
                     rules = sum(1 for ln in fh if ln.strip() and not ln.lstrip().startswith("#"))
             except OSError:
                 rules = -1
@@ -181,7 +183,7 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
         noisy = any(seg in rel.split("/") for seg in ("tests", "test", "docs", "examples", "fixtures", "benchmarks", "data"))
         if (ext in LANGS or rel.endswith(".html")) and not noisy:  # keyword hits in tests, docs and data are not architecture
             try:
-                with open(os.path.join(root, rel), "r", encoding="utf-8", errors="ignore") as fh:
+                with _io.open_regular(os.path.join(root, rel), "r", encoding="utf-8", errors="ignore") as fh:   # D-Q2: no FIFO swapped in after _walk
                     text = fh.read(200000)
             except OSError:
                 continue

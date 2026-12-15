@@ -12,9 +12,14 @@ agent child that may start git itself (semgrep lists files with git), gets its e
     followed), each turned off: driver command "" (an empty filter does not run; an empty diff/merge command makes git fail, never run
     anything), filter.<name>.required=false, hook.<name>.enabled=false. Drivers of the global and system configuration are the user's.
 `argv()` adds --no-ext-diff --no-textconv --no-color to diff, log and show, so the engine's own diffs neither run nor need a driver.
+An older git ignores GIT_CONFIG_COUNT, so `env()` refuses below 2.31 (GitRefused); `run()` has a default timeout.
+Not covered: a child boxed in Docker (repair `--sandbox`) gets only the docker client environment; a git inside the image reads the
+repository configuration of the mounted tree. That run is contained by the box (no network, scanner tree read-only, non-root user), not by
+these overrides.
 Approach adapted from cloudflare/security-audit-skill@15939b9 safe-git.cjs (MIT)."""
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -30,6 +35,8 @@ _OFF = {"filter": (("clean", ""), ("smudge", ""), ("process", ""), ("required", 
         "merge": (("driver", ""),), "hook": (("enabled", "false"),)}
 _NO_DRIVERS = ["--no-ext-diff", "--no-textconv", "--no-color"]
 LIST_TIMEOUT = 30                                       # an include.path naming a FIFO blocks git: refuse instead of hanging
+RUN_TIMEOUT = 600                                       # default for run(): a git call never waits forever
+MIN_GIT = (2, 31)                                       # GIT_CONFIG_COUNT
 
 
 class GitRefused(subprocess.SubprocessError):
@@ -72,8 +79,28 @@ def _repo_overrides(cwd: str, env: Dict[str, str]) -> List[tuple]:
     return out
 
 
+@functools.lru_cache(maxsize=None)
+def _git_version() -> Optional[tuple]:
+    """(major, minor) of the git on PATH; None when there is no git (then nothing can read a repository configuration); (0, 0) when git
+    runs but its version cannot be read."""
+    try:
+        r = subprocess.run(["git", "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=LIST_TIMEOUT)
+    except OSError:
+        return None
+    except subprocess.SubprocessError:
+        return (0, 0)
+    m = re.search(r"(\d+)\.(\d+)", r.stdout or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
 def env(cwd: Optional[str] = None, base: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
-    """Environment for git, or for a child that may run git, in `cwd` (base: os.environ). Without `cwd` only the fixed overrides apply."""
+    """Environment for git, or for a child that may run git, in `cwd` (base: os.environ). Without `cwd` only the fixed overrides apply.
+    Raises GitRefused when the git on PATH is older than 2.31: it would ignore every override below."""
+    v = _git_version()
+    if v is not None and v < MIN_GIT:
+        raise GitRefused(f"git {'.'.join(map(str, v)) if v != (0, 0) else '(version unreadable)'} is older than 2.31: it ignores "
+                         "GIT_CONFIG_COUNT, so the programs a repository configuration names (hooks, fsmonitor, filter and diff drivers) "
+                         "cannot be turned off; refusing to run git or a child that may run git. Install git 2.31 or newer")
     e = {k: v for k, v in (os.environ if base is None else base).items() if k not in _DROP_ENV}
     e.update(FIXED_ENV)
     _add(e, FIXED)
@@ -93,6 +120,7 @@ def argv(args: List[str]) -> List[str]:
 
 
 def run(args: List[str], cwd: str, base_env: Optional[Mapping[str, str]] = None, **kw) -> subprocess.CompletedProcess:
-    """subprocess.run of git `args` in `cwd` with the overrides above (stdin defaults to /dev/null)."""
+    """subprocess.run of git `args` in `cwd` with the overrides above (stdin defaults to /dev/null, timeout to RUN_TIMEOUT)."""
     kw.setdefault("stdin", subprocess.DEVNULL)
+    kw.setdefault("timeout", RUN_TIMEOUT)
     return subprocess.run(argv(args), cwd=cwd, env=env(cwd, base_env), **kw)

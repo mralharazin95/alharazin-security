@@ -20,6 +20,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import secrets
 from typing import Dict, List, Optional
 
@@ -311,6 +312,9 @@ def load_plan(path: str, expect_sha: Optional[str] = None) -> (Dict, str):
     fix-check --plan) needs that fingerprint; a plan is never used unchecked."""
     if not expect_sha:
         raise RuntimeError("--plan-sha256 is required with --plan: give the plan fingerprint the user authorized (shown by fix-plan)")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", expect_sha):   # D-Q10: an abbreviated value is not a changed plan
+        raise RuntimeError(f"--plan-sha256 must be the full 64-hex plan fingerprint shown by fix-plan (got {len(expect_sha)} characters); "
+                           "abbreviated fingerprints are not accepted")
     with open(path, "rb") as fh:
         data = fh.read()
     got = _sha_bytes(data)

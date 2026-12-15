@@ -14,6 +14,11 @@ _SECSEV = {"CRITICAL": "9.5", "HIGH": "8.0", "MEDIUM": "5.5", "LOW": "3.0", "INF
 
 
 
+def suppression(justification: str) -> dict:
+    """A SARIF suppression for a finding closed outside the scanner (triage rejection, scoped repair); shared with the report's SARIF."""
+    return {"kind": "external", "status": "accepted", "justification": justification}
+
+
 def _kind(f) -> str:
     ev = f.get("evidence")
     return ev.get("kind", "vulnerability") if isinstance(ev, dict) else "vulnerability"
@@ -62,7 +67,7 @@ def to_sarif(doc: Dict) -> Dict:
                                   "corroborated_by": f.get("corroborated_by", []),
                                   "kind": _kind(f)}}
             if f["verdict"] == "rejected":
-                res["suppressions"] = [{"kind": "external", "status": "accepted", "justification": f.get("triage_reason", "")}]
+                res["suppressions"] = [suppression(f.get("triage_reason", ""))]
             results.append(res)
         inv = {"executionSuccessful": ok,
                "properties": {"sdi_status": t.get("status"), "note": t.get("note", ""), "sdi_ruleset_hash": t.get("ruleset_hash", ""),
