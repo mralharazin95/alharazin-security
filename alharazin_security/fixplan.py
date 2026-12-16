@@ -104,6 +104,8 @@ def _dirty(repo: str, out_rel: Optional[str]) -> List[str]:
             continue
         if own and ln.startswith("?? ") and p.startswith(OWN_OUT + "/"):   # untracked only: a tracked file changed there still refuses
             continue
+        if _io.is_host_local_settings(ln):               # C7-O1: Claude Code's untracked per-user permission file is not a project change
+            continue
         paths.append(p)
     return paths
 

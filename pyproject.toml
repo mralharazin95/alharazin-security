@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "alharazin-security"
-version = "0.5.0rc3"
+version = "0.5.0rc4"
 description = "Alharazin Security (formerly SDI-Drift): AI-Native Security for Modern Software. Audit. Fix. Verify. Protect."
 readme = "README.md"
 license = { text = "MIT" }

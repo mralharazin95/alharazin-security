@@ -1151,7 +1151,8 @@ def fix(cfg: FixConfig) -> dict:
     refuse_submodules(repo, head)                      # before any status/diff: git would start a child git inside a submodule
     if any(e.startswith("160000 ") for e in gitz(["ls-files", "-s", "-z"], repo)):
         raise RuntimeError("the index contains a submodule; repair and verification do not support submodules")
-    if git(["status", "--porcelain"], repo).strip():
+    if [ln for ln in git(["status", "--porcelain", "--untracked-files=all"], repo).splitlines()
+            if ln.strip() and not _io.is_host_local_settings(ln)]:   # C7-O1: Claude Code's untracked per-user settings file is not a change
         raise RuntimeError("working tree is not clean; commit or stash first (the tool never touches your tree, but the baseline must be a commit)")
     since = git(["rev-parse", "--verify", "--end-of-options", cfg.since + "^{commit}"], repo).strip() if cfg.since else None
     if since:

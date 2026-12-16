@@ -125,3 +125,17 @@ def open_beneath(path, flags=None):
         return os.open(parts[-1], flags | nf, dir_fd=dfd)
     finally:
         os.close(dfd)
+
+
+HOST_LOCAL_SETTINGS = ".claude/settings.local.json"
+
+
+def is_host_local_settings(status_entry: str) -> bool:
+    """True only for an UNTRACKED `.claude/settings.local.json` (git porcelain v1 entry `?? <path>`, at the root or in a subfolder).
+    Claude Code writes this per-user permission file into the project whenever the user picks "always allow"; it is not project
+    source, and the trusted git context (no global excludes) would otherwise count it as an uncommitted change, so fix-plan,
+    fix-start and the clean-tree checks refused and an after-scan was marked dirty (C7-O1). A tracked or modified copy still counts."""
+    if not status_entry.startswith("?? "):
+        return False
+    p = status_entry[3:].strip()
+    return p == HOST_LOCAL_SETTINGS or p.endswith("/" + HOST_LOCAL_SETTINGS)

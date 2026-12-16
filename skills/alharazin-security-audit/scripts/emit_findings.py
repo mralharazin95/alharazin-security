@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 SCHEMA = "sdi-findings/1"
 TOOL = "sdi-drift-audit"
-VERSION = "0.5.0rc3"  # keep equal to alharazin_security.__version__ (standalone skill script: no package import; tests/test_round6_skill_first.py checks)
+VERSION = "0.5.0rc4"  # keep equal to alharazin_security.__version__ (standalone skill script: no package import; tests/test_round6_skill_first.py checks)
 
 _HASHED_NAME = re.compile(r"([._-])[0-9a-fA-F]{8,}(?=(\.[A-Za-z0-9]+)+$)")
 

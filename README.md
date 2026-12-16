@@ -35,7 +35,7 @@ pip install git+https://github.com/mralharazin95/alharazin-security
 python -m alharazin_security --help
 ```
 
-## Status and current restrictions (0.5.0rc3, candidate)
+## Status and current restrictions (0.5.0rc4, candidate)
 
 Release decision: **NO-GO**; see [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -320,7 +320,7 @@ alharazin-security fix --since main~5 \
 
 ملاحظات أمان: الوكيل الذي تصله بالأداة يعمل بصلاحياتك، فشغّل الوكلاء غير الموثوقين داخل حاوية أو جهاز افتراضي دون شبكة. أما أوامر الاختبار فيمكن عزلها بالحاويات عبر `--sandbox` (انظر أعلاه)، والتقرير يوضح دائما ما إذا جرى ذلك. `alharazin-security` ليست بيئة معزولة بذاتها. السلسلة المترابطة بالبصمات تكشف التلف العرضي والتعديل الجزئي فقط. وهي غير موقعة رقميا، فيستطيع أي شخص إعادة كتابة الملف كله، فاحتفظ بنسخة في CI إن احتجت دليلا أقوى. للتجربة السريعة بفاحص بسيط ووكيل مبرمج مسبقا: `python examples/run_demo.py`.
 
-### الحالة والقيود الحالية (0.5.0rc3، إصدار مرشح)
+### الحالة والقيود الحالية (0.5.0rc4، إصدار مرشح)
 
 قرار الإصدار: **غير جاهز للإصدار (NO-GO)**؛ انظر [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) و[THREAT_MODEL.md](THREAT_MODEL.md).
 

@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 
 from . import audit as A
+from ._io import is_host_local_settings
 from . import coverage as COV
 from . import orchestrate as O
 from . import passes as P
@@ -203,7 +204,7 @@ def _require_tree_is(repo: str, head: str, changed: List[str], out_rel: str = ""
     # round-2 review N-04: packets also carry unchanged files (imports, callers, config), so the WHOLE tree must be the commit, not only
     # the changed files; the orchestrator's own output folder is the only exception
     st = [e for e in R.gitz(["status", "--porcelain", "-z", "--untracked-files=all"], repo)
-          if len(e) > 3 and not e[3:].startswith(("sdi-drift-out/", ".alharazin-out/")) and not (out_rel and (e[3:] == out_rel or e[3:].startswith(out_rel + "/")))]
+          if len(e) > 3 and not e[3:].startswith(("sdi-drift-out/", ".alharazin-out/")) and not is_host_local_settings(e) and not (out_rel and (e[3:] == out_rel or e[3:].startswith(out_rel + "/")))]
     if st:
         raise ValueError(f"the working tree has uncommitted or untracked changes ({len(st)}); commit or stash them so the review matches --head")
 

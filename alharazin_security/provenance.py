@@ -51,7 +51,8 @@ def git_head(repo: str) -> Tuple[str, Optional[bool]]:
                   ":(exclude)sdi-drift-out"], top.stdout.strip(), 30)
         if s.returncode != 0:
             return sha, None
-        return sha, bool(s.stdout)
+        from ._io import is_host_local_settings
+        return sha, any(e and not is_host_local_settings(e) for e in s.stdout.split("\0"))   # C7-O1: untracked host settings file
     except (OSError, subprocess.SubprocessError):
         return "", None
 

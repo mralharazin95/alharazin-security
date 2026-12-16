@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0rc4 — release candidate, not released (NO-GO)
+- C7-O1 (found in the owner's C7 run on 0.5.0rc3): Claude Code writes an untracked `.claude/settings.local.json` into the project when
+  the user picks "always allow". The trusted git context does not read the user's global excludes, so the file counted as an
+  uncommitted change: fix-plan and fix-start refused, and an after-scan was marked dirty so the report could not bind the repair
+  (shown as "not applicable"). Only an UNTRACKED file at exactly that path (root or subfolder) is now ignored by the clean-tree checks
+  (fix-plan/fix-start/fix-check notice, fix mode, differential review) and by the scan's dirty marker. A tracked or modified copy,
+  a look-alike name and any other untracked file still count. Tests: `tests/test_rc4_host_settings.py`.
+- Version `0.5.0rc4` / `0.5.0-rc.4`. Base 0.5.0rc3 (d276817), preserved unchanged. No other change.
+
 ## 0.5.0rc3 — release candidate, not released (NO-GO)
 - RC2-H1: the report redactor no longer splits an IP-literal hostname (IPv4 or IPv6) into labels, and adds a hostname's first label
   only when it contains a letter. Before, a DHCP-provided hostname such as `192.168.1.107` made "192" a local identifier, and the leak
