@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import datetime
 import getpass
+import ipaddress
 import json
 import os
 import re
@@ -330,6 +331,21 @@ def _secret_patterns():
     return pats
 
 
+def _host_identifiers(host: str) -> set:
+    """The hostname is always an identifier, whole. Its first label is added only for a DNS name and only if it has a letter: an IP
+    literal (v4 or v6, e.g. a DHCP-provided name) is kept whole but never split, so "192" from 192.168.1.107 cannot match ordinary
+    report numbers (RC2-H1)."""
+    if not host:
+        return set()
+    try:
+        ipaddress.ip_address(host.split("%", 1)[0])
+        return {host}
+    except ValueError:
+        pass
+    first = host.split(".")[0]
+    return {host} | ({first} if re.search(r"[A-Za-z]", first) else set())
+
+
 class Redactor:
     """Scrubs credential values, absolute local paths, the local username and hostname, e-mail addresses and international phone numbers
     from every string. `identifiers` adds names to treat like the username (tests use synthetic ones). `leaks` re-checks rendered output."""
@@ -340,8 +356,7 @@ class Redactor:
             ids.add(getpass.getuser())
         except (KeyError, OSError):  # no passwd entry (containers): nothing to add
             pass
-        host = socket.gethostname()
-        ids |= {host, host.split(".")[0]}
+        ids |= _host_identifiers(socket.gethostname())
         self.ids = sorted((i for i in ids if len(i) >= 3), key=len, reverse=True)
         self.homes = sorted({p for p in (os.path.expanduser("~"), os.path.realpath(os.path.expanduser("~"))) if len(p) > 1}, key=len, reverse=True)
         self.secrets = _secret_patterns()

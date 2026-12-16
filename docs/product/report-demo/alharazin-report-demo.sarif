@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Alharazin Security",
-          "version": "0.5.0rc2",
+          "version": "0.5.0rc3",
           "rules": [
             {
               "id": "secrets/CWE-798",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0rc3 — release candidate, not released (NO-GO)
+- RC2-H1: the report redactor no longer splits an IP-literal hostname (IPv4 or IPv6) into labels, and adds a hostname's first label
+  only when it contains a letter. Before, a DHCP-provided hostname such as `192.168.1.107` made "192" a local identifier, and the leak
+  check refused the PDF (fail-closed, no leak). The full hostname is still redacted and still refused if it appears unredacted.
+  Regression tests: `tests/test_rc3_hostname_redaction.py` (regular, IPv4, IPv6, numeric-label hostnames; numeric report content).
+- Version `0.5.0rc3` / `0.5.0-rc.3`. Base 0.5.0rc2 (5107128), preserved unchanged. No other change.
+
 ## 0.5.0rc2 — release candidate, not released (NO-GO)
 - Version identifier changed from `0.5.0rc1` to `0.5.0rc2` (PEP 440) / `0.5.0-rc.2` (SemVer plugin manifests). 0.5.0rc1 (c3d3a09, ac68816)
   is preserved unchanged; this candidate starts from d226f0e (Cloudflare 15939b9 parity corrections D-Q1..D-Q4, D-Q6, D-Q14, G1, G2)
