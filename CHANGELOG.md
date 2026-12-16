@@ -6,7 +6,8 @@
   uncommitted change: fix-plan and fix-start refused, and an after-scan was marked dirty so the report could not bind the repair
   (shown as "not applicable"). Only an UNTRACKED file at exactly that path (root or subfolder) is now ignored by the clean-tree checks
   (fix-plan/fix-start/fix-check notice, fix mode, differential review) and by the scan's dirty marker. A tracked or modified copy,
-  a look-alike name and any other untracked file still count. Tests: `tests/test_rc4_host_settings.py`.
+  a look-alike name and any other untracked file still count. `fix-commit` never commits a newly added copy of that file (it stays
+  untracked); a tracked copy that changed is still committed and judged. Tests: `tests/test_rc4_host_settings.py`.
 - Version `0.5.0rc4` / `0.5.0-rc.4`. Base 0.5.0rc3 (d276817), preserved unchanged. No other change.
 
 ## 0.5.0rc3 — release candidate, not released (NO-GO)

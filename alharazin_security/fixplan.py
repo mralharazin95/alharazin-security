@@ -415,6 +415,9 @@ def fix_commit(plan_path: str, message: str, expect_sha: Optional[str] = None) -
         _git(repo, "reset", "-q", "--", out_rel, check=False)
     if _own_out(repo):                                 # D11: the tool's own output root is never part of the patch either
         _git(repo, "reset", "-q", "--", OWN_OUT, check=False)
+    for path in _git(repo, "diff", "--cached", "--name-only", "--diff-filter=A", "-z").split("\0"):
+        if path and _io.is_host_local_settings("?? " + path):   # C7-O1: a NEWLY added host settings file (untracked before) is never
+            _git(repo, "reset", "-q", "--", path, check=False)   # committed; a tracked copy that changed stays staged and is judged
     _refuse_index_flags(repo)                          # flags set by the staging step itself would hide bytes from the commit
     if not _git(repo, "diff", "--cached", "--name-only").strip():
         raise RuntimeError("nothing to commit: no changes outside the output directory")

@@ -5,7 +5,10 @@ name) still counts, so the clean-tree gates are not weakened."""
 import os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
 from alharazin_security import _io, fixplan, provenance, repair, unitreview
+import test_fix_check as TFC  # noqa: E402
+import test_rc2_evidence as T2  # noqa: E402  (module import: its TestCases are not re-run here)
 
 SETTINGS = '{"permissions": {"allow": ["Bash(git *)"]}}\n'
 
@@ -79,6 +82,31 @@ class InRepo(unittest.TestCase):
         write(self.repo, ".claude/settings.local.json.bak", SETTINGS)
         self.assertEqual(provenance.git_head(self.repo)[1], True)
         self.assertIn(".claude/settings.local.json.bak", fixplan._dirty(self.repo, None))
+
+
+class PlanFlowWithSettingsFile(T2._Plan):
+    """The whole plan flow with Claude Code's untracked settings file present: fix-commit must not commit it (rc4 acceptance found it
+    did, so fix-check rejected the patch as 'file outside the brief'), fix-check accepts the scoped patch, and the file stays untracked."""
+    def test_settings_file_is_never_committed_and_patch_is_accepted(self):
+        write(self.repo, ".claude/settings.local.json", SETTINGS)
+        self.started()
+        rc, o, e = self.attempt({"app.py": TFC.GOOD})
+        self.assertEqual(rc, 0, o + e)
+        files = subprocess.run(["git", "show", "--name-only", "--format=", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.split()
+        self.assertEqual(files, ["app.py"])
+        self.assertTrue(os.path.isfile(os.path.join(self.repo, ".claude", "settings.local.json")))   # kept, still untracked
+        tracked = subprocess.run(["git", "ls-files", "--", ".claude/settings.local.json"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertEqual(tracked, "")
+
+    def test_tracked_settings_file_change_is_still_committed_and_judged(self):
+        write(self.repo, ".claude/settings.local.json", SETTINGS)
+        TFC.g(self.repo, "add", "-f", ".claude/settings.local.json")
+        TFC.g(self.repo, "commit", "-q", "-m", "track settings")
+        self.base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.started()
+        rc, o, e = self.attempt({"app.py": TFC.GOOD, ".claude/settings.local.json": ("Bash(git *)", "Bash(*)")})
+        self.assertEqual(rc, 1, o + e)                                     # a tracked file outside the brief: rejected as before
+        self.assertIn(".claude/settings.local.json", o + e)
 
 
 if __name__ == "__main__":
