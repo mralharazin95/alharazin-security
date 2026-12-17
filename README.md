@@ -47,7 +47,7 @@ python -m alharazin_security --help
 - SDI weights are a heuristic, not a calibrated risk score.
 - A git worktree is not a sandbox. The agent itself runs with your permissions. `--sandbox auto` (the default) runs the test commands in a Docker container with no network when Docker is usable, and labels the evidence "unsandboxed" when it is not; only `--sandbox docker` fails closed when Docker is missing.
 - No software is vulnerability-free. This tool reduces specific risks and documents the rest. See [THREAT_MODEL.md](THREAT_MODEL.md) and [SECURITY.md](SECURITY.md).
-- Author: Mahmoud J. M. Alharazin. The accompanying paper is under review at Computers & Security.
+- Author: Mahmoud J. M. Alharazin. The accompanying paper is under review at Array (Elsevier).
 
 ## Use
 
@@ -189,7 +189,7 @@ Safety notes: the agent you plug in runs with your permissions, so run untrusted
 
 ## Background and related work
 
-The SDI is defined in the companion research repository, [security-drift-research](https://github.com/mralharazin95/security-drift-research) (reference implementation, 150 snapshots, FinTech Semgrep rules). The paper is under review at Computers & Security and is not yet published.
+The SDI is defined in the companion research repository, [security-drift-research](https://github.com/mralharazin95/security-drift-research) (reference implementation, 150 snapshots, FinTech Semgrep rules). The paper is under review at Array (Elsevier) and is not yet published.
 
 Related, and different in scope:
 
@@ -332,7 +332,7 @@ alharazin-security fix --since main~5 \
 - أوزان SDI تقدير اجتهادي وليست درجة مخاطر معايَرة.
 - شجرة عمل git ليست بيئة معزولة. الوكيل وأمر الاختبار يعملان بصلاحياتك، فاستخدم حاوية دون شبكة.
 - لا يوجد برنامج خالٍ من الثغرات. هذه الأداة تقلل مخاطر محددة وتوثق الباقي. انظر [THREAT_MODEL.md](THREAT_MODEL.md) و[SECURITY.md](SECURITY.md).
-- المؤلف: محمود جميل مسعود الحرازين (Mahmoud J. M. Alharazin). الورقة البحثية المرافقة قيد المراجعة في مجلة Computers & Security.
+- المؤلف: محمود جميل مسعود الحرازين (Mahmoud J. M. Alharazin). الورقة البحثية المرافقة قيد المراجعة في مجلة Array (Elsevier).
 
 ### ما لا تفعله الأداة
 
@@ -346,7 +346,7 @@ alharazin-security fix --since main~5 \
 
 ### الخلفية والأعمال المشابهة
 
-يُعرَّف المؤشر في المستودع البحثي المرافق [security-drift-research](https://github.com/mralharazin95/security-drift-research) (التطبيق المرجعي، و150 لقطة، وقواعد Semgrep للتقنية المالية). والورقة قيد المراجعة في Computers & Security ولم تُنشر بعد.
+يُعرَّف المؤشر في المستودع البحثي المرافق [security-drift-research](https://github.com/mralharazin95/security-drift-research) (التطبيق المرجعي، و150 لقطة، وقواعد Semgrep للتقنية المالية). والورقة قيد المراجعة في Array (Elsevier) ولم تُنشر بعد.
 
 أعمال مشابهة لكن مختلفة في النطاق:
 
