@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Alharazin Security in your research, please cite this software. This repository has not yet been assigned a DOI."
+type: software
+title: "Alharazin Security"
+authors:
+  - family-names: "Alharazin"
+    given-names: "Mahmoud J. M."
+repository-code: "https://github.com/mralharazin95/alharazin-security"
+url: "https://github.com/mralharazin95/alharazin-security"
+license: "MIT"
+version: "0.4.0"
+keywords:
+  - "software security"
+  - "security drift"
+  - "SARIF"
+  - "AI-assisted software development"
