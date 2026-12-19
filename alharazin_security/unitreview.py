@@ -785,7 +785,7 @@ def _record(state: Dict, role: str, uid: str, pk: Dict, doc, entry: Dict, who: s
                                    "model_identity": model_identity(entry.get("model"), entry.get("provider")),
                                    "independent_of_reviewer": independent(rv.get("model_identity"), model_identity(entry.get("model"), entry.get("provider")))}
         if rv["state"] == CLEAN and (verdict == "disagree" or missed):
-            u["state"], u["state_reason"] = "disputed", "the independent critic disagreed with the clean claim or found a missed weakness"
+            u["state"], u["state_reason"] = "disputed", "the critic (a separate model review) disagreed with the clean claim or found a missed weakness"
 
 
 def pending(state: Dict, role: str, only: Optional[List[str]] = None) -> List[str]:

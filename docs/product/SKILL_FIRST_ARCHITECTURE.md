@@ -1,5 +1,8 @@
 # Alharazin Security skill-first architecture (Round 6 design)
 
+> **Design history (Round 6).** Statements such as "No test has run a real host agent" describe that round. Current per-host status:
+> [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md).
+
 Product principle: simple for the user, rigorous underneath. Status of this document: design plus the parts implemented in Round 6. Release stays NO-GO. Nothing here is pushed, published or tested inside a real Claude Code or Codex session.
 
 ## 1. Architecture

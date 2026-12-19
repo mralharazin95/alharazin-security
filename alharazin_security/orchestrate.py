@@ -857,7 +857,7 @@ def run_audit(repo: str, out_dir: str, hunter: Adapter, validator: Optional[Adap
             if candidate_digest(c) != c.get("validated_digest"):   # material change after validation: the earlier verdict no longer applies
                 c["verifier"].update({"verdict": "needs_validation", "notes": (c["verifier"].get("notes", "") + " (record changed after validation; revalidation required)").strip()})
                 c["validator_supported"] = False
-                res.incomplete_reasons.append(f"{c['id']} changed after validation and needs a fresh independent validator")
+                res.incomplete_reasons.append(f"{c['id']} changed after validation and needs a fresh, separate validator invocation")
             if c["final_verification"] == "reject":
                 c["verifier"].update({"verdict": "rejected", "reject_reason": "final record verifier rejected: " + str((fdoc or {}).get("notes", ""))[:300]})
         res.candidates = final
@@ -949,7 +949,7 @@ def needs_validation_markdown(res: RunResult) -> str:
         v = c.get("verifier") or {}
         missing = []
         if not c.get("validator_supported"):
-            missing.append("no independent validator support recorded")
+            missing.append("no support from a separate validator invocation recorded")
         if c.get("final_verification", "not_run") != "verified":
             missing.append("final verification: " + _one_line(c.get("final_verification", "not_run"), 40))
         missing.append("no trusted reproduction recorded in this report")

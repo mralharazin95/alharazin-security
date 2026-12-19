@@ -41,7 +41,9 @@ Do not change any project file yourself until `alharazin-security fix-plan` has 
 - Honest wording. Never write "secure", "compliant" or "certified". A finding is
   `confirmed` only with a reproducing test that ran in a container, `needs_validation`
   otherwise, `rejected` only with a reason. Without a sandbox, nothing is `confirmed` and
-  nothing is thrown away: it stays `needs_validation`.
+  nothing is thrown away: it stays `needs_validation`. State the limits: macOS reviewer isolation is RESTRICTED;
+  trusted verification (H-05) is restricted because the evidence key is readable by the agent's OS user, so `confirmed`
+  is not tamper-proof; human review is required.
 - Tag every candidate with its CWE, and its OWASP Top 10 (2021) category when you know it.
   The emit script fills both from the standards data when the package is installed.
 - Give every candidate a `kind`: `vulnerability` when you can name the attacker, the path and the impact in this code;
@@ -95,7 +97,7 @@ needs their explicit go-ahead).
    (never narrow the list yourself: dependency and IaC scanners decide on their own whether the project has inputs for them). If one is missing, say so; its absence is not a clean result.
 4. Candidate discovery: phases 0 to 2 below, reading only. One candidate per root cause: when two of your candidates describe the same
    weakness at the same place, submit one. Report the sink line as `line` and name the source/handler in `evidence.source-trace`.
-5. Candidate review: phase 3 below (fresh verifier pass). Without a trusted runner, nothing is `confirmed`.
+5. Candidate review: phase 3 below (fresh verifier pass). Without the evidence runner (`evidence-run`; RESTRICTED, H-05), nothing is `confirmed`.
 6. Authorized artifact submission: write the candidates in the text format (contract below) with your file-writing tool to
    `OUT/candidates.txt` (in-repo case: `sdi-drift-out/candidates.txt`), then run one
    `alharazin-security audit-submit --repo . --kind candidates --format text --input <that file>` command; the notes the same way
@@ -103,13 +105,15 @@ needs their explicit go-ahead).
    the audit without a report. No braces in either.
    An existing file is never replaced unless the user asks for `--force`.
 7. Report generation (required, never skip it): `alharazin-security audit-report --repo .` (add `--out-dir OUT/audit` in the external case). The audit is not finished until this command has written `findings.json`; a summary in the conversation alone is not the deliverable.
-7a. Independent criticism of EVERY finding (required): a fresh reviewer (a subagent/Task when the host has one; otherwise switch perspective
+7a. Separate model review of EVERY finding (required; an AI pass, not an independent human review): a fresh reviewer (a subagent/Task when the host has one; otherwise switch perspective
    explicitly) reads `findings.json` and the code, and for each finding, scanner findings included, decides one of: reject (give the concrete
    reason from the code: safe construct such as a bound parameter or an allow-list, non-security use such as a hash for a cache key or ETag,
    unreachable, duplicate of finding <id>), keep (needs_validation, with the source-to-sink reasoning), or unresolved (say what is missing).
    Never reject because a finding is low severity, and never reject a dependency advisory only because reachability is unknown. Write all
    reviews in the review text format to `OUT/reviews.txt`, submit once with `audit-submit --kind review --format text --input OUT/reviews.txt`,
-   then run `audit-report` again. Rejected findings stay in findings.json with their reason; nothing is deleted.
+   then run `audit-report` again. Rejected findings stay in findings.json with their reason; nothing is deleted. When you describe this
+   stage to the user, call it a "separate model review" (Arabic: «مراجعة نموذج منفصلة»), never an "independent reviewer" («مراجع مستقل»):
+   see "Words for checks and reviews" in the `alharazin-security` skill.
 7b. Coverage record (only for units you actually read): write JSON `{"units": [{"path": "<repo-relative file>", "reviewed_paths": [...],
    "verification_method": "...", "assigned_reviewer": "...", "evidence": ["<file:line or command>"]}]}` (or `"id"` from coverage-ledger.json)
    to `OUT/coverage.json`, submit with `audit-submit --kind coverage --input OUT/coverage.json`, then run `audit-report` again. A unit with no
@@ -130,7 +134,8 @@ as new work, carry no earlier `confirmed` over without re-verification, and neve
 When the project has many entry points, or the user asks for a thorough or parallel review, use the deterministic orchestrator instead
 of reviewing everything in one context. Each step is one plain command:
 1. `alharazin-security orchestrate plan --repo . --out sdi-drift-out/orch --profile standard` builds units and review packets and prints
-   an estimate (invocations, minutes, tokens). Tell the user the estimate in plain words and ask before spending; never start reviewers
+   an estimate (invocations, minutes, tokens; experimental and unverified, never a budget authorization). Tell the user the estimate in
+   plain words, say that it is experimental, and ask before spending; never start reviewers
    without that yes. Profiles: quick, standard, comprehensive, focused (with --focus-class or --focus-path); --base and --head review only
    what a change affects.
 2. Reviewers, either way:
@@ -139,7 +144,8 @@ of reviewing everything in one context. Each step is one plain command:
    - or `alharazin-security orchestrate dispatch --out sdi-drift-out/orch` and then your own read-only subagents, one per packet folder
      under dispatch/reviewer: each reads prompt.txt, reviews only context/, and saves its reply as reply.txt. Then
      `alharazin-security orchestrate ingest --out sdi-drift-out/orch`.
-3. Independent critic: the same with `--role critic`, preferably with the other model family than the reviewers.
+3. Critic (model review): the same with `--role critic`, preferably with the other model family than the reviewers. Report it as an
+   independent model review only when the families differ; otherwise as a separate model review (same model family). Never a human review.
 4. `alharazin-security orchestrate passes --out sdi-drift-out/orch` adds entry-point, lifecycle, chain (and in comprehensive: cross-unit,
    variant) units; review and criticise them the same way.
 5. `alharazin-security orchestrate report --out sdi-drift-out/orch` writes REPORT.md. Read it to the user in plain words: how many units
@@ -237,7 +243,8 @@ For each one, in a fresh pass with no loyalty to phase 2:
    reject the candidate and record exactly what defeats it.
 3. Try to construct the reproduction. If a container is available (Docker), write the
    smallest test that demonstrates the flaw and run it inside the container with no network.
-   Propose the test (a repo-relative path) and hand it to the trusted runner:
+   Propose the test (a repo-relative path) and hand it to the evidence runner (RESTRICTED, H-05: the evidence key is readable by the
+   agent's OS user, so the record is not tamper-proof):
    `alharazin-security evidence-run --repo . --store <dir outside the repo> --run-id <id> --fingerprint <finding id> --test <path>`.
    The test must print one line, `SDI-EVIDENCE-OUTCOME {"fingerprint": "<id>", "outcome": "boundary_violated"}`,
    only when it actually demonstrates the boundary violation. You never write the evidence record.
@@ -372,7 +379,7 @@ Stored form, for reference only: this is what `audit-submit` writes to `candidat
         "demonstrated_impact": "read other tenants' orders",
         "reproduction_evidence": "none yet: not executed; steps: GET /orders/<other-id>/export with a second account",
         "validation_limitations": "code reading only, no container available",
-        "evidence_id": "ev-... (written by the trusted runner, not by you)"
+        "evidence_id": "ev-... (written by the evidence runner, not by you)"
       },
       "verifier": {"verdict": "confirmed", "notes": "reproduced in python:3.12-slim container", "reject_reason": ""}
     }

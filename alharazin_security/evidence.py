@@ -561,7 +561,7 @@ def check_approval(store_real: str, rec: Dict, fingerprint: str, run_id: str, ke
         if a.get(k) != want:
             why.append(R_APPROVAL_MISMATCH + f" ({k})")
     if not str(a.get("reviewer_id", "")).strip() or a.get("reviewer_id") == a.get("discovered_by"):
-        why.append("review approval has no independent reviewer identity")
+        why.append("review approval has no reviewer identity separate from the finder")
     if strict_provenance:
         ri = a.get("reviewer_invocation")
         if not isinstance(ri, dict) or not a.get("run_metadata_sha256"):

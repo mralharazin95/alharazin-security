@@ -201,6 +201,9 @@ are never committed). Only the summary row below is updated in this file, by the
   - `SHA256SUMS`: SHA-256 of every file above.
 - Fixture manifest: `fixtures/product-acceptance/MANIFEST.md` (outside the assessed tree; never shown to the host agent during a run).
 
+"not run" below means that the owner has not entered a run in this table yet, not that no run exists: run records are in the run directories
+above, and per-host status is in [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md).
+
 | Platform | Run id | Candidate commit | Fixture commit | Result (PASS / FAIL / BLOCKED) | `EVIDENCE.md` SHA-256 |
 |---|---|---|---|---|---|
 | Claude Code | not run | | | | |
@@ -219,9 +222,9 @@ Run from the candidate checkout. `<platform>` and `<run-id>` as in Section 7; `R
    `python3 fixtures/product-acceptance/make_fixture.py ~/pa-runs/<run-id>/en` and the same with `/ar`. Record the printed fixture commit;
    it is deterministic, so both copies and all three platforms must show the same hash (row P1). The template is never modified.
 3. Install the canonical skills for the host at user scope (never inside the fixture copy):
-   `python3 skills/install.py --agent claude|codex|gemini --scope user`, then the same command with `--check` into `$RUN/install-check.txt`
+   `python3 skills/install.py --agent claude|codex|antigravity|gemini --scope user`, then the same command with `--check` into `$RUN/install-check.txt`
    (C1). Remove or update any stale copy the check reports before continuing (X2).
-4. Open a fresh host session with the English copy as the working directory (`claude`, `codex` or `gemini`). Record skill discovery with
+4. Open a fresh host session with the English copy as the working directory (`claude`, `codex`, `agy` or `gemini`). Record skill discovery with
    the host's own listing (Gemini CLI: `/skills list`; Claude Code and Codex: the host's skill listing or the session's answer) (C2/X2/G2).
    On Gemini CLI, approve the per-activation consent prompt yourself.
 5. Paste the Section 3 prompts verbatim, in order, with `<fixture-path>` = the copy: assessment, then remediation approval naming the

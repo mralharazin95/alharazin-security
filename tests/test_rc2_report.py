@@ -138,7 +138,7 @@ class G4ModelRerender(unittest.TestCase):
         self.assertEqual(c, RM.derive_counts(out["findings"]))
         self.assertEqual(out["summary"]["overview"]["confirmed_with_evidence"], 0)
         self.assertEqual(out["appendix"]["evidence_index"], [])
-        self.assertIn(" 0 confirmed with documented evidence", out["summary"]["executive_summary"])
+        self.assertIn(" 0 confirmed with a documented evidence record (trusted verification restricted, H-05)", out["summary"]["executive_summary"])
         f = next(x for x in out["findings"] if x["id"] == "f2cred0002")
         self.assertEqual((f["confidence"], f["evidence_status"], f["evidence_refs"]), ("needs_validation", "partial", []))
         self.assertEqual(RM.validate_model(out), [])

@@ -7,7 +7,7 @@
   "product": {
     "name": "Alharazin Security",
     "slogan": "Audit. Fix. Verify. Protect.",
-    "version": "0.5.0rc4",
+    "version": "0.5.0rc5",
     "candidate_commit": null
   },
   "assessment": {
@@ -30,7 +30,7 @@
   },
   "summary": {
     "headline": "6 finding(s) reported within the stated scope, 4 unresolved; assessment status: Partial.",
-    "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+    "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with a documented evidence record (trusted verification restricted, H-05); 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
     "counts": {
       "total": 6,
       "by_severity": {
@@ -528,11 +528,23 @@
       },
       {
         "term": "Remediation status",
-        "definition": "What has been done about the finding: open, approved for repair, unverified repair claim (not accepted by verify-repair), corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."
+        "definition": "What has been done about the finding: open, approved for repair, unverified repair claim (not accepted by verify-repair), absent under scanner after repair (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."
       },
       {
         "term": "Scoped verification",
         "definition": "The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a project-wide verdict."
+      },
+      {
+        "term": "Automated evaluation",
+        "definition": "Checks the tool runs by itself (scanner re-run, tests, patch gates). They run as the same OS user as the coding agent (RESTRICTED, H-05) and are not tamper-proof. Not a model review and not a human review."
+      },
+      {
+        "term": "Model review",
+        "definition": "A review by an AI model. It is an independent model review only when the reviewing model is from a different model family than the author and did not see the author's reasoning; otherwise it is a separate pass of the same family. Never a human review."
+      },
+      {
+        "term": "Independent human review",
+        "definition": "A review by a named person who did not write the change. This report records none; it is still required."
       },
       {
         "term": "Repair gate",

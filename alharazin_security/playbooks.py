@@ -12,7 +12,9 @@ the side of refusing silent scanner-gaming.
 """
 from __future__ import annotations
 
+import ast
 import re
+import warnings
 from typing import Dict, List, Optional, Tuple
 
 
@@ -87,6 +89,49 @@ class _QueryTextBuilt:
 
 
 _QUERY_TEXT_BUILT = _QueryTextBuilt()
+
+
+def marker_only(pat, line: str) -> bool:
+    """RC4-G1: the CWE-89 gate reads an added diff line WITH its "+", so a SQL literal that opens the line looks concatenated. True when
+    that marker is the only reason for the match; the caller then needs `bound_query_lines` before it may let the line pass."""
+    return pat is _QUERY_TEXT_BUILT and not pat.search(line[1:])
+
+
+MAX_PARSE = 200_000     # characters; hostile source far above this can crash or stall the parser of old Python versions
+
+
+def odd_separators(source: str) -> bool:
+    """True when str.splitlines() (the diff reader) sees line ends that Python's parser does not: form feed, lone CR, U+2028, ..."""
+    lines = source.splitlines()
+    return lines != source.replace("\r\n", "\n").split("\n")[:len(lines)]
+
+
+def bound_query_lines(source: str) -> set:
+    """Line numbers of a Python file that open with (part of) a constant query string: the whole first argument of `.execute` /
+    `.executemany`, with a placeholder and a parameters argument. Decided on the syntax tree, so concatenation, formatting, f-strings and
+    anything applied to the string are excluded by construction. A file that does not parse, declares another encoding, is larger than
+    MAX_PARSE, or holds odd line separators yields nothing (the gate keeps rejecting). Limit: `.execute` is matched by name."""
+    lines = source.splitlines()
+    cookies = [m.group(1).lower().replace("_", "-") for m in (re.search(r"coding[:=][ \t]*([-\w.]+)", ln) for ln in lines[:2]) if m]
+    if len(source) > MAX_PARSE or odd_separators(source) or set(cookies) - {"utf-8", "utf8"}:
+        return set()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")          # the target's own SyntaxWarnings are not ours to print
+            tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return set()
+    out = set()
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("execute", "executemany") and len(n.args) > 1):
+            continue
+        q = n.args[0]
+        if isinstance(q, ast.Constant) and isinstance(q.value, str) and _PLACEHOLDER.search(q.value):
+            opens = not lines[q.lineno - 1].encode("utf-8")[:q.col_offset].strip()
+            rest = lines[q.end_lineno - 1].encode("utf-8")[q.end_col_offset:].decode("utf-8")
+            clean = ";" not in rest and not _SQL_TEXT.search(rest)      # no further statement or query text behind it on its last line
+            out.update(range(q.lineno + (not opens), q.end_lineno + clean))
+    return out
 
 
 PLAYBOOKS: Dict[str, Playbook] = {p.cwe: p for p in [

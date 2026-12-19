@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Set
 from .core import Weights, noise, score
 from .sarif import Finding, Provenance, Snapshot, load_sarif
 from . import sandbox as sbx
-from .playbooks import for_cwe, forbidden_for
+from .playbooks import bound_query_lines, for_cwe, forbidden_for, marker_only, odd_separators
 from . import _io, safegit
 from .evidence import SAME_USER_NOTE, same_user_notice, trust
 
@@ -931,6 +931,25 @@ def _read_nofollow(p: str) -> Optional[str]:
         return None
 
 
+_EXECUTE_NAMED = re.compile(r"(?<!\.)\bexecute(?:many)?\b|\.execute(?:many)?\b(?!\()")
+
+
+def _bound_query_text(wt: str, paths) -> Set[str]:
+    """Texts of changed lines that open a constant, parameterized query (playbooks.bound_query_lines) at EVERY place they occur in the
+    changed files. Matched by text, not by diff position, so nothing written into the diff can point the gate at another line. Empty when
+    any changed file holds a line separator that would split one of its lines into several diff "lines", or names execute/executemany
+    other than to call it as a method: a changed file may define a look-alike that formats its text."""
+    ok, other = set(), set()
+    for path in paths:
+        src = _read_nofollow(os.path.join(wt, path)) or ""
+        if odd_separators(src) or _EXECUTE_NAMED.search(src):
+            return set()
+        bound = bound_query_lines(src) if path.endswith(".py") else set()
+        for n, text in enumerate(src.splitlines(), 1):
+            (ok if n in bound else other).add(text)
+    return ok - other
+
+
 def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List[str],
                extra_allow: List[str], max_lines: int, forbidden=None) -> List[str]:
     fails = []
@@ -986,11 +1005,16 @@ def diff_gates(wt: str, head_before: str, allowed_files: Set[str], protect: List
             break
     fails += removed
     if forbidden:
+        bound = None
         for line in diff.splitlines():
             if not (line.startswith("+") and not line.startswith("+++")):
                 continue
             for pat, label in forbidden:
                 if pat.search(line):
+                    if marker_only(pat, line):       # RC4-G1: rejected only for the diff marker; passes only as a proven constant query
+                        bound = _bound_query_text(wt, stat) if bound is None else bound
+                        if line[1:] in bound:
+                            continue
                     fails.append(f"forbidden pattern ({label}): {line[1:80].strip()}")
                     break
             else:

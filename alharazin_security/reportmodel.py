@@ -53,7 +53,7 @@ T = {
         "headline_empty": "No findings reported within the stated scope; assessment status: {status}.",
         "headline": "{total} finding(s) reported within the stated scope, {unresolved} unresolved; assessment status: {status}.",
         "exec": ("This report covers the authorized scope listed under Assessment scope. {total} finding(s) were reported: {crit} critical, {high} high, "
-                 "{med} medium, {low} low, {info} informational. {confirmed} confirmed with documented evidence; {nv} need validation. "
+                 "{med} medium, {low} low, {info} informational. {confirmed} confirmed with a documented evidence record (trusted verification restricted, H-05); {nv} need validation. "
                  "{unresolved} remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations."),
         "complete": "All requested scanners ran and no coverage unit remains open. This does not mean the project is free of defects.",
         "failed_tools": "Scanner(s) that did not complete: {x}. Missing results are not evidence of no findings.",
@@ -70,7 +70,7 @@ T = {
         "absent": "Absent under scanner {s}, tests passing, human review required.",
         "approval": "Repair plan {p}; authorization recorded outside the tool",
         "unverified": ("Unverified repair claim: the fix-check report was not accepted by verify-repair in this run ({why}), so its result is not "
-                       "shown as corrected. verify-repair is a same-user consistency check, not tamper-proof (H-05); human review required."),
+                       "shown as absent after repair. verify-repair is a same-user consistency check, not tamper-proof (H-05); human review required."),
         "verified": ("Re-checked with verify-repair in this run: the branch matches the ledgered patch under the authorized plan. Same-user "
                      "consistency check, not tamper-proof (H-05); human review required."),
         "unv_not_run": "verify-repair was not run", "unv_failed": "failed checks: {x}",
@@ -84,7 +84,7 @@ T = {
         "scanner_default": "configured scanner", "unnamed": "Unnamed project",
         "gate_unmatched": "Repair gate result for target {id} in {file}: {verdict}, not matched to a listed finding.",
         "gate_matched": "Repair gate result for target {id} in {file}: {verdict}; applied to finding(s) {ids} ({basis}).",
-        "gate_na": "Repair result not applicable to these findings: {reason}. Target {id} in {file}; no finding is marked corrected by it.",
+        "gate_na": "Repair result not applicable to these findings: {reason}. Target {id} in {file}; it changes no finding's remediation status.",
         "na_no_tip": "the repair report records no graded commit",
         "na_no_ref": "these findings record no source commit, so they cannot be tied to the graded commit {tip}",
         "na_other": "these findings were produced for commit {ref}, but the repair was graded at commit {tip}",
@@ -118,7 +118,7 @@ T = {
         "headline_empty": "لم تُسجَّل نتائج ضمن النطاق المذكور؛ حالة التقييم: {status}.",
         "headline": "عدد النتائج ضمن النطاق المذكور: {total}، غير المعالَجة منها: {unresolved}؛ حالة التقييم: {status}.",
         "exec": ("يغطي هذا التقرير النطاق المصرَّح به المذكور في قسم «نطاق التقييم». عدد النتائج المسجَّلة: {total} (حسب الشدة: حرجة {crit}، "
-                 "مرتفعة {high}، متوسطة {med}، منخفضة {low}، معلوماتية {info}). المؤكَّدة بدليل موثَّق: {confirmed}؛ والتي تحتاج إلى تحقق: {nv}؛ "
+                 "مرتفعة {high}، متوسطة {med}، منخفضة {low}، معلوماتية {info}). المؤكَّدة بسجل دليل موثَّق (التحقق الموثوق مقيَّد، H-05): {confirmed}؛ والتي تحتاج إلى تحقق: {nv}؛ "
                  "وغير المعالَجة: {unresolved}. غياب النتيجة ليس دليلاً على عدم وجودها؛ راجع قسم «التغطية والقيود»."),
         "complete": "اكتمل عمل جميع الماسحات المطلوبة، ولم تبقَ أي وحدة تغطية مفتوحة. ولا يعني هذا أن المشروع خالٍ من العيوب.",
         "failed_tools": "ماسحات لم تكتمل: {x}. غياب نتائجها ليس دليلاً على عدم وجود نتائج.",
@@ -135,7 +135,7 @@ T = {
         "absent": "غير ظاهر تحت الماسح {s}، والاختبارات ناجحة، ويلزم مراجعة بشرية.",
         "approval": "خطة الإصلاح {p}؛ التفويض مسجَّل خارج الأداة",
         "unverified": ("ادعاء إصلاح غير متحقَّق منه: لم يقبل أمر `verify-repair` تقرير `fix-check` في هذا التشغيل ({why})، لذا لا تُعرض نتيجته على أنها "
-                       "مُصحَّحة. أمر `verify-repair` فحص اتساق بصلاحيات المستخدم نفسه، وليس مقاوماً للعبث (H-05)؛ ويلزم مراجعة بشرية."),
+                       "غير ظاهرة بعد الإصلاح. أمر `verify-repair` فحص اتساق بصلاحيات المستخدم نفسه، وليس مقاوماً للعبث (H-05)؛ ويلزم مراجعة بشرية."),
         "verified": ("أُعيد فحصه بأمر `verify-repair` في هذا التشغيل: يطابق الفرعُ التعديلَ المسجَّل في السجل وفق الخطة المصرَّح بها. وهو فحص اتساق "
                      "بصلاحيات المستخدم نفسه، وليس مقاوماً للعبث (H-05)؛ ويلزم مراجعة بشرية."),
         "unv_not_run": "لم يُشغَّل أمر `verify-repair`", "unv_failed": "فحوص فاشلة: {x}",
@@ -149,7 +149,7 @@ T = {
         "scanner_default": "الماسح المهيأ", "unnamed": "مشروع بلا اسم",
         "gate_unmatched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}، ولم تُطابَق مع نتيجة مدرجة.",
         "gate_matched": "نتيجة بوابة الإصلاح للهدف {id} في {file}: {verdict}؛ وطُبِّقت على النتائج: {ids} (أساس المطابقة: {basis}).",
-        "gate_na": "نتيجة الإصلاح لا تنطبق على هذه النتائج: {reason}. الهدف {id} في {file}؛ ولا تُعلَّم بها أي نتيجة على أنها مُصحَّحة.",
+        "gate_na": "نتيجة الإصلاح لا تنطبق على هذه النتائج: {reason}. الهدف {id} في {file}؛ ولا تتغير بها حالة المعالجة لأي نتيجة.",
         "na_no_tip": "لا يسجّل تقرير الإصلاح الإيداع الذي جرى تقييمه",
         "na_no_ref": "لا تسجّل هذه النتائج إيداع المصدر، فلا يمكن ربطها بالإيداع الذي جرى تقييمه {tip}",
         "na_other": "أُنتجت هذه النتائج للإيداع {ref}، بينما جرى تقييم الإصلاح عند الإيداع {tip}",
@@ -188,12 +188,12 @@ ENUM = {
     "en": {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "informational": "Informational",
            "confirmed": "Confirmed", "probable": "Probable", "needs_validation": "Needs validation",
            "documented": "Documented", "partial": "Partial", "missing": "Missing", "not_applicable": "Not applicable",
-           "open": "Open", "approved": "Approved for repair", "unverified_repair": "Unverified repair claim", "corrected": "Corrected (scoped)", "accepted_risk": "Accepted risk",
+           "open": "Open", "approved": "Approved for repair", "unverified_repair": "Unverified repair claim", "corrected": "Absent under scanner after repair (scoped)", "accepted_risk": "Accepted risk",
            "false_positive": "False positive", "duplicate": "Duplicate (merged)", "not_run": "Not run", "passed_scoped": "Passed (scoped)", "failed": "Failed",
            "inconclusive": "Inconclusive", "complete": "Complete", "refused": "Refused", "budget_exhausted": "Budget exhausted",
            "new": "New", "persistent": "Persistent", "absent_under_scanner": "Absent under scanner", "reopened": "Reopened", "unknown": "Unknown",
-           "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (independently)", "restricted": "RESTRICTED",
-           "unverified": "Unverified", "actual": "Actual results", "demonstration": "Demonstration data",
+           "comparable": "Comparable", "not_comparable": "Not comparable", "verified": "Verified (method stated under limitations)", "restricted": "RESTRICTED",
+           "unverified": "Unverified", "actual": "Assessment results (not demonstration data)", "demonstration": "Demonstration data",
            "pass": "pass", "fail": "fail", "skipped": "skipped",
            "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive", "not_recorded": "not recorded",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "antigravity": "Antigravity", "other": "other", "small": "Small", "large": "Large",
@@ -202,12 +202,12 @@ ENUM = {
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
-           "open": "مفتوح", "approved": "موافَق على إصلاحه", "unverified_repair": "ادعاء إصلاح غير متحقَّق منه", "corrected": "مُصحَّح (محدود النطاق)", "accepted_risk": "خطر مقبول",
+           "open": "مفتوح", "approved": "موافَق على إصلاحه", "unverified_repair": "ادعاء إصلاح غير متحقَّق منه", "corrected": "غير ظاهر تحت الماسح بعد الإصلاح (محدود النطاق)", "accepted_risk": "خطر مقبول",
            "false_positive": "إنذار كاذب", "duplicate": "مكرَّرة (مدمجة)", "not_run": "لم يُشغَّل", "passed_scoped": "ناجح (محدود النطاق)", "failed": "فاشل",
            "inconclusive": "غير حاسم", "complete": "مكتمل", "refused": "مرفوض", "budget_exhausted": "الميزانية مستنفَدة",
            "new": "جديد", "persistent": "مستمر", "absent_under_scanner": "غير ظاهر تحت الماسح", "reopened": "أُعيد فتحه", "unknown": "غير معروف",
-           "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (تحققاً مستقلاً)", "restricted": "مقيَّد (RESTRICTED)",
-           "unverified": "غير متحقَّق منه", "actual": "نتائج فعلية", "demonstration": "بيانات توضيحية",
+           "comparable": "قابل للمقارنة", "not_comparable": "غير قابل للمقارنة", "verified": "متحقَّق منه (الطريقة مذكورة في القيود)", "restricted": "مقيَّد (RESTRICTED)",
+           "unverified": "غير متحقَّق منه", "actual": "نتائج تقييم (ليست بيانات توضيحية)", "demonstration": "بيانات توضيحية",
            "pass": "ناجح", "fail": "فاشل", "skipped": "متخطّى",
            "focused": "مركَّز", "quick": "سريع", "standard": "قياسي", "comprehensive": "شامل", "not_recorded": "غير مسجَّل",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "antigravity": "Antigravity", "other": "أخرى", "small": "صغير", "large": "كبير",
@@ -964,18 +964,29 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
                    ("Confidence", "How strongly the finding is supported. Confirmed requires a documented evidence record. Not rated: confidence was "
                                   "not assessed (hardening notes and findings rejected by triage)."),
                    ("Remediation status", "What has been done about the finding: open, approved for repair, unverified repair claim (not accepted "
-                                          "by verify-repair), corrected (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."),
+                                          "by verify-repair), absent under scanner after repair (scoped), accepted risk, false positive or not applicable. Separate from severity and confidence."),
                    ("Scoped verification", "The result of the scoped repair-gate check for a finding, shown with the exact scope it covers. Not a "
                                            "project-wide verdict."),
+                   ("Automated evaluation", "Checks the tool runs by itself (scanner re-run, tests, patch gates). They run as the same OS user as the "
+                                            "coding agent (RESTRICTED, H-05) and are not tamper-proof. Not a model review and not a human review."),
+                   ("Model review", "A review by an AI model. It is an independent model review only when the reviewing model is from a different model "
+                                    "family than the author and did not see the author's reasoning; otherwise it is a separate pass of the same family. "
+                                    "Never a human review."),
+                   ("Independent human review", "A review by a named person who did not write the change. This report records none; it is still required."),
                    ("Repair gate", "Scoped automated checks on a patch: targeted findings absent under the configured scanner rules and tests passing. Not a project-wide verdict."),
                    ("Absent under scanner", "The scanner no longer reports the finding with the same rules; it is not proof the weakness is gone."),
                    ("Security Drift Index (SDI)", "Difference between heuristic weighted finding scores of two comparable scans.")]
     glossary_ar = [("الشدة", "مدى الضرر المحتمل إن كان الضعف قابلاً للاستغلال؛ وهي مستقلة عن الثقة."),
                    ("الثقة", "مدى قوة الأدلة الداعمة للنتيجة. لا تكون النتيجة «مؤكَّدة» إلا بسجل دليل موثَّق. «غير مُقدَّر»: لم تُقدَّر الثقة "
                              "(ملاحظات التحصين والنتائج المرفوضة عند الفرز)."),
-                   ("حالة المعالجة", "ما اتُّخذ بشأن النتيجة: مفتوحة، أو موافَق على إصلاحها، أو ادعاء إصلاح غير متحقَّق منه (لم يُقبل عند إعادة التحقق)، أو مُصحَّحة (محدودة النطاق)، أو خطر مقبول، أو إنذار "
+                   ("حالة المعالجة", "ما اتُّخذ بشأن النتيجة: مفتوحة، أو موافَق على إصلاحها، أو ادعاء إصلاح غير متحقَّق منه (لم يُقبل عند إعادة التحقق)، أو غير ظاهرة تحت الماسح بعد الإصلاح (محدودة النطاق)، أو خطر مقبول، أو إنذار "
                                      "كاذب، أو لا تنطبق. وهي مستقلة عن الشدة والثقة."),
                    ("التحقق المحدود النطاق", "حصيلة فحص بوابة الإصلاح المحدود النطاق لنتيجة ما، معروضةً مع النطاق الدقيق الذي يغطيه. وليس حكماً على المشروع كله."),
+                   ("التقييم الآلي", "فحوص تشغّلها الأداة بنفسها (إعادة تشغيل الماسح، والاختبارات، وبوابات التعديل). تعمل بمستخدم نظام التشغيل نفسه الذي "
+                                      "يعمل به الوكيل (مقيَّد، H-05)، وليست مقاومة للعبث. وليست مراجعة نموذج ولا مراجعة بشرية."),
+                   ("مراجعة النموذج", "مراجعة يجريها نموذج ذكاء اصطناعي. لا تُسمّى مراجعة نموذج مستقلة إلا إذا كان النموذج المراجِع من عائلة نماذج غير عائلة "
+                                       "المؤلف ولم يطّلع على استدلاله؛ وفيما عدا ذلك فهي مراجعة منفصلة من العائلة نفسها. وليست مراجعة بشرية أبداً."),
+                   ("المراجعة البشرية المستقلة", "مراجعة يجريها شخص مسمّى لم يكتب التعديل. لا يسجّل هذا التقرير أي مراجعة منها، وهي ما زالت لازمة."),
                    ("بوابة الإصلاح", "فحوص آلية محدودة النطاق على التعديل: عدم ظهور النتائج المستهدفة تحت قواعد الماسح المهيَّأة، ونجاح الاختبارات. "
                                      "وليست حكماً على المشروع كله."),
                    ("غير ظاهر تحت الماسح", "لم يعد الماسح يُبلغ عن النتيجة بالقواعد نفسها؛ وهذا ليس إثباتاً لزوال الضعف."),

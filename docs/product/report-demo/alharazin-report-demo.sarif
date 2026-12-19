@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Alharazin Security",
-          "version": "0.5.0rc4",
+          "version": "0.5.0rc5",
           "rules": [
             {
               "id": "secrets/CWE-798",
@@ -599,7 +599,7 @@
             "statement": "Repair gate result for target f6path0006 in app/files.py: REPAIR GATE ACCEPTED (scope: the 1 targeted finding(s) of this plan are absent under the configured scanner rules and the tests pass for this patch; not a security verdict on the project; code outside the scanner's rules is not checked); the agent was not isolated by this tool; human review required; applied to finding(s) f6path0006 (same id)."
           }
         ],
-        "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with documented evidence; 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+        "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with a documented evidence record (trusted verification restricted, H-05); 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
         "executive_overview": {
           "total_findings": 6,
           "corrected_scoped": 1,

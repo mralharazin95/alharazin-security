@@ -55,7 +55,7 @@ H = {
            "SARIF is a findings interchange projection of the canonical report; it does not imply broader assurance than that report.",
            "sdi_inputs": "SDI method inputs", "formula": "Formula", "multiplier": "Severity multiplier", "weight": "CWE weight",
            "other_cwe": "Any other CWE (default weight)", "units_chart": "Coverage units by state",
-           "overview": "Executive summary: key figures", "ov_total": "Total findings", "ov_corrected": "Corrected (scoped)",
+           "overview": "Executive summary: key figures", "ov_total": "Total findings", "ov_corrected": "Absent under scanner after repair (scoped)",
            "ov_unresolved": "Unresolved (open, approved for repair or unverified repair claim)", "ov_fp": "False positives",
            "ov_confirmed": "Confirmed (documented evidence)", "ov_completeness": "Assessment completeness",
            "ov_sdi": "Before/after comparison (SDI)"},
@@ -89,7 +89,7 @@ H = {
            "صيغة SARIF إسقاط لتبادل النتائج من التقرير الأساسي؛ ولا تدل على أكثر مما يتضمنه ذلك التقرير.",
            "sdi_inputs": "مدخلات طريقة حساب SDI", "formula": "المعادلة", "multiplier": "معامل الشدة", "weight": "وزن CWE",
            "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة",
-           "overview": "الملخص التنفيذي: الأرقام الرئيسية", "ov_total": "إجمالي النتائج", "ov_corrected": "مُصحَّحة (محدودة النطاق)",
+           "overview": "الملخص التنفيذي: الأرقام الرئيسية", "ov_total": "إجمالي النتائج", "ov_corrected": "غير ظاهرة تحت الماسح بعد الإصلاح (محدودة النطاق)",
            "ov_unresolved": "غير معالَجة (مفتوحة أو موافَق على إصلاحها أو ادعاء إصلاح غير متحقَّق منه)", "ov_fp": "إنذارات كاذبة",
            "ov_confirmed": "مؤكَّدة (بدليل موثَّق)", "ov_completeness": "اكتمال التقييم", "ov_sdi": "مقارنة قبل/بعد (SDI)"},
 }

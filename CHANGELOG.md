@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0rc5 — release candidate, not released (NO-GO)
+- RC4-G1 (found in the owner's C7 repeat on 0.5.0rc4): the CWE-89 playbook gate read the `+` marker of an added diff line as a
+  concatenation operator, so a parameterized query whose SQL literal opens a line (a multi-line `execute(` call) was always rejected.
+  The per-line verdict is unchanged. A line rejected only because of the marker now passes when Python's own parser shows that it is
+  (part of) the constant first argument of `.execute`/`.executemany` with a placeholder and bound parameters. Everything else stays
+  rejected, including other languages, a parenthesized SQL literal assigned to a variable, and patches whose changed files define their
+  own `execute` (known limits, fail closed). No other gate, limit or threshold changed. Tests: `tests/test_rc5_sql_gate_diff_prefix.py`.
+- Criterion 8 wording: skills, command help, report labels and product documents now keep four things apart: automated evaluation
+  (same-user gates, H-05), model review (independent only across model families), independent human review (none has happened) and
+  scoped repair verification. The report label of status `corrected` reads "Absent under scanner after repair (scoped)" (earlier:
+  "Corrected (scoped)"); machine status codes and the report schema are unchanged. Stale documents carry a "historical" banner.
+  Tests: `tests/test_rc5_wording.py`.
+- Version `0.5.0rc5` / `0.5.0-rc.5`. Base 0.5.0rc4 (aedd8f8), preserved unchanged. No other change.
+
 ## 0.5.0rc4 — release candidate, not released (NO-GO)
 - C7-O1 (found in the owner's C7 run on 0.5.0rc3): Claude Code writes an untracked `.claude/settings.local.json` into the project when
   the user picks "always allow". The trusted git context does not read the user's global excludes, so the file counted as an

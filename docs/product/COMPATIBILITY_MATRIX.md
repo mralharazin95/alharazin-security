@@ -1,5 +1,9 @@
 # Compatibility matrix (evidence only)
 
+> **Historical (2026-12-12, branch `codex/integration`).** Superseded by [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md) and the acceptance evidence of each
+> candidate. No cell below is a claim about any 0.5.0 release candidate. "Repair VERIFIED" below means an automated same-user gate result
+> (RESTRICTED, H-05), not an independent verification and not a human review.
+
 Rule: a cell says **VERIFIED** only when this repository's acceptance evidence shows a real run. Everything else is **UNVERIFIED** (designed or
 structurally tested only), **BLOCKED** (cannot be run here without an owner decision) or **NOT SUPPORTED**. Evidence paths are relative to the
 owner's checkout `~/sdi-drift-src-r6/acceptance/` (local, not in the repository). Last updated 2026-12-12 (gates round) on branch `codex/integration`.

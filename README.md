@@ -35,7 +35,7 @@ pip install git+https://github.com/mralharazin95/alharazin-security
 python -m alharazin_security --help
 ```
 
-## Status and current restrictions (0.5.0rc4, candidate)
+## Status and current restrictions (0.5.0rc5, candidate)
 
 Release decision: **NO-GO**; see [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -44,7 +44,7 @@ Release decision: **NO-GO**; see [RELEASE_READINESS.md](docs/assurance/RELEASE_R
 - **R17 open.** Production agent isolation was never run; the isolation human review is open.
 - **macOS os-sandbox: RESTRICTED.** Seatbelt reviewer isolation has named restrictions (`alharazin_security/reviewiso.py`), shown in every record.
 - **Estimator: experimental.** Unverified; not for budget authorization.
-- **Platforms.** Claude Code: acceptance run on an earlier commit (e58d1a3), not yet repeated on this candidate. Codex: an earlier acceptance ran on 17ad29b; on the current candidates the provider blocked the assessment steps (C5–C15), so nothing is claimed for this candidate. Antigravity and Gemini CLI: not run; no support is claimed. See [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
+- **Platforms.** Claude Code: the last owner acceptance run was on an earlier candidate (0.5.0rc4, aedd8f8), not yet repeated on this one. Codex: an earlier acceptance ran on 17ad29b; on the current candidates the provider blocked the assessment steps (C5–C15), so nothing is claimed for this candidate. Antigravity and Gemini CLI: not run; no support is claimed. See [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
 - **Benchmarks.** Bench7 was not run. No comparative or superiority claim is made against any other tool.
 - Results compare only within the same scanner and ruleset; a scanner cannot see everything, and an agent can hide a problem from the scanner (`tests/test_v03.py` shows it). SDI weights are a heuristic. Secret redaction and untrusted-data fencing are best-effort.
 - Semgrep writes absolute paths: pass `--root`. Bandit and CodeQL list only the rules that fired, so their ruleset cannot be verified.
@@ -320,7 +320,7 @@ alharazin-security fix --since main~5 \
 
 ملاحظات أمان: الوكيل الذي تصله بالأداة يعمل بصلاحياتك، فشغّل الوكلاء غير الموثوقين داخل حاوية أو جهاز افتراضي دون شبكة. أما أوامر الاختبار فيمكن عزلها بالحاويات عبر `--sandbox` (انظر أعلاه)، والتقرير يوضح دائما ما إذا جرى ذلك. `alharazin-security` ليست بيئة معزولة بذاتها. السلسلة المترابطة بالبصمات تكشف التلف العرضي والتعديل الجزئي فقط. وهي غير موقعة رقميا، فيستطيع أي شخص إعادة كتابة الملف كله، فاحتفظ بنسخة في CI إن احتجت دليلا أقوى. للتجربة السريعة بفاحص بسيط ووكيل مبرمج مسبقا: `python examples/run_demo.py`.
 
-### الحالة والقيود الحالية (0.5.0rc4، إصدار مرشح)
+### الحالة والقيود الحالية (0.5.0rc5، إصدار مرشح)
 
 قرار الإصدار: **غير جاهز للإصدار (NO-GO)**؛ انظر [RELEASE_READINESS.md](docs/assurance/RELEASE_READINESS.md) و[THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -329,7 +329,7 @@ alharazin-security fix --since main~5 \
 - **R17 مفتوح.** لم يُشغَّل عزل الوكيل الإنتاجي قط، ومراجعة العزل البشرية مفتوحة.
 - **عزل os-sandbox على macOS مقيّد (RESTRICTED).** لعزل المراجِعين عبر Seatbelt قيود مسمّاة (`alharazin_security/reviewiso.py`) تظهر في كل سجل.
 - **المقدِّر تجريبي.** غير متحقَّق منه، ولا يصلح لاعتماد الميزانيات.
-- **المنصات.** Claude Code: شُغّل اختبار القبول على commit سابق (e58d1a3) ولم يُكرَّر على هذا الإصدار. Codex: شُغّل قبول سابق على 17ad29b، أما على الإصدارات المرشحة الحالية فقد حجب المزوّد خطوات التقييم (C5–C15)، فلا ندّعي شيئًا لهذا الإصدار. Antigravity وGemini CLI: لم يُشغَّلا، ولا ندّعي دعمهما. انظر [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
+- **المنصات.** Claude Code: آخر اختبار قبول أجراه المالك كان على إصدار مرشح سابق (0.5.0rc4، aedd8f8) ولم يُكرَّر على هذا الإصدار. Codex: شُغّل قبول سابق على 17ad29b، أما على الإصدارات المرشحة الحالية فقد حجب المزوّد خطوات التقييم (C5–C15)، فلا ندّعي شيئًا لهذا الإصدار. Antigravity وGemini CLI: لم يُشغَّلا، ولا ندّعي دعمهما. انظر [PLATFORM_COMPATIBILITY_MATRIX.md](docs/assurance/PLATFORM_COMPATIBILITY_MATRIX.md).
 - **المقارنات المعيارية.** لم يُشغَّل Bench7، ولا ندّعي أي تفوق أو أفضلية مقارنة بأي أداة أخرى.
 - النتائج قابلة للمقارنة فقط ضمن الفاحص نفسه ومجموعة القواعد نفسها، والفاحص لا يرى كل شيء، وقد يخفي الوكيل مشكلة عنه (يوضحه `tests/test_v03.py`). أوزان SDI تقدير اجتهادي، وإخفاء الأسرار وسياج البيانات غير الموثوقة جهد بأفضل ما يمكن.
 - يكتب Semgrep مسارات مطلقة: مرر `--root`. وBandit وCodeQL يسردان القواعد التي أُطلقت فقط، فلا يمكن التحقق من مجموعة قواعدهما.
