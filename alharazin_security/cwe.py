@@ -1,10 +1,12 @@
 """CWE comparison under the declared, versioned policy in data/cwe_policy.json (hardening P1). `relation(a, b)` is 'exact', 'related' (same
 policy group) or 'different'; exact accuracy is the primary number and related accuracy is reported next to it, never instead of it.
 `annotate` records how a finding's CWE was obtained (tool-published or agent-asserted) and the policy reading, without changing `cwe` or `id`."""
-import json, os, re
+import re
 from typing import Dict, List
 
-_P = json.load(open(os.path.join(os.path.dirname(__file__), "data", "cwe_policy.json"), encoding="utf-8"))
+from ._io import package_json
+
+_P = package_json("cwe_policy.json")
 VERSION = _P["policy"] + "@" + _P["version"]
 _GROUPS: Dict[str, List[str]] = {k: v for k, v in _P["groups"].items()}
 

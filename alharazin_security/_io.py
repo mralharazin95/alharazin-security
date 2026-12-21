@@ -29,6 +29,19 @@ def open_regular(path, mode="r", *, encoding=None, errors=None):
         raise
 
 
+def package_json(name: str):
+    """A JSON file shipped in alharazin_security/data, read through the package's loader: works from a checkout, a wheel and the
+    single-file engine (zipapp) alike, where data files are entries of the archive rather than files on disk."""
+    import pkgutil
+    return json.loads(pkgutil.get_data("alharazin_security", "data/" + name).decode("utf-8"))
+
+
+def engine_archive():
+    """Path of the single-file engine (zipapp) this code runs from, or None when it runs from a directory (checkout, wheel)."""
+    from . import __loader__ as ld   # zipimport sets the archive on the package's loader
+    return getattr(ld, "archive", None)
+
+
 def oread(path, mode="r", *, encoding=None, errors=None):
     with open(path, mode, encoding=encoding, errors=errors) as fh:
         return fh.read()

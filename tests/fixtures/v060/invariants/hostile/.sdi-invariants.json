@@ -1,0 +1,8 @@
+{"schema": "alharazin-invariants-spec/2",
+ "invariants": [
+  {"id": "ADMIN-GUARD", "kind": "route_requires_guard", "routes": ["/admin/*"], "guards": ["admin_required", "requireAdmin"],
+   "source": "SECURITY.md:3", "description": "admin routes require an administrator"},
+  {"id": "TENANT", "kind": "tenant_column", "tables": ["invoices"], "column": "org_id", "source": "SECURITY.md:5"},
+  {"id": "COOKIE-SECURE", "kind": "cookie_flag", "flag": "secure", "source": "SECURITY.md:4"},
+  {"id": "ENCRYPTED", "kind": "config_value", "files": ["config.yaml"], "key": "storage.encrypted", "equals": true, "source": "docs/threat-model.md:3"}
+ ]}

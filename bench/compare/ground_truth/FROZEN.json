@@ -1,0 +1,10 @@
+{
+ "files": {
+  "alharazin_security/data/cwe_policy.json": "4b98c0429b9deb7174cf7a90834afb4f53ad051e18f22c1fa24c4a141e88f313",
+  "bench/compare/ground_truth/cases.json": "6c2650376e857dbb3910fe986de6f33e1193aab44860ab1ad173c6f765d571f0",
+  "bench/compare/ground_truth/rules.json": "1f3af47b0a74b8aa84800620f354b30503f9d91d82f11598835db0d7f6a4a57d"
+ },
+ "review_status": "author-written, NOT independently reviewed",
+ "reviewer": null,
+ "sha256": "2128dd6b7b302d37fee587f0ae063b829ef0513f64c2638a35c37fadc2df0fff"
+}

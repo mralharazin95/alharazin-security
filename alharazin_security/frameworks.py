@@ -259,10 +259,8 @@ def defaults_parts() -> Dict:
     """The sections of data/framework_defaults.json, checked once: each needs a name, at least one file pattern and one default, and a
     kind of 'framework' or 'supplement' (a malformed data file raises; it is shipped with the engine, not read from the target)."""
     if not _PARTS:
-        import json
-        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", DEFAULTS_FILE)
-        with open(here, encoding="utf-8") as fh:
-            doc = json.load(fh)
+        from ._io import package_json
+        doc = package_json(DEFAULTS_FILE)
         secs = []
         for i, s in enumerate(doc["sections"]):
             if not s.get("name") or not s.get("files") or not s.get("defaults") or s.get("kind") not in ("framework", "supplement"):

@@ -9,6 +9,12 @@ Green tests do not mean the change is safe. Use this skill to check that each it
 
 Use the host's own shell tool for every command (Claude Code `Bash`, Codex shell, Gemini CLI `run_shell_command`); never assume one host's tools, hooks or plugins, and never bypass a host approval. Only for code the user owns or is authorized to assess.
 
+## Finding the engine
+
+- Use `alharazin-security` by name. If the shell says it is not found, use the full path the installer recorded: `~/.local/bin/alharazin-security` (the absolute path is `launcher` in `~/.local/share/alharazin-security/install-manifest.json`; read that file with your file-reading tool). Run it the same way, one plain command per tool call.
+- If neither exists, the engine is not installed. Say so in one sentence and offer the one step `python3 skills/install.py --agent <this host> --scope user` (skills and engine together; no pip, no virtual environment). Run it only after the user says yes.
+- `python3 skills/install.py --agent <this host> --scope user --check` tells whether the engine's hash and version match what was installed. Never run an engine that `--check` reports as tampered.
+
 ## Setup (once per session)
 
 1. Pick one scanner that exports SARIF (for example `semgrep scan --config auto --sarif -o OUT .`). Do not change its version, ruleset or scan paths during the session.

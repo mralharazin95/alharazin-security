@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Install (or remove) the Alharazin Security agent skills in an agent host's skill folder. Stdlib only; no network; no API key; touches
-nothing outside the four skill folders of the chosen target. One canonical copy of each skill is shipped; every host gets that same copy.
+"""Install (or remove) the Alharazin Security agent skills in an agent host's skill folder, and the engine with them in the same step.
+Stdlib only; no network; no API key; no sudo. Skills: touches nothing outside the four skill folders of the chosen target. One canonical
+copy of each skill is shipped; every host gets that same copy. Engine: a single-file engine and a small launcher are placed in the documented
+user folders below and recorded in a manifest; shell start-up files are never edited; --no-engine skips the engine.
 
 Locations (vendors' documentation; Claude Code/Codex fetched 2026-12-03, the others 2026-12-12, see acceptance/hardening/08-platforms/PLATFORM_SPECS.md):
   claude      .claude/skills                ~/.claude/skills
@@ -16,14 +18,21 @@ Locations (vendors' documentation; Claude Code/Codex fetched 2026-12-03, the oth
   junie       .junie/skills                 ~/.junie/skills
   omp         (user scope only)             ~/.omp/agent/skills     (Pi / oh-my-pi; path from cloudflare/security-audit-skill README
                                                                        ff8913c, no vendor page cited: UNVERIFIED; no project path is documented)
+Engine (both scopes, always under the user's home; built from the alharazin_security/ folder next to this one, reproducibly):
+  ~/.local/share/alharazin-security/alharazin-security.pyz      the engine: one zip file run by Python 3.9+ (needs no pip, no venv)
+  ~/.local/share/alharazin-security/install-manifest.json       sha256, version, interpreter, targets and the folders this installer made
+  ~/.local/bin/alharazin-security                               launcher (sh); an existing launcher not written here is left alone
+If ~/.local/bin is not on PATH the installer says so and how to add it; the skills then use the absolute launcher path.
 Usage: install.py --agent <host>|all --scope user|project [--home DIR] [--repo DIR] [--profile full|lite] [--force] [--dry-run]
-                  [--update] [--uninstall] [--check]
+                  [--update] [--uninstall] [--check] [--no-engine]
 --profile lite installs only the entry skill (alharazin-security): a conversational audit needs nothing else and no Python, Docker,
 scanner or SARIF knowledge from the user. --update replaces an installed skill only when its content is exactly a version this project
-shipped (digests in known-versions.json); a skill the user edited is kept. --check prints what
-is ready and what each missing piece limits; it installs nothing.
+shipped (digests in known-versions.json); a skill the user edited is kept; the engine is replaced only when it still has the sha256 recorded
+at install. --check prints what is ready and what each missing piece limits (skills, engine hash and version, Python >= 3.9, git >= 2.31;
+Docker and scanners optional); it changes nothing and never runs an engine whose hash differs from the recorded one.
 Existing skills are never overwritten without --force. --uninstall removes only folders identical to the packaged copy (a folder the user
-edited is kept unless --force). `all` means claude + codex, as before."""
+edited is kept unless --force), the empty folders this installer made for them, and, with the last recorded target, the engine, launcher,
+manifest and their empty folders (a file whose sha256 changed is kept unless --force). `all` means claude + codex, as before."""
 import argparse, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -446,12 +455,336 @@ def uninstall(agent, scope, home, repo, force=False, dry=False, profile="full"):
         done.append(dst)
     return done
 
+# ------------------------------------------------------------------ single-file engine (one-step install)
+ENGINE_PKG = os.path.join(os.path.dirname(HERE), "alharazin_security")
+SHARE_REL, BIN_REL = os.path.join(".local", "share", "alharazin-security"), os.path.join(".local", "bin")
+ENGINE_NAME, LAUNCHER_NAME, MANIFEST_NAME = "alharazin-security.pyz", "alharazin-security", "install-manifest.json"
+MANIFEST_SCHEMA = "alharazin-install/1"
+MIN_PY, MIN_GIT = (3, 9), (2, 31)
+_ENGINE_MAIN = (b"import sys\n"
+                b"if sys.version_info < (3, 9):\n"
+                b"    sys.exit('Alharazin Security needs Python 3.9 or newer; this is %d.%d' % sys.version_info[:2])\n"
+                b"from alharazin_security.cli import main\n"
+                b"sys.exit(main())\n")
 
-def readiness():
+
+def source_version(pkg=None):
+    """The version of the engine source shipped next to these skills (read, never imported); None when no engine source is here."""
+    import re
+    pkg = pkg or ENGINE_PKG
+    try:
+        with open(os.path.join(pkg, "__init__.py"), encoding="utf-8") as fh:
+            m = re.search(r'^__version__\s*=\s*"([^"]+)"', fh.read(), re.M)
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def build_engine(pkg=None):
+    """Bytes of a reproducible single-file engine (a zipapp): a `python3` shebang, then a stored zip of every *.py file and data/*.json of
+    the package plus a __main__, entries sorted, dated 1980-01-01 and given fixed modes: one source tree always gives the same sha256."""
+    import io, zipfile
+    pkg, entries = pkg or ENGINE_PKG, {"__main__.py": _ENGINE_MAIN}
+    for r, ds, fs in os.walk(pkg):
+        ds[:] = [d for d in ds if d != "__pycache__" and not os.path.islink(os.path.join(r, d))]
+        for f in fs:
+            p = os.path.join(r, f)
+            rel = os.path.relpath(p, os.path.dirname(pkg)).replace(os.sep, "/")
+            if os.path.islink(p) or not (f.endswith(".py") or (f.endswith(".json") and rel.startswith("alharazin_security/data/"))):
+                continue
+            with open(p, "rb") as fh:
+                entries[rel] = fh.read()
+    if "alharazin_security/cli.py" not in entries:
+        raise SystemExit("no engine source found at " + pkg)
+    buf = io.BytesIO(b"#!/usr/bin/env python3\n")
+    buf.seek(0, 2)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for name in sorted(entries):
+            zi = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            zi.create_system, zi.external_attr = 3, 0o644 << 16
+            z.writestr(zi, entries[name])
+    return buf.getvalue()
+
+
+def _sha(b):
+    import hashlib
+    return hashlib.sha256(b).hexdigest()
+
+
+def engine_paths(home):
+    share = os.path.join(os.path.abspath(home), SHARE_REL)
+    return {"engine": os.path.join(share, ENGINE_NAME), "manifest": os.path.join(share, MANIFEST_NAME),
+            "launcher": os.path.join(os.path.abspath(home), BIN_REL, LAUNCHER_NAME)}
+
+
+def _engine_dirs(home):
+    """The only folders the engine part may create or remove (manifest entries outside this set are ignored)."""
+    h = os.path.abspath(home)
+    return [os.path.join(h, r) for r in (".local", os.path.join(".local", "share"), SHARE_REL, BIN_REL)]
+
+
+def _peek(path):
+    """(exists, bytes or None) without following a symlink; None = a symlink, not a regular file, too big or unreadable: never ours."""
+    import stat as _st
+    if not os.path.lexists(path):
+        return False, None
+    try:
+        fd = os.open(path, os.O_RDONLY | _NF | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return True, None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not _st.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
+            return True, None
+        return True, fh.read()
+
+
+def _write(home, path, data, mode):
+    """Atomic write under `home`: a fresh hidden file created through descriptors opened without following links, renamed over the name."""
+    try:
+        pfd = _open_parent(home, path, create=True)
+    except OSError as e:
+        raise SystemExit(f"refusing to work through a symlinked or unusable folder on the way to {path} ({e.strerror}); nothing was written")
+    try:
+        tmp = _tmpname(path, "new")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NF, mode, dir_fd=pfd)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                os.fchmod(fh.fileno(), mode)
+            os.rename(tmp, os.path.basename(path), src_dir_fd=pfd, dst_dir_fd=pfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=pfd)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(pfd)
+
+
+def _unlink(home, path):
+    pfd = _open_parent(home, path, create=False)
+    try:
+        os.unlink(os.path.basename(path), dir_fd=pfd)
+    finally:
+        os.close(pfd)
+
+
+def _chain(base, path):
+    """Folders from `base` (exclusive) down to `path` (inclusive)."""
+    out, cur = [], os.path.abspath(base)
+    for comp in os.path.relpath(os.path.abspath(path), cur).split(os.sep):
+        cur = os.path.join(cur, comp)
+        out.append(cur)
+    return out
+
+
+def _missing_dirs(base, path):
+    """The folders an install will create on the way to `path`."""
+    return [d for d in _chain(base, path) if not os.path.lexists(d)]
+
+
+def _rmdirs(dirs, allowed):
+    """Remove recorded folders deepest first, only if empty, only if in `allowed`, and only when no part of the path is a symlink."""
+    gone = []
+    for d in sorted(set(dirs) & set(allowed), key=len, reverse=True):
+        try:
+            if os.path.realpath(d) == os.path.abspath(d):
+                os.rmdir(d)
+                gone.append(d)
+        except OSError:
+            pass
+    return gone
+
+
+def read_manifest(home):
+    exists, raw = _peek(engine_paths(home)["manifest"])
+    if not exists:
+        return None
+    import json
+    try:
+        m = json.loads(raw or b"")
+    except ValueError:
+        m = None
+    if not isinstance(m, dict) or m.get("schema") != MANIFEST_SCHEMA or not isinstance(m.get("targets"), dict):
+        raise SystemExit("the install manifest is not readable; nothing was changed: " + engine_paths(home)["manifest"])
+    return m
+
+
+def _write_manifest(home, m):
+    import json
+    _write(home, engine_paths(home)["manifest"], (json.dumps(m, indent=1, sort_keys=True) + "\n").encode(), 0o644)
+
+
+def launcher_text(engine, py=None):
+    import shlex
+    py = py or sys.executable or "python3"
+    return ("#!/bin/sh\n# Alharazin Security engine launcher, written by skills/install.py; its --uninstall removes it.\n"
+            f"PY={shlex.quote(py)}\n[ -x \"$PY\" ] || PY=python3\nexec \"$PY\" -I {shlex.quote(engine)} \"$@\"\n").encode()
+
+
+def target_key(agent, scope, home, repo):
+    return f"{agent}:{scope}:{os.path.abspath(home if scope == 'user' else repo)}"
+
+
+def place_engine(home, mode="install", force=False, dry=False, targets=()):
+    """Place (or, mode "update", refresh) the engine and its launcher, and record `targets` [(key, folders created for its skills)].
+    install: an engine that differs from this build is refused unless --force. update: replaced only when it still has the recorded sha256.
+    A launcher not written by this installer is never touched. Returns lines for the user."""
+    ver = source_version()
+    if ver is None:
+        return ["engine: no engine source next to this installer (alharazin_security/); only the skills were handled"]
+    data, P = build_engine(), engine_paths(home)
+    sha, man = _sha(data), read_manifest(home) or {"schema": MANIFEST_SCHEMA, "targets": {}, "created_dirs": []}
+    rec = man.get("engine") or {}
+    made = _missing_dirs(home, os.path.dirname(P["engine"])) + _missing_dirs(home, os.path.dirname(P["launcher"]))
+    out = []
+    ex, cur = _peek(P["engine"])
+    if not ex or cur == data:
+        write = not ex
+    elif (mode == "update" and cur is not None and _sha(cur) == rec.get("sha256")) or (force and mode == "install"):
+        write = True
+    elif mode == "update":
+        return [f"engine kept: {P['engine']} differs from the copy this installer recorded (edited or foreign); --force replaces it"]
+    else:
+        raise SystemExit(f"engine exists and differs from this build: {P['engine']} (--update replaces a copy this installer recorded; "
+                         "--force replaces it anyway)")
+    lt = launcher_text(P["engine"])
+    lex, lcur = _peek(P["launcher"])
+    ours = lex and lcur is not None and (lcur == lt or (rec.get("launcher_sha256") and _sha(lcur) == rec.get("launcher_sha256")))
+    if dry:
+        return [f"would place engine {P['engine']} (version {ver}, sha256 {sha})" if write else f"engine unchanged: {P['engine']}"] + \
+            ([f"would write launcher {P['launcher']}"] if not lex or (ours and lcur != lt) else [])
+    if write:
+        _write(home, P["engine"], data, 0o644)
+        out.append(f"engine placed: {P['engine']} (version {ver}, sha256 {sha})")
+    else:
+        out.append(f"engine unchanged, identical to this build: {P['engine']} (sha256 {sha})")
+    if not lex or (ours and lcur != lt):
+        _write(home, P["launcher"], lt, 0o755)
+        out.append("launcher written: " + P["launcher"])
+    elif not ours:
+        out.append(f"note: {P['launcher']} was not written by this installer and was left alone; the engine itself runs with "
+                   f"python3 {P['engine']}")
+    man["engine"] = {"path": P["engine"], "sha256": sha, "version": ver, "python": sys.executable,
+                     "launcher": P["launcher"] if (not lex or ours) else None, "launcher_sha256": _sha(lt) if (not lex or ours) else None}
+    man["created_dirs"] = sorted(set(man.get("created_dirs", [])) | set(made))
+    for key, created in targets:
+        old = man["targets"].get(key, {}).get("created_dirs", [])
+        man["targets"][key] = {"created_dirs": sorted(set(old) | set(created))}
+    _write_manifest(home, man)
+    b = os.path.dirname(P["launcher"])
+    if b not in os.environ.get("PATH", "").split(os.pathsep):
+        out.append(f"note: {b} is not on your PATH, so `alharazin-security` is not found by name yet; the skills use {P['launcher']} "
+                   f"meanwhile. This installer never edits shell files. To add it yourself, put the line  export PATH=\"{b}:$PATH\"  "
+                   "in ~/.zshrc or ~/.bashrc and open a new terminal.")
+    return out
+
+
+def remove_engine(home, keys, allowed_dirs, force=False, dry=False):
+    """Forget `keys`, remove the empty folders recorded for them (only those in allowed_dirs[key]), and when no target is left remove the
+    engine, launcher and manifest (each only while it has its recorded sha256, unless --force) and the engine's empty folders."""
+    man = read_manifest(home)
+    if man is None:
+        return ["engine: no install manifest at " + engine_paths(home)["manifest"] + "; nothing else to remove"]
+    out = []
+    for key in keys:
+        t = man["targets"].pop(key, None)
+        if t and not dry:
+            out += ["removed empty folder " + d for d in _rmdirs(t.get("created_dirs", []), allowed_dirs.get(key, ()))]
+    if man["targets"]:
+        if not dry:
+            _write_manifest(home, man)
+        return out + ["engine kept: still recorded for " + ", ".join(sorted(man["targets"]))]
+    P, rec = engine_paths(home), man.get("engine") or {}
+    kept = []
+    for what, path, want in (("engine", P["engine"], rec.get("sha256")), ("launcher", P["launcher"], rec.get("launcher_sha256"))):
+        ex, cur = _peek(path)
+        if not ex or want is None:
+            continue
+        if not force and (cur is None or _sha(cur) != want):
+            kept.append(f"{what} kept: {path} differs from the recorded sha256 (edited or replaced); --force removes it")
+            continue
+        if not dry:
+            _unlink(home, path)
+        out.append(("would remove " if dry else "removed ") + path)
+    if kept:
+        if not dry:
+            _write_manifest(home, man)
+        return out + kept
+    out.append(("would remove " if dry else "removed ") + P["manifest"])
+    if not dry:
+        _unlink(home, P["manifest"])
+        out += ["removed empty folder " + d for d in _rmdirs(man.get("created_dirs", []), _engine_dirs(home))]
+    return out
+
+
+def _run(argv, timeout=60):
+    import subprocess
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return p.returncode, (p.stdout or p.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e)
+
+
+def _ver_tuple(text):
+    import re
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def check_install(agent, scope, home, repo, profile="full", engine=True):
+    """(lines, ok) for --check: skills against the package, the engine against its recorded sha256 and the skills' version, Python and git.
+    Looks only; an engine whose hash differs from the recorded one is never run."""
+    lines, ok = [], True
+    for src, dst in plan(agent, scope, home, repo, profile):
+        if not os.path.lexists(dst):
+            lines.append(f"skill absent: {dst}"); ok = False
+        elif _same(src, dst):
+            lines.append(f"skill ok, same as the packaged copy: {dst}")
+        else:
+            lines.append(f"skill differs from the packaged copy (edited or another version): {dst}"); ok = False
+    want, P = source_version(), engine_paths(home)
+    rec = ((read_manifest(home) or {}).get("engine") or {}) if engine else {}
+    ex, cur = _peek(P["engine"]) if engine else (False, None)
+    py = rec.get("python") if rec.get("python") and os.access(rec.get("python"), os.X_OK) else shutil.which("python3")
+    if not engine:
+        lines.append("engine not checked (--no-engine)")
+    elif not ex:
+        lines.append(f"engine absent: {P['engine']} (re-run this installer without --no-engine to place it)"); ok = False
+    elif cur is None or _sha(cur) != rec.get("sha256"):
+        lines.append(f"engine TAMPERED or unrecorded: sha256 of {P['engine']} is not the one recorded at install; it was not run. "
+                     "Remove it with --uninstall --force and place it again"); ok = False
+    else:
+        lx, lcur = _peek(P["launcher"])
+        argv = [P["launcher"]] if rec.get("launcher") and lx and lcur is not None and _sha(lcur) == rec.get("launcher_sha256") \
+            else [py or "python3", "-I", P["engine"]]
+        rc, got = _run(argv + ["--version"])
+        same = rc == 0 and got == want
+        lines.append(f"engine ok, sha256 matches the record: {P['engine']}")
+        lines.append(f"engine version {got or 'unreadable'} " + ("matches the skills version" if same else f"DOES NOT match the skills version {want}"))
+        ok = ok and same
+    rc, got = _run([py, "-I", "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"]) if py else (None, "")
+    v = _ver_tuple(got) if rc == 0 else None
+    lines.append(f"python for the engine: {py or 'none found'} {got if v else ''} " + ("ok" if v and v[:2] >= MIN_PY else "NEEDS Python 3.9 or newer"))
+    ok = ok and bool(v and v[:2] >= MIN_PY)
+    g = shutil.which("git")
+    v = _ver_tuple(_run([g, "--version"])[1]) if g else None
+    lines.append("git: " + (f"{'.'.join(map(str, v))} ok" if v and v[:2] >= MIN_GIT else f"{'.'.join(map(str, v)) if v else 'not found'}: NEEDS git 2.31 or newer"))
+    ok = ok and bool(v and v[:2] >= MIN_GIT)
+    b = os.path.dirname(P["launcher"])
+    if ex and b not in os.environ.get("PATH", "").split(os.pathsep):
+        lines.append(f"note: {b} is not on PATH; the skills use {P['launcher']}")
+    return lines, ok
+
+
+def readiness(home=None):
     """What works now and what a missing piece limits. Looks only (shutil.which); installs and starts nothing."""
     w = lambda n: bool(shutil.which(n))
     return [("conversational audit (skill only)", True, "always available once a skill is installed: the host agent reads the code"),
-            ("alharazin-security CLI", w("alharazin-security"), "needed for recorded reports, coverage accounting and the orchestrator; needs Python 3.9+"),
+            ("alharazin-security CLI", w("alharazin-security") or bool(home and os.access(engine_paths(home)["launcher"], os.X_OK)), "needed for recorded reports, coverage accounting and the orchestrator; needs Python 3.9+"),
             ("Docker", w("docker"), "needed only to CONFIRM findings with an isolated reproduction and to run repairs isolated"),
             ("scanners (semgrep, gitleaks, osv-scanner)", all(w(x) for x in ("semgrep", "gitleaks", "osv-scanner")), "optional: scanner coverage is absent without them"),
             ("codex CLI", w("codex"), "optional: parallel independent reviewers launched by the orchestrator")]
@@ -520,23 +853,36 @@ def main(argv=None):
     p.add_argument("--force", action="store_true"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--uninstall", action="store_true")
     p.add_argument("--profile", choices=tuple(PROFILES), default="full")
     p.add_argument("--update", action="store_true"); p.add_argument("--check", action="store_true")
+    p.add_argument("--no-engine", action="store_true", help="handle only the skills; leave the engine, launcher and manifest alone")
     a = p.parse_args(argv)
     a.agent = ALIASES.get(a.agent, a.agent)
+    base = a.home if a.scope == "user" else a.repo
+    roots = {target_key(h, a.scope, a.home, a.repo): os.path.dirname(plan(h, a.scope, a.home, a.repo, a.profile)[0][1])
+             for h in (("claude", "codex") if a.agent == "all" else (a.agent,))}
+    created = {k: _missing_dirs(base, r) for k, r in roots.items()}
     if a.check:
-        for name, ok, why in readiness():
+        for name, ok, why in readiness(a.home):
             print(f"{'ready  ' if ok else 'missing'}  {name}: {why}")
         if a.agent in ("gemini", "antigravity"):
             print("\n".join(gemini_report(a.home, a.repo, a.profile, a.agent)))
-        return
+        lines, ok = check_install(a.agent, a.scope, a.home, a.repo, a.profile, engine=not a.no_engine)
+        print("\n".join(lines))
+        print("check: " + ("everything required is in place" if ok else "something required is missing or differs (see above)"))
+        return 0 if ok else 1
     if a.uninstall:
         for d in uninstall(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile):
             print(("would remove " if a.dry_run else "removed ") + d)
+        if not a.no_engine:
+            allowed = {k: _chain(base, r) for k, r in roots.items()}
+            print("\n".join(remove_engine(a.home, list(roots), allowed, a.force, a.dry_run)))
     elif a.update:
         done, kept = update(a.agent, a.scope, a.home, a.repo, a.profile, a.dry_run)
         for d in done:
             print(("would update " if a.dry_run else "updated ") + d)
         for d in kept:
             print("kept " + d)
+        if not a.no_engine:
+            print("\n".join(place_engine(a.home, "update", a.force, a.dry_run, () if a.dry_run else created.items())))
     else:
         done = install(a.agent, a.scope, a.home, a.repo, a.force, a.dry_run, a.profile)
         for d in done:
@@ -544,6 +890,8 @@ def main(argv=None):
         for _, d in plan(a.agent, a.scope, a.home, a.repo, a.profile):
             if d not in done:                          # D-Q11: identical copy, left unchanged (exit 0: re-running is idempotent)
                 print("already installed, identical to the packaged copy; nothing to do (--force replaces only a copy that differs): " + d)
+        if not a.no_engine:
+            print("\n".join(place_engine(a.home, "install", a.force, a.dry_run, () if a.dry_run else created.items())))
     if a.agent == "gemini":
         print("\n".join(GEMINI_NOTICE + tuple(gemini_report(a.home, a.repo, a.profile))))
     elif a.agent == "antigravity":
@@ -551,4 +899,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

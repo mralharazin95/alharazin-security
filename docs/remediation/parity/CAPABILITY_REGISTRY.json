@@ -35,17 +35,19 @@
    "id": "CAP-C002",
    "kind": "attack_class",
    "upstream_reference": "AI-AND-LLM.md :: Cross-session or cross-tenant context bleed",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'multi-tenant' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Look at conversation stores, caches, shared memories and retrieval indexes that serve several users. Check that every read is keyed by the current user and tenant, including summaries and cached completions.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'llm-app', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C003",
@@ -105,17 +107,19 @@
    "id": "CAP-C006",
    "kind": "attack_class",
    "upstream_reference": "AI-AND-LLM.md :: Excessive agency and confused-deputy authority",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: List what the agent can do with its own credentials and compare with what the requesting user may do. A tool that acts with the service's authority on a user's behalf is a deputy.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'agent-tools', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C007",
@@ -155,17 +159,19 @@
    "id": "CAP-C009",
    "kind": "attack_class",
    "upstream_reference": "AI-AND-LLM.md :: Unbounded delegated action loops",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'agent-tools' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check agent loops, sub-agent spawning and tool retries for step limits, depth limits, time and spend budgets, and a stop when the same action repeats.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'agent-tools', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C010",
@@ -207,17 +213,19 @@
    "id": "CAP-C012",
    "kind": "attack_class",
    "upstream_reference": "AI-AND-LLM.md :: MCP metadata and schema as policy",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'cloud-iam' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check whether tool descriptions, annotations or schemas supplied by a server decide security, such as whether a tool is read-only or needs approval.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'agent-tools', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C013",
@@ -257,33 +265,37 @@
    "id": "CAP-C015",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: DOM-based XSS",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'client-side' (lexical score 0.67); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Map DOM sources (location, hash, referrer, postMessage, storage) to DOM sinks (innerHTML, document.write, eval, script src, framework escape hatches). Check the encoder on the exact path.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C016",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: DOM clobbering",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'client-side' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Look for code that reads globals or document properties that page markup can define, such as named elements and form fields, and then uses them as URLs, config or script.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C017",
@@ -307,33 +319,37 @@
    "id": "CAP-C018",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: `postMessage` origin and source trust",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'client-side' (lexical score 0.75); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Read every message listener. Check it verifies the exact origin and the expected source window before acting, and validates the message shape.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C019",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: Cross-site WebSocket request use",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'web-app' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check WebSocket handshakes for an Origin check or a token, since browsers send cookies on cross-site WebSocket connections.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C020",
@@ -375,17 +391,19 @@
    "id": "CAP-C022",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: Service-worker cache and identity confusion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check what a service worker caches, under which key, and whether a cached response of one user or role is served to another or after logout.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C023",
@@ -481,33 +499,37 @@
    "id": "CAP-C028",
    "kind": "attack_class",
    "upstream_reference": "CLIENT-SIDE.md :: Client-side navigation confusion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'client-side' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Look at client routers and redirects that take a destination from the URL, storage or messages, including javascript: and data: schemes.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'client-side', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C029",
    "kind": "attack_class",
    "upstream_reference": "CLOUD-AND-DEPLOYMENT.md :: Workload identity overreach",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'cloud-iam' (lexical score 0.67); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Compare each workload's cloud identity and permissions with what the workload does, including inherited node or default service identities.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'cloud-iam', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C030",
@@ -585,17 +607,19 @@
    "id": "CAP-C034",
    "kind": "attack_class",
    "upstream_reference": "CLOUD-AND-DEPLOYMENT.md :: Metadata and internal-service reachability",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'cloud-iam' (lexical score 1.0); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check whether request-influenced fetches or workloads can reach instance metadata, internal admin APIs or service discovery endpoints.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'cloud-iam', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C035",
@@ -637,33 +661,37 @@
    "id": "CAP-C037",
    "kind": "attack_class",
    "upstream_reference": "CLOUD-AND-DEPLOYMENT.md :: Namespace and label trust confusion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'containers-k8s' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check policies, selectors and controllers that trust namespace names or labels a lower-trust author can set.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'containers-k8s', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C038",
    "kind": "attack_class",
    "upstream_reference": "CLOUD-AND-DEPLOYMENT.md :: Security-control precedence drift",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'memory-safety' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check layered configuration (defaults, modules, overrides, environment files) for a later layer that turns off or weakens a control set earlier.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'iac', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C039",
@@ -723,17 +751,19 @@
    "id": "CAP-C042",
    "kind": "attack_class",
    "upstream_reference": "CLOUD-AND-DEPLOYMENT.md :: Event-source identity confusion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check functions triggered by queues, storage events or webhooks: the handler must verify the source and not trust identity fields inside the event.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'cloud-iam', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C043",
@@ -775,17 +805,19 @@
    "id": "CAP-C045",
    "kind": "attack_class",
    "upstream_reference": "DATA-ISOLATION-AND-LIFECYCLE.md :: Composite-key and namespace collision",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'containers-k8s' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Look at how keys for caches, locks, dedup and idempotency records and storage paths are assembled: the resource type and tenant must be part of the key and the parts joined so no two inputs produce the same key.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'multi-tenant', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C046",
@@ -827,17 +859,19 @@
    "id": "CAP-C048",
    "kind": "attack_class",
    "upstream_reference": "DATA-ISOLATION-AND-LIFECYCLE.md :: Search, cache, and index ACL drift",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'multi-tenant' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check search indexes, caches and derived stores: they must carry the current permissions of each document and apply them at query time.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'multi-tenant', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C049",
@@ -879,17 +913,19 @@
    "id": "CAP-C051",
    "kind": "attack_class",
    "upstream_reference": "DATA-ISOLATION-AND-LIFECYCLE.md :: Export and backup scope expansion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'data-lifecycle' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check exports, snapshots and backups a user can trigger: content must be limited to what the user may read, excluding deleted, private and other users' data.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'data-lifecycle', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C052",
@@ -985,17 +1021,19 @@
    "id": "CAP-C057",
    "kind": "attack_class",
    "upstream_reference": "DATA-ISOLATION-AND-LIFECYCLE.md :: Retention and queued-work overrun",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'availability' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check jobs, queues and caches that keep or process data after deletion or retention expiry.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'data-lifecycle', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C058",
@@ -1019,17 +1057,19 @@
    "id": "CAP-C059",
    "kind": "attack_class",
    "upstream_reference": "DESKTOP-MOBILE-AND-LOCAL-IPC.md :: Custom-scheme and deep-link ambiguity",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'desktop-mobile' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check custom schemes and deep links: other apps can register the same scheme, and link parameters are attacker input.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'desktop-mobile', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C060",
@@ -1197,17 +1237,19 @@
    "id": "CAP-C069",
    "kind": "attack_class",
    "upstream_reference": "DESKTOP-MOBILE-AND-LOCAL-IPC.md :: Privileged helper as confused deputy",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.75); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check privileged helpers and services: each request must be checked against the caller's own rights, not the helper's.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'desktop-mobile', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C070",
@@ -1339,17 +1381,19 @@
    "id": "CAP-C077",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Unit and pointer-depth confusion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check sizes counted in different units (bytes, elements, characters, code units) and pointers used at the wrong level of indirection.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C078",
@@ -1373,33 +1417,37 @@
    "id": "CAP-C079",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Use-after-free, stale view, and double free",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'memory-safety' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Follow each object's release on error, cancel, retry and close paths, and views (slices, iterators, borrowed pointers) that outlive the buffer.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C080",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Type confusion and invalid downcast",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check casts between object types, tagged unions read with the wrong tag, and downcasts not checked at run time.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C081",
@@ -1459,17 +1507,19 @@
    "id": "CAP-C084",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Pointer-length and ownership contract mismatch",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'memory-safety' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: At FFI boundaries, check that each pointer travels with its true length and that both sides agree who frees it and for how long it lives.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C085",
@@ -1529,17 +1579,19 @@
    "id": "CAP-C088",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Missing artifact identity or signature binding",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.6); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check loaders of binaries, plugins, firmware and models: the loaded artifact must be the one whose identity or signature was checked.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C089",
@@ -1635,33 +1687,37 @@
    "id": "CAP-C094",
    "kind": "attack_class",
    "upstream_reference": "MEMORY-SAFETY-AND-BINARY.md :: Under-authorized powerful interfaces",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: List privileged interfaces (device nodes, ioctls, debug sockets, admin calls) and the permission each requires.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'memory-safety', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P3",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C095",
    "kind": "attack_class",
    "upstream_reference": "PROTOCOLS-RPC-AND-MESSAGING.md :: Message boundary and canonicalization disagreement",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'network-protocol' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Compare how producers, brokers, gateways and consumers split and canonicalize messages (length prefixes, delimiters, duplicate fields, encodings).",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'rpc-messaging', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C096",
@@ -1703,17 +1759,19 @@
    "id": "CAP-C098",
    "kind": "attack_class",
    "upstream_reference": "PROTOCOLS-RPC-AND-MESSAGING.md :: Interceptor and method-path inconsistency",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.75); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check RPC interceptors and middleware: how they match method names against the router, including reflection, health and new methods.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'rpc-messaging', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C099",
@@ -2201,17 +2259,19 @@
    "id": "CAP-C126",
    "kind": "attack_class",
    "upstream_reference": "SUPPLY-CHAIN-AND-RELEASE.md :: Untrusted code in a privileged workflow",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authz' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check CI triggers that run fork or pull-request code with secrets or write tokens, such as pull_request_target or workflow_run checkouts of the head.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'supply-chain', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C127",
@@ -2325,17 +2385,19 @@
    "id": "CAP-C133",
    "kind": "attack_class",
    "upstream_reference": "SUPPLY-CHAIN-AND-RELEASE.md :: Plugin and extension trust expansion",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'client-side' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check how plugins and extensions are installed and what they can do: signature checks, permission prompts and whether updates can add capabilities silently.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'supply-chain', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P2",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C134",
@@ -2395,17 +2457,19 @@
    "id": "CAP-C137",
    "kind": "attack_class",
    "upstream_reference": "WEB-PROTOCOL-AND-AUTH.md :: Host and forwarded-header trust",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'containers-k8s' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Find code that builds links, decides tenancy or checks access from Host, X-Forwarded-Host, X-Forwarded-For or Forwarded headers. Check which proxy sets them and whether clients can.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'web-app', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C138",
@@ -2429,33 +2493,37 @@
    "id": "CAP-C139",
    "kind": "attack_class",
    "upstream_reference": "WEB-PROTOCOL-AND-AUTH.md :: Ordinary CSRF",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'web-app' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: List routes that change state and accept cookie authentication. Each needs an anti-forgery token, an Origin or Referer check, or SameSite cookies that the browser actually applies to that request.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'authn-session', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C140",
    "kind": "attack_class",
    "upstream_reference": "WEB-PROTOCOL-AND-AUTH.md :: Session fixation and invalidation",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authn-session' (lexical score 1.0); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check whether the session id changes at login and privilege change, and whether logout, password change and admin revocation end every session server-side.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'authn-session', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C141",
@@ -2479,17 +2547,19 @@
    "id": "CAP-C142",
    "kind": "attack_class",
    "upstream_reference": "WEB-PROTOCOL-AND-AUTH.md :: JWT verification and claim binding",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authn-session' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Read token verification: algorithm pinned, signature checked, key chosen by the server, and issuer, audience, expiry and subject checked before use.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'authn-session', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C143",
@@ -2603,17 +2673,19 @@
    "id": "CAP-C149",
    "kind": "attack_class",
    "upstream_reference": "WEB-PROTOCOL-AND-AUTH.md :: Password reset and broader recovery",
-   "required_behavior": "Hunters trace this class with source-grounded evidence",
-   "current_implementation": "possible match in playbook 'authn-session' (lexical score 0.5); not reviewed",
-   "status": "PARTIAL",
+   "required_behavior": "Hunters trace this class with source-grounded evidence: Check reset and recovery flows: token entropy, single use, expiry, binding to the account, and whether the recovery channel can be changed or chosen by the requester.",
+   "current_implementation": "attack_class_catalog.json entry under playbook 'authn-session', wired into orchestrate.hunter_prompt",
+   "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [
     "playbooks"
    ],
    "acceptance_criteria": "Detected by a real-agent audit on a labelled fixture containing this class, with a negative control, and independently reviewed",
-   "automated_test_evidence": [],
+   "automated_test_evidence": [
+    "tests/test_attack_class_catalog.py"
+   ],
    "real_agent_validation": "NOT_RUN",
-   "limitations": "Unreviewed lexical match; may be a coincidence."
+   "limitations": "Prompt guidance only. No executable detector. Detection effectiveness unmeasured."
   },
   {
    "id": "CAP-C150",
@@ -2875,7 +2947,7 @@
    "name": "Specialized security playbooks",
    "upstream_reference": "domain files",
    "required_behavior": "Domain guidance per attack class",
-   "current_implementation": "hunting_playbooks.json (23) plus attack_class_catalog.json (112 own-words entries) wired into hunter_prompt; security_domains.json (16 domains: discovery, evidence, validation, false-positive controls, remediation) wired into hunter, validator, final prompts and NEEDS-VALIDATION.md",
+   "current_implementation": "hunting_playbooks.json (23) plus attack_class_catalog.json (403 own-words entries, each with a validation rule, CWE and OWASP mapping) wired into hunter_prompt and, per unit, unitreview.select_classes; security_domains.json (16 domains: discovery, evidence, validation, false-positive controls, remediation) wired into hunter, validator, final prompts and NEEDS-VALIDATION.md",
    "status": "GUIDANCE_ONLY",
    "priority": "P1",
    "dependencies": [],
@@ -3176,8 +3248,8 @@
   "total": 177,
   "by_status": {
    "MISSING": 0,
-   "PARTIAL": 52,
-   "GUIDANCE_ONLY": 113,
+   "PARTIAL": 16,
+   "GUIDANCE_ONLY": 149,
    "IMPLEMENTED_UNIT_TESTED": 11,
    "SCHEMA_DIFFERENCE": 0,
    "OPTIONAL_FEATURE": 1

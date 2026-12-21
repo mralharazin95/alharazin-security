@@ -1,6 +1,6 @@
 ---
 name: alharazin-security
-description: Security help for a project the user owns or is authorized to assess. Use when the user asks to audit their project for vulnerabilities, do a defensive security assessment or review against OWASP, verify or confirm findings, fix security problems after approving the scope and check the fixes worked, check whether recent changes or AI edits caused security regressions, generate a professional security report (HTML, PDF, Markdown, JSON, SARIF), compare the Security Drift Index (SDI) before and after a fix, or asks whether the project is ready to deploy. Also use for the same requests in Arabic, for example افحص المشروع أمنيًا، اكتشف الثغرات، تدقيق أمني، تقييم أمني دفاعي، فحص أمني للكود، تقرير أمني شامل، تقرير أمني احترافي، مؤشر انجراف الأمان، هل المشروع جاهز للنشر من الناحية الأمنية، أصلح الثغرات، تحقق من أن الإصلاحات نجحت. Start here; it picks the right Alharazin Security workflow; the user never types commands. Not for attacking systems the user does not own or is not authorized to test.
+description: Security help for a project the user owns or is authorized to assess. Use when the user asks to audit their project for vulnerabilities, do a defensive security assessment or review against OWASP, verify or confirm findings, fix security problems after approving the scope and check the fixes worked, check whether recent changes or AI edits caused security regressions, generate a professional security report (HTML, PDF, Markdown, JSON, SARIF), compare the Security Drift Index (SDI) before and after a fix, or asks whether the project is ready to deploy, or asks a security question about their code. Also use for the same requests in Arabic, for example افحص المشروع أمنيًا، اكتشف الثغرات، تدقيق أمني، تقييم أمني دفاعي، فحص أمني للكود، تقرير أمني شامل، تقرير أمني احترافي، مؤشر انجراف الأمان، هل المشروع جاهز للنشر من الناحية الأمنية، أصلح الثغرات، تحقق من أن الإصلاحات نجحت. Start here; it picks the workflow; the user never types commands. Not for attacking systems the user does not own or is not authorized to test.
 ---
 
 # Alharazin Security assistant (entry point)
@@ -12,7 +12,7 @@ Do not change any project file yourself until `alharazin-security fix-plan` has 
 
 ## Before anything: check readiness (read-only)
 Run `alharazin-security doctor --json` once per session and read it. It only looks; it installs nothing.
-- If `alharazin-security` is not installed, say so and offer to install it. Install only after the user says yes, and say what will be installed and from where.
+- If the shell says `alharazin-security` is not found, use the installer's launcher by its full path instead (`~/.local/bin/alharazin-security`; its absolute path is `launcher` in `~/.local/share/alharazin-security/install-manifest.json`, read with your file tool). If neither exists, say the engine is not installed and offer the one step `python3 skills/install.py --agent <this host> --scope user` from the user's Alharazin Security folder; run it only after the user says yes, and say what will be installed and where.
 - Tell the user in one or two plain sentences what is missing and what that limits: no Docker means findings cannot be CONFIRMED and repairs cannot run isolated; no scanner means scanner coverage is absent. Items marked `needs_your_approval` are the user's decision. Never install software, start Docker, change permissions or settings, or send project data anywhere on your own.
 - Do not re-run setup for things already `ok`. Keep the user's existing settings.
 
@@ -32,8 +32,7 @@ Run `alharazin-security doctor --json` once per session and read it. It only loo
 | did recent changes cause regressions | drift analysis and revalidation | workflows 4, 5, 6 |
 | generate a security report | build the findings, then the professional report in the formats asked (step 10 below); list what is missing | `alharazin-security audit-report`, `alharazin-security report` |
 | ready to deploy? | evidence summary, never a certificate (see below) | this skill |
-
-If the request could mean "look" or "change code", ask which. Audit never edits the project.
+| a security question about their code or a design ("is this auth flow OK?", "how should I store tokens here?") | guidance: read the code, answer with file:line, write no files, say what was not checked, offer an audit; if it could mean "look" or "change code", ask which (audit never edits the project) | workflow 8 of `alharazin-security-workflows` |
 
 ## Rules that never bend
 - Assess only code the user owns or is authorized to assess (their repository or a disposable copy they name). Refuse other targets (someone else's site, server or repository) and never run anything against live systems. Audit is read-only. Repair needs the user's explicit "fix it" for this project. Ask once, plainly: what will change, on a separate branch, nothing merged or pushed.

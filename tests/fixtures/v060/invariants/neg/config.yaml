@@ -1,0 +1,4 @@
+storage:
+  encrypted: true
+server:
+  debug: off

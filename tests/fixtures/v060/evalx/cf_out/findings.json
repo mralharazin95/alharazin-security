@@ -1,0 +1,11 @@
+[
+ {"verdict": "needs_validation", "fingerprint": "f1", "title": "SQL injection in get_user", "description": "name reaches the query unescaped",
+  "claimed_root_cause": "string formatting", "trace": [{"kind": "entrypoint", "file": "app.py", "line": 6, "scope": "get_user", "description": "request arg"},
+  {"kind": "sink", "file": "app.py", "line": 7, "scope": "get_user", "description": "execute"}], "evidence": [{"file": "app.py", "line": 7, "description": "format"}],
+  "blockers": ["no runtime"], "validation_plan": ["run a test"]},
+ {"verdict": "rejected", "fingerprint": "f2", "title": "Command injection", "description": "constant", "claimed_root_cause": "none",
+  "trace": [{"kind": "sink", "file": "app.py", "line": 2, "scope": "x", "description": "x"}], "evidence": [{"file": "app.py", "line": 2, "description": "x"}], "reason": "constant"},
+ {"verdict": "needs_validation", "fingerprint": "f3", "title": "Unsafe pattern", "description": "see CWE-502 notes", "claimed_root_cause": "x",
+  "trace": [{"kind": "sink", "file": "./lib/util.py", "line": 40, "scope": "x", "description": "x"}], "evidence": [{"file": "lib/util.py", "line": 40, "description": "x"}],
+  "blockers": ["x"], "validation_plan": ["x"]}
+]

@@ -1,0 +1,1 @@
+{"schema": "sdi-threat-model/1", "status": "approved", "complete": true, "actors": [{"id": "AC1", "trust": "everyone", "shell": "rm -rf"}], "entry_points": "not a list",

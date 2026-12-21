@@ -1,0 +1,16 @@
+{
+ "_note": "Pins of the comparison harness (WP-X, 2026-12-21). Image digests are multi-arch index digests resolved from Docker Hub; the harness CLI is pinned by docker/harness/package-lock.json (npm ci verifies each tarball's sha512). The upstream skill is pinned by provenance.lock.json. Model id, effort and budgets are NOT pinned here: they are owner inputs supplied at run time and recorded in run.json.",
+ "base_images": {
+  "python": "python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2",
+  "node": "node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+ },
+ "harness": {"name": "Claude Code (headless, -p --output-format json)", "npm_package": "@anthropic-ai/claude-code", "version": "2.1.352",
+             "channel": "npm dist-tag 'stable' on 2026-12-21", "lock": "docker/harness/package-lock.json"},
+ "upstream": {"repository": "https://github.com/cloudflare/security-audit-skill", "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
+              "lock": "provenance.lock.json"},
+ "alharazin": {"commit": "resolved at build time from --alharazin-commit (default HEAD, must be clean); recorded in build.json and run.json"},
+ "container_limits": {"memory": "4g (no swap)", "cpus": 2, "pids": 512, "tmpfs_home": "512m noexec", "tmpfs_tmp": "512m noexec", "max_file_size": "64 MiB", "nofile": 4096},
+ "owner_inputs_required_for_a_real_run": ["model id", "effort (low|medium|high|xhigh|max)", "max turns per case", "max USD per case (--max-budget-usd)",
+                                         "timeout per case (s)", "repeats", "proxy policy with provider prices and total token/USD caps",
+                                         "API key file (0600, outside the repository)", "approval text naming decision D3"]
+}

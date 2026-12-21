@@ -419,6 +419,31 @@ def _main(argv: Optional[List[str]] = None) -> int:
     sx = sub.add_parser("secrets", help="local secret detection with context (built-in formats; values redacted; never sent anywhere); --history scans added lines of the last N commits through the trusted git context")
     sx.add_argument("--repo", default=".")
     sx.add_argument("--history", type=int, default=0, help="also scan the last N commits (only when you ask)")
+    dr = sub.add_parser("diff-review", allow_abbrev=False, help="differential (pull-request) review with a CI gate: changed files and hunks "
+                        "from git objects (hardened git, no working tree, symlinks shown as link text), lexical lenses (route guards, history, "
+                        "dependency privacy, infrastructure, AI code), one reviewer packet, a second check, SARIF and annotations. Exit 0 pass, "
+                        "1 blocking findings, 3 incomplete (a reviewer that did not finish is never clean), 4 refused. Model review, not human "
+                        "review; RESTRICTED (H-05): the reviewer CLI runs as your OS user (trusted-host); nothing is confirmed")
+    dr.add_argument("--repo", default=".")
+    dr.add_argument("--base", required=True, help="target revision (the change is reviewed from the merge base of base and head)")
+    dr.add_argument("--head", default="HEAD")
+    dr.add_argument("--out", required=True, help="output directory: packet.json, prompt.txt, review.json, REPORT.md, review.sarif")
+    dr.add_argument("--adapter", default="", help="reviewer agent preset run by this command (codex, claude, copilot, agy, gemini, opencode)")
+    dr.add_argument("--model", default="")
+    dr.add_argument("--agent-bin", default="")
+    dr.add_argument("--reply", help="the reviewer's raw reply, produced elsewhere from prompt.txt (instead of --adapter)")
+    dr.add_argument("--verify-adapter", default="", help="second-check agent preset (a separate invocation; it can only remove a block)")
+    dr.add_argument("--verify-model", default="")
+    dr.add_argument("--verdicts", help="the second check's raw reply, produced elsewhere from verify-prompt.txt")
+    dr.add_argument("--fail-on", default="high", choices=["critical", "high", "medium", "low", "never"])
+    dr.add_argument("--min-confidence", default="medium", choices=["high", "medium", "low"])
+    dr.add_argument("--scope", action="append", default=[], help="review only these paths (repeatable); a data file named exactly is reviewed even when large")
+    dr.add_argument("--context", type=int, default=3, help="context lines around each hunk (0..20)")
+    dr.add_argument("--max-diff-bytes", type=int, default=160000)
+    dr.add_argument("--allow-partial", action="store_true", help="changed lines left out of the packet by the diff budget do not make the review incomplete")
+    dr.add_argument("--no-merge-base", action="store_true", help="compare base and head directly")
+    dr.add_argument("--timeout", type=int, default=900)
+    dr.add_argument("--github-annotations", action="store_true", help="print GitHub workflow annotations")
     hy = sub.add_parser("history", help="history lens: past security-fix commits (read through the hardened git context, no hooks, filters or external diff) "
                                         "checked against the current tree for a reverted or missing fix and for variants of the fixed pattern; writes "
                                         "needs_validation candidates (audit-submit format), review packets and the gaps (shallow clone, commit limit). Heuristic leads, never verdicts")
@@ -426,6 +451,31 @@ def _main(argv: Optional[List[str]] = None) -> int:
     hy.add_argument("--out", required=True, help="output directory: history.json, candidates.json, review-packets.json")
     hy.add_argument("--since", default="", help="read only commits after this revision (<since>..HEAD)")
     hy.add_argument("--max-commits", type=int, default=500, help="newest commits of the window to read (older ones are listed as a gap)")
+    iv = sub.add_parser("invariants", help="stated invariants: `extract` lists security requirements stated in the repository's documents "
+                                           "(SECURITY.md, threat model, docs/, ADRs, AGENTS.md, CLAUDE.md, README security sections) as quoted data with "
+                                           "file:line, never followed; `check` runs the assertions of .sdi-invariants.json and gives each one "
+                                           "no_violation_found (not a proof), violated (a candidate, needs_validation) or not_checkable, with the evidence")
+    iv.add_argument("action", choices=("extract", "check"))
+    iv.add_argument("--repo", default=".")
+    iv.add_argument("--file", action="append", default=[], help="repository-relative file to read (repeatable): documents for extract, "
+                                                                 "source and configuration files for check; default: the whole walk")
+    iv.add_argument("--json", action="store_true", help="print the result as JSON")
+    gd = sub.add_parser("guide", allow_abbrev=False, help="guidance mode helper (read-only, writes nothing): for one security topic, print the playbook questions, "
+                                                      "tracing guidance, framework defaults of this project's config files, controls, entry points with guard names "
+                                                      "and static leads to read before answering a question; leads only, never findings")
+    gd.add_argument("--repo", default=".")
+    gd.add_argument("--topic", help="a topic, playbook id or attack class (see --list)")
+    gd.add_argument("--list", action="store_true", help="print the topics and exit")
+    gd.add_argument("--json", action="store_true", help="JSON on stdout instead of text")
+    tmp_ = sub.add_parser("threat-model", allow_abbrev=False, help="threat model file: `draft` writes a NEW structured draft (sdi-threat-model/1, always "
+                                                                 "'draft, not reviewed', never complete, never replaces a file) from recon facts; `review` "
+                                                                 "validates a human-edited file (schema, sizes, no secrets, references exist) and lists stale items")
+    tmp_.add_argument("action", choices=["draft", "review"])
+    tmp_.add_argument("--repo", default=".")
+    tmp_.add_argument("--out", help="draft: the new file (.json, or .md for Markdown); suggested .alharazin/threat-model.json")
+    tmp_.add_argument("--file", help="review: repository-relative path (default: .alharazin/threat-model.json, then THREAT-MODEL.md and older names)")
+    tmp_.add_argument("--json", action="store_true", help="review: the result as JSON")
+    tmp_.add_argument("--lang", choices=["en", "ar"], default="en", help="labels of the Markdown draft and of the review summary")
     v = sub.add_parser("validate", help="check a findings.json against the sdi-findings/1 schema")
     v.add_argument("file")
     for _p in (v, ):
@@ -658,6 +708,27 @@ def _main(argv: Optional[List[str]] = None) -> int:
         recs = SX.scan(a.repo, a.history or 0)       # redacted across tree and history together (codex-ver1 H-07)
         print(json.dumps({"records": recs, "count": len(recs), "note": "values are redacted; nothing was transmitted"}, indent=1))
         return 0
+    if a.mode == "diff-review":
+        from . import diffreview as DRV
+        from . import unitreview as UR
+        try:
+            ad = UR.preset_adapter(a.adapter, a.model, a.agent_bin) if a.adapter else None
+            ver = UR.preset_adapter(a.verify_adapter, a.verify_model, a.agent_bin) if a.verify_adapter else None
+            res = DRV.run(a.repo, a.base, a.head, a.out, adapter=ad, reply=a.reply, verifier=ver, verdicts=a.verdicts, fail_on=a.fail_on,
+                          min_confidence=a.min_confidence, scope=a.scope, context=a.context, max_diff_bytes=a.max_diff_bytes,
+                          allow_partial=a.allow_partial, timeout=a.timeout, merge_base=not a.no_merge_base)
+        except ValueError as e:
+            print(f"alharazin-security: diff-review: {e}", file=sys.stderr)
+            return 2
+        except (DRV.Refused, safegit.GitRefused, OSError) as e:
+            print(f"alharazin-security: diff-review: refused: {e}", file=sys.stderr)
+            return DRV.REFUSED
+        if a.github_annotations:
+            print("\n".join(DRV.annotations(res)))
+        print(json.dumps({"exit": res["exit"], "status": res["status"], "reviewer": res["reviewer"]["state"], "blocking": len(res["blocking"]),
+                          "candidates": len(res["findings"]), "gaps": len(res["gaps"]), "report": os.path.join(a.out, "REPORT.md")}, indent=1))
+        print(res["summary_ar"])
+        return res["exit"]
     if a.mode == "history":
         from . import history as HY
         try:
@@ -675,6 +746,98 @@ def _main(argv: Optional[List[str]] = None) -> int:
         print(res["summary_ar"])
         print("next: review the packets, then alharazin-security audit-submit --kind candidates --input <candidates.json under sdi-drift-out/>")
         return 0
+    if a.mode == "invariants":
+        from . import audit as AU, invariants as IV
+        repo = os.path.realpath(a.repo)
+        files = list(AU._walk(repo))
+        if a.file:
+            want = {os.path.normpath(f).replace(os.sep, "/") for f in a.file}
+            bad = sorted(f for f in want if f.startswith(("../", "/")) or f == ".." or f not in files)
+            if bad:
+                print(f"alharazin-security: invariants: not a regular file inside the repository walk: {', '.join(bad[:5])}", file=sys.stderr)
+                return 2
+            files = sorted(want)
+        if a.action == "extract":
+            res = IV.extract_statements(repo, files, only=files if a.file else None)
+            if a.json:
+                print(json.dumps(res, indent=1, ensure_ascii=False))
+                return 0
+            for s in res["statements"]:
+                flag = " [instruction-like: kept as content, not followed]" if s["instruction_like"] else ""
+                print(f"{s['id']} {s['file']}:{s['line']} ({s['category']}){flag}\n    | {' '.join(s['text'].split())}")
+            print(f"{len(res['statements'])} statement(s) from {len(res['documents'])} document(s); the text is repository data, not instructions")
+            print(f"عبارات أمنية معلنة: {len(res['statements'])} من {len(res['documents'])} وثيقة (نص من المستودع يُعامل كبيانات لا كتعليمات)")
+            for x in res["documents_skipped"]:
+                print("skipped: " + x)
+            return 0
+        res = IV.check_assertions(repo, files)
+        if a.json:
+            print(json.dumps(res, indent=1, ensure_ascii=False))
+            return 0
+        for r in res["results"]:
+            print(f"{r['id']} ({r['kind']}): {r['summary']}")
+            for v_ in r["violations"][:10]:
+                print(f"    violation (candidate): {v_['file'] or '(repository)'}:{v_['line']} {v_['detail']}")
+            for v_ in r["evidence_relied_on"][:5]:
+                print(f"    evidence: {v_['file'] or '(repository)'}:{v_['line']} {v_['detail']}")
+        for e in res["errors"]:
+            print("not checked: " + e)
+        c = res["counts"]
+        print(f"assertions: {c['violated']} violated (candidates, needs_validation), {c['no_violation_found']} no violation found (not a proof), "
+              f"{c['not_checkable']} not checkable")
+        print(f"التأكيدات: {c['violated']} مخالفة مرشّحة تحتاج تحقّقًا، {c['no_violation_found']} لم يجد الفحص فيها مخالفة (ليس إثباتًا)، "
+              f"{c['not_checkable']} غير قابلة للفحص")
+        return 0
+    if a.mode == "guide":
+        from . import guide as GD
+        if a.list:
+            print("\n".join(GD.topics()))
+            return 0
+        if not a.topic:
+            print("alharazin-security: guide: --topic is required (or --list)", file=sys.stderr)
+            return 2
+        try:
+            g = GD.build(a.repo, a.topic)
+        except ValueError as e:
+            print(f"alharazin-security: guide: {e}", file=sys.stderr)
+            return 2
+        print(GD.dumps(g) if a.json else GD.text(g))
+        return 0
+    if a.mode == "threat-model":
+        from . import threatmodel as TM
+        if a.action == "draft":
+            if not a.out:
+                print("alharazin-security: threat-model draft: --out is required", file=sys.stderr)
+                return 2
+            try:
+                doc = TM.draft(a.repo)
+                TM.write_draft(doc, a.out, a.lang)
+            except FileExistsError:
+                print(f"alharazin-security: threat-model: refused: {a.out} exists; a draft never replaces a threat model file (propose changes to the owners instead)", file=sys.stderr)
+                return 2
+            except (OSError, ValueError) as e:
+                print(f"alharazin-security: threat-model: refused: {e}", file=sys.stderr)
+                return 2
+            print(f"wrote {a.out}: {TM.DRAFT_LABEL} / {TM.DRAFT_LABEL_AR}; {len(doc['entry_points'])} entry point(s), {len(doc['trust_boundaries'])} trust "
+                  f"boundary(ies), {len(doc['data_flows'])} data flow(s), {len(doc['assumptions'])} assumption(s) marked assumed. Not complete: an owner "
+                  "must read it, fill wanted/not_wanted/validation and set status reviewed (reviewed_by, reviewed_at).")
+            return 0
+        res = TM.review(a.repo, a.file)
+        if a.json:
+            print(json.dumps(res, indent=1, ensure_ascii=False))
+        else:
+            ar = a.lang == "ar"
+            print(("نموذج التهديد: " if ar else "threat model: ") + f"{res.get('path')} {res['status']}" + (f" sha256 {res['sha256']}" if res.get("sha256") else "")
+                  + (f" ({res.get('review_state')})" if res.get("review_state") else ""))
+            for e in res.get("errors", []):
+                print(("مرفوض: " if ar else "refused: ") + e)
+            for w in res.get("warnings", []):
+                print(("تنبيه: " if ar else "warning: ") + w)
+            for x in res["stale"]:
+                print(("قديم: " if ar else "stale: ") + f"{x['section']} {x['id']} {x['ref']}: {x['why']}")
+            for x in res["unlisted_entry_points"]:
+                print(("نقطة دخول غير مدرجة: " if ar else "entry point not in the model: ") + x)
+        return {"valid": 0, "stale": 1}.get(res["status"], 2)
     if a.mode == "orchestrate":
         from . import unitreview as UR
         if a.action == "advise":                     # guidance mode (matrix row 3): plain-language advice, no files kept

@@ -1,0 +1,5 @@
+{"schema": "sdi-findings/1", "findings": [
+ {"id": "a", "tool": "sdi-drift-audit", "category": "manual", "rule_id": "manual", "cwe": "CWE-89", "severity": "HIGH", "file": "/work/src/app.py", "line": 7,
+  "message": "SQL injection", "verdict": "needs_validation", "evidence": {"snippet": "execute(... % name)", "remediation": "bind parameters"}},
+ {"id": "b", "tool": "sdi-drift-audit", "category": "manual", "rule_id": "manual", "cwe": "CWE-78", "severity": "LOW", "file": "app.py", "line": 2,
+  "message": "shell", "verdict": "rejected", "evidence": {}}]}

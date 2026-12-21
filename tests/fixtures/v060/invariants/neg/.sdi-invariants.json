@@ -1,0 +1,11 @@
+{"schema": "alharazin-invariants-spec/2",
+ "invariants": [
+  {"id": "ADMIN-GUARD", "kind": "route_requires_guard", "routes": ["/admin/*"], "guards": ["admin_required", "requireAdmin"], "source": "SECURITY.md:3"},
+  {"id": "TENANT", "kind": "tenant_column", "tables": ["invoices"], "column": "org_id"},
+  {"id": "COOKIE-SECURE", "kind": "cookie_flag", "flag": "secure", "source": "SECURITY.md:4"},
+  {"id": "HSTS", "kind": "header_required", "header": "Strict-Transport-Security"},
+  {"id": "ENCRYPTED", "kind": "config_value", "files": ["config.yaml"], "key": "storage.encrypted", "equals": true},
+  {"id": "NO-DEBUG", "kind": "config_value", "files": ["*.yaml"], "key": "server.debug", "not_in": [true]},
+  {"id": "NO-EVAL", "kind": "forbidden_call", "calls": ["eval"]},
+  {"id": "NO-VERIFY-OFF", "kind": "forbidden_pattern", "text": "verify=False"}
+ ]}

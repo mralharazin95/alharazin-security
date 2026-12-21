@@ -444,7 +444,7 @@ def class_guidance(playbook_id: str) -> str:
             parts.append("Reference mapping (names only): " + ", ".join(dom["owasp_llm"] + dom.get("cwes", [])))
     items = cat.get("classes", {}).get(playbook_id) or []
     if items:
-        parts.append("\nDetailed attack classes to trace:\n" + "\n".join(f"- {i['title']}: {i['trace']}" for i in items))
+        parts.append("\nDetailed attack classes to trace:\n" + "\n".join(f"- {i['title']}: {i['trace']}" + (f" Validate: {i['validate']}" if i.get("validate") else "") for i in items))
     if not parts:
         return ""
     return "\n".join(parts) + "\n" + cat.get("validation_rules", "") + "\n"
@@ -483,9 +483,15 @@ def routing_text(playbook_id: str, arch: Dict) -> str:
     return out
 
 
+def _tm_section(arch: Dict) -> str:
+    from . import threatmodel
+    return threatmodel.prompt_section(arch.get("threat_model"))
+
+
 def hunter_prompt(playbook: Dict, arch: Dict, units: List[Dict]) -> str:
     return (PRE + f"Role: hunter for '{playbook['title']}'. Read the code in the current directory. Questions to answer:\n- " + "\n- ".join(playbook["questions"]) +
-            "\nAttack classes: " + ", ".join(playbook["attack_classes"]) + class_guidance(playbook.get("id", "")) + _domains().discovery_text(playbook.get("id", "")) + routing_text(playbook.get("id", ""), arch) + "\nCoverage units assigned to you (report a status for each):\n" +
+            "\nAttack classes: " + ", ".join(playbook["attack_classes"]) + class_guidance(playbook.get("id", "")) + _domains().discovery_text(playbook.get("id", "")) + routing_text(playbook.get("id", ""), arch) +
+            _tm_section(arch) + "\nCoverage units assigned to you (report a status for each):\n" +
             _fence("units", json.dumps([{k: u[k] for k in ("id", "subsystem", "entry_point", "trust_boundary", "attack_class")} for u in units])) +
             "\nSignals found in the repo (hints only): " + ", ".join(sorted(arch.get("signals", {}))[:40]) + "\n" +
             _contract('{"candidates":[{"file":"rel/path","line":1,"cwe":"CWE-79","severity":"HIGH","rule_id":"short-id","title":"...","message":"...","kind":"vulnerability|hardening",'
@@ -949,6 +955,7 @@ def static_summary(arch: Dict) -> Dict:
     return {"data_flows": {s: sum(1 for f in flows if f["state"] == s) for s in ("TAINTED", "MITIGATED", "VALIDATED", "SANITIZED")},
             "cross_file_flows": sum(1 for f in flows if f["trust_boundary"]["cross_file"]), "uncertainty_items": len(t.get("uncertainty", [])),
             "business_logic_candidates": {k: sum(1 for c in b.get("candidates", []) if c["kind"] == k) for k in sorted({c["kind"] for c in b.get("candidates", [])})},
+            "stated_invariants": (arch.get("stated_invariants") or {}).get("coverage") or {},
             "hunters": [(h["id"], h["basis"]) for h in r.get("hunters", [])], "skipped_hunters": r.get("skipped", []), "coverage_gaps": len(r.get("coverage_gaps", [])),
             "note": "heuristic candidates; none is confirmed and none counts as coverage"}
 
@@ -1051,5 +1058,10 @@ def report_markdown(res: RunResult, meta: Dict) -> str:
               f"Analysis items it could not follow: {sa['uncertainty_items']}. Hunters in priority order: {', '.join(f'{h} ({b})' for h, b in sa['hunters']) or 'none'}. "
               f"Skipped as redundant or over the cap: {len(sa['skipped_hunters'])}. Coverage gaps recorded: {sa['coverage_gaps']}. Parallel hunters: {meta.get('concurrency', 1)}.",
               "These are leads for agents and reviewers. They are not findings, not coverage and not evidence of safety. Details: architecture.json.", ""]
+        si = sa.get("stated_invariants") or {}
+        if si.get("statements") or si.get("assertions"):
+            L += [f"Stated invariants: {si.get('statements', 0)} statement(s) in the repository documents, {si.get('assertions', 0)} assertion(s): "
+                  f"{si.get('violated', 0)} violated (candidates), {si.get('no_violation_found', 0)} no violation found (not a proof), "
+                  f"{si.get('not_checkable', 0)} not checkable; {si.get('gaps', 0)} gap(s).", ""]
     L += ["## Limits", "", "No confirmed vulnerability does not mean the application is secure. Agent findings are probabilistic and unreproduced until evidence-gated.", ""]
     return "\n".join(L)

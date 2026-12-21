@@ -1,0 +1,15 @@
+{
+ "repository": "https://github.com/cloudflare/security-audit-skill",
+ "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
+ "tree": "5d52e76930018cd663e3b1cbc6c4d99415bf3915",
+ "license": {
+  "ok": true,
+  "check": "MIT, Cloudflare copyright",
+  "sha256": "e598e694aa506650c7192d5ea3be0e50aca0d356ea00551c53429f0b01eb6391"
+ },
+ "exported": [
+  "skills/security-audit",
+  "LICENSE"
+ ],
+ "skill_tree_sha256": "aca109b32e0e99cf52eebead193a0cfbf35e44a20451f1b3b7559e319be238b3"
+}

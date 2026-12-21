@@ -1,0 +1,2022 @@
+[
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "State machine violations"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Race conditions with business impact"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Numeric/quantity manipulation"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Access boundary violations"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Implicit trust assumptions"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Time-based logic"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Plan and entitlement"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Business logic",
+"class": "Default and fallback behavior"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Export/backup as exfiltration"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Import/restore as injection"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Search/filter/sort as oracle"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Enumeration through side effects"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Preview/draft/staging leakage"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Feature abuse and data leakage",
+"class": "Notification/webhook as SSRF"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Multi-step boundary failures"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Cross-component trust gaps"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Second-order use"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Scope and capability growth"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Timing and ordering"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Rollback and recovery"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Chained vulnerabilities and trust boundaries",
+"class": "Values that a trusted hop sets"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Sibling comparison"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "One option, every path"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Every path to the same effect"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "State that outlives its request"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Limits on work before authentication"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Values from the peer against local state"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Names that reach an interpreter"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Setup and first-run paths"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Helpers written for trusted input"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Authority given to a callee"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Check and use on the same form"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Indirect reach of a filtered property"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "Absent and uneven controls",
+"class": "Failure paths"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: API styles",
+"class": "Response field selection and property-level read policy"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Authentication and identity",
+"class": "Credentials across redirect and connection reuse"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Authentication and identity",
+"class": "Canonical identifiers"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Authorization and isolation of data",
+"class": "Property-level read exposure"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Authorization and isolation of data",
+"class": "Property-level write allowlist"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Server recomputation of price and quote at commit"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Payment event binding and balanced lifecycle"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Atomic benefit redemption"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Approval bound to the executed operation"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Outbound message limits and consent"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Server-side challenge and risk-decision verification"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Aggregate bounds on bulk reads"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Business rules and abuse of value",
+"class": "Domain-format validators that gate a decision"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Password verifier storage"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Cryptographic context binding"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Uniform cryptographic failure and compression"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Algorithm and parameter allowlist"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Effective entropy of generated values"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "Verified object is the consumed object"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Cryptography, secrets, and certificates",
+"class": "In-repo primitive implementations"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Deployment and exposed services",
+"class": "Retired and shadow API routes"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Deployment and exposed services",
+"class": "Sample and default content in release builds"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Deployment and exposed services",
+"class": "Mode flags as security gates"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Exposure of data",
+"class": "Access control: field-level authorization of sent data"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Exposure of data",
+"class": "Obvious things: source maps and diagnostic build output"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "XML external resource resolution"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Object deserialization of untrusted bytes"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Signed serialized state with a known key"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Rooted and device path components"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Caller-selected file targets"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "One file-type decision"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Uploads that the server runs or includes"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Active content in exported files"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "Filename lifecycle"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Files, parsers, and serialization",
+"class": "File creation permissions and placement"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Firmware and devices",
+"class": "Debug and manufacturing capability in production builds"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Firmware and devices",
+"class": "Secret-independent and fault-tolerant security decisions"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Firmware and devices",
+"class": "Presence and interlock inputs"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Option injection in argument vectors"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Command strings passed to a shell"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Formula cells in exports"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Mail, outbound header, and line-protocol writers"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Operator objects and raw fragments in query builders"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Expression engines and generated code"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Template source from input"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Output-context encoding in server templates"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Names resolved by the runtime"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Directory filters and distinguished names"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Format and pattern text from input"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Interpreters and injection",
+"class": "Log record structure"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Credential bound to the destination"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Derived fetches of renderers and importers"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Stored delivery destinations"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Address classification, not host text"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Scheme, handler, port, and socket selection"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Outbound requests between services",
+"class": "Approved address is the connected address"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Protocols and messaging",
+"class": "TLS negotiation and endpoint identity"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Protocols and messaging",
+"class": "Resolved names as trust decisions"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Sandboxes and untrusted code",
+"class": "Restricted interpreter object graph"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Signed-digest domain binding and signer counting"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Rounding direction and ledger conservation"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Contract caller checks and initializer closure"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Commit before external call; check call result"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Participant-movable price, power, entropy, and order"
+},
+{
+"file": "ATTACK-CLASSES.md",
+"heading": "More to check: Smart contracts and consensus",
+"class": "Upgrade layout, delegated target, and address code identity"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "HTTP framing and cache attack classes",
+"class": "Request framing and desynchronization"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "HTTP framing and cache attack classes",
+"class": "Web cache poisoning through unkeyed input"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "HTTP framing and cache attack classes",
+"class": "Cache deception and private-response caching"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "HTTP framing and cache attack classes",
+"class": "Host and forwarded-header trust"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "HTTP framing and cache attack classes",
+"class": "Response-header injection"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Routing and body-parser agreement attack classes",
+"class": "Path normalization and route-selection confusion"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Routing and body-parser agreement attack classes",
+"class": "Request-target and routing authority confusion"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Routing and body-parser agreement attack classes",
+"class": "Multipart and body-format agreement"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Authentication-coverage attack classes",
+"class": "Public-path allow-list matching"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Authentication-coverage attack classes",
+"class": "Routes outside the authentication layer"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Browser-session attack classes",
+"class": "Ordinary CSRF"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Browser-session attack classes",
+"class": "Session fixation and invalidation"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Browser-session attack classes",
+"class": "Cookie scope and transport"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Browser-session attack classes",
+"class": "Challenge-token verification"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Federated-identity attack classes",
+"class": "JWT verification and claim binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Federated-identity attack classes",
+"class": "OAuth/OIDC request and callback binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "Federated-identity attack classes",
+"class": "SAML signed-object and assertion binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "MFA enrollment and assurance downgrade"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "Step-up binding and bypass"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "WebAuthn and passkey verification"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "Account linking and identity collision"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "Password reset and broader recovery"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "MFA, passkey, and account-transition attack classes",
+"class": "Device enrollment and attestation binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "API-key and mTLS attack classes",
+"class": "API-key scope and resource binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "API-key and mTLS attack classes",
+"class": "API-key exposure and unsafe transport"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "API-key and mTLS attack classes",
+"class": "mTLS peer and application-identity confusion"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "API-key and mTLS attack classes",
+"class": "Certificate lifecycle fallback"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Media-type, version, and method-override interpretation"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Sender-constrained token and proof binding"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Account lifecycle and identifier reassignment"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Replayable credential rotation and verifier caches"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Password set and verify path consistency"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Attempt counters and lockout abuse"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Cookie integrity"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Invite, referral, and transfer acceptance"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Certificate path and service-identity validation"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "TLS profile and downgrade"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Device identity lifecycle"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Method override and verb-routing confusion"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "HTTP version translation boundary"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Server-generated redirect target"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Cache variant and content-negotiation confusion"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Range, compression, and partial-response identity"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "State change on an exempt method"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Same-site sibling origin"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Token binding and check position"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Ambient authority other than cookies"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Cookie-compared token"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Content type as the only defence"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Pre-session login and link routes"
+},
+{
+"file": "WEB-PROTOCOL-AND-AUTH.md",
+"heading": "More attack classes",
+"class": "Server-side fetch behind a browser action"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Computational amplification attack classes",
+"class": "Superlinear parsing, matching, or evaluation"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Computational amplification attack classes",
+"class": "Decompression and representation amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Computational amplification attack classes",
+"class": "Database and downstream query amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Resource accumulation attack classes",
+"class": "Unbounded buffering and cardinality"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Resource accumulation attack classes",
+"class": "File descriptor, handle, and temporary-resource leaks"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Resource accumulation attack classes",
+"class": "Detached work after cancellation"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Quota and scheduling attack classes",
+"class": "Pre-authentication work imbalance"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Quota and scheduling attack classes",
+"class": "Quota-accounting scope and reset gaps"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Quota and scheduling attack classes",
+"class": "Worker, pool, and priority starvation"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Failure and recovery attack classes",
+"class": "Reachable fatal error or deadlock"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Failure and recovery attack classes",
+"class": "Retry storm and fail-open amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Failure and recovery attack classes",
+"class": "Poison-record and head-of-line blocking"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "Failure and recovery attack classes",
+"class": "Unsafe recovery and capacity rollback"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Inference work bounds"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "GraphQL expanded-execution cost budget"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Metering and funded-resource reservation"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Cost and spend amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Network and response amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Graceful-degradation bypass"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Crash-loop and restart amplification"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Layered retries and fallback limits"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Livelock, missed wakeup, and lease cycles"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Run teardown completeness"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Guest execution metering"
+},
+{
+"file": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+"heading": "More attack classes",
+"class": "Metered-execution budget and revert blocking"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Bounds, integer, and representation attack classes",
+"class": "Out-of-bounds read or write"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Bounds, integer, and representation attack classes",
+"class": "Integer overflow, underflow, truncation, and signedness"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Bounds, integer, and representation attack classes",
+"class": "Unit and pointer-depth confusion"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Bounds, integer, and representation attack classes",
+"class": "Uninitialized or partially initialized data"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Lifetime, type, and concurrency attack classes",
+"class": "Use-after-free, stale view, and double free"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Lifetime, type, and concurrency attack classes",
+"class": "Type confusion and invalid downcast"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Lifetime, type, and concurrency attack classes",
+"class": "Reference-count and ownership races"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Lifetime, type, and concurrency attack classes",
+"class": "Shared-state races and TOCTOU"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Lifetime, type, and concurrency attack classes",
+"class": "Lock-order, deadlock, and starvation"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "FFI and ABI attack classes",
+"class": "Pointer-length and ownership contract mismatch"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "FFI and ABI attack classes",
+"class": "Layout, alignment, and enum disagreement"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "FFI and ABI attack classes",
+"class": "Unwind, exception, and thread-affinity violations"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Binary loading and runtime attack classes",
+"class": "Library, plugin, and executable search-order trust"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Binary loading and runtime attack classes",
+"class": "Missing artifact identity or signature binding"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Binary loading and runtime attack classes",
+"class": "Malformed binary metadata and relocation handling"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Binary loading and runtime attack classes",
+"class": "JIT and generated-code consistency"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Binary loading and runtime attack classes",
+"class": "Unload, reload, and teardown safety"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Kernel and privileged-interface attack classes",
+"class": "User-copy bounds and repeated reads"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Kernel and privileged-interface attack classes",
+"class": "Privileged object lifecycle and dispatch consistency"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "Kernel and privileged-interface attack classes",
+"class": "Under-authorized powerful interfaces"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Boot-stage verification, version floor, and measurement"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Bus requester windows and device-written descriptors"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Hardware-backed key command policy"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Externally controlled format string"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Double free and invalid deallocation"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Privileged command shape and version validation"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Namespace and object ownership at the final operation"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Lengths forwarded to a device"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Endpoint creation mode and secondary commands"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Variadic calls and binding version drift"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "WebAssembly host boundary"
+},
+{
+"file": "MEMORY-SAFETY-AND-BINARY.md",
+"heading": "More attack classes",
+"class": "Guest-reachable privileged surface"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Framing, schema, and interpretation attack classes",
+"class": "Message boundary and canonicalization disagreement"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Framing, schema, and interpretation attack classes",
+"class": "Union, enum, and default confusion"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Framing, schema, and interpretation attack classes",
+"class": "Envelope and payload identity mismatch"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "RPC identity and authorization attack classes",
+"class": "Interceptor and method-path inconsistency"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "RPC identity and authorization attack classes",
+"class": "Peer identity to application-principal confusion"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "RPC identity and authorization attack classes",
+"class": "Per-item and streaming authorization gaps"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "RPC identity and authorization attack classes",
+"class": "Callback and reply-correlation confusion"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Broker and queue isolation attack classes",
+"class": "Topic, routing-key, and subscription scope gaps"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Broker and queue isolation attack classes",
+"class": "Dead-letter, retry, and diagnostic disclosure"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Broker and queue isolation attack classes",
+"class": "Untrusted producer treated as control plane"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Replay, ordering, and transaction attack classes",
+"class": "Duplicate delivery and idempotency gaps"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Replay, ordering, and transaction attack classes",
+"class": "Out-of-order and stale message acceptance"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Replay, ordering, and transaction attack classes",
+"class": "Acknowledgment/commit ordering defects"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "Replay, ordering, and transaction attack classes",
+"class": "Partial multi-consumer transitions"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "GraphQL resolver and field authorization"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Webhook signature over exact received bytes"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Stream resume and replay binding"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Schema and descriptor metadata exposure"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Authentication-method negotiation and server proof"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Link-layer and pairing state machines"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Field-protocol function and object authorization"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Connection state-machine sequence enforcement"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Verified bytes versus consumed object"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Version negotiation and downgrade fallback"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Mail sender, relay, and bounce authority"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Resolver answer matching and cache admission"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Replicated state-machine determinism"
+},
+{
+"file": "PROTOCOLS-RPC-AND-MESSAGING.md",
+"heading": "More attack classes",
+"class": "Cross-chain origin, finality, and single consumption"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Workload identity and IAM attack classes",
+"class": "Workload identity overreach"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Workload identity and IAM attack classes",
+"class": "Cross-account or cross-tenant role confusion"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Workload identity and IAM attack classes",
+"class": "Application authorization delegated to cloud metadata"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Ingress, network, and control-plane attack classes",
+"class": "Unexpected service or management-plane reachability"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Ingress, network, and control-plane attack classes",
+"class": "Trusted-proxy and mesh identity bypass"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Ingress, network, and control-plane attack classes",
+"class": "Metadata and internal-service reachability"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Container and orchestration attack classes",
+"class": "Host or control-plane capability exposure"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Container and orchestration attack classes",
+"class": "Admission and policy path inconsistency"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Container and orchestration attack classes",
+"class": "Namespace and label trust confusion"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Configuration and secret lifecycle attack classes",
+"class": "Security-control precedence drift"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Configuration and secret lifecycle attack classes",
+"class": "Secret exposure across workload boundaries"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Configuration and secret lifecycle attack classes",
+"class": "Credential renewal and outage fallback"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Managed storage, events, and edge attack classes",
+"class": "Object and signed-URL policy confusion"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Managed storage, events, and edge attack classes",
+"class": "Event-source identity confusion"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Managed storage, events, and edge attack classes",
+"class": "Edge/runtime boundary mismatch"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Shared state in a reused isolate or warm instance"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Edge-set request metadata on another entry path"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Function layer skipped by routing or asset rules"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Serverless binding authority"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Service-binding callee trust"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Serverless, edge, and stateful-object attack classes",
+"class": "Objects addressed by name"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Name and route ownership attack classes",
+"class": "Registration, advertisement, and mapping origin"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "Name and route ownership attack classes",
+"class": "Dangling DNS reference and zone configuration"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Orchestrator RBAC rule and binding scope"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Admission registration scope and failure policy"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Tenant context across control-plane hops"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Service-account selection and token audience"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Secret reference resolution by an injector"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Key service boundary and key versions"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Origin reachable around the edge"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Visibility and sharing settings as code"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Listener transport profile"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Declared state not enforced"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Edge stage order and origin cache-directive override"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Remote-shell host and principal scope"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Tunnel peer selectors and pushed routes"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Sandbox launcher fail-closed attachment"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Effective sandbox capability set"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Sandbox network egress"
+},
+{
+"file": "CLOUD-AND-DEPLOYMENT.md",
+"heading": "More attack classes",
+"class": "Egress enforcement on every runtime"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "DOM and object-state attack classes",
+"class": "DOM-based XSS"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "DOM and object-state attack classes",
+"class": "DOM clobbering"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "DOM and object-state attack classes",
+"class": "Prototype pollution and gadget chain"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Cross-origin messaging and network attack classes",
+"class": "`postMessage` origin and source trust"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Cross-origin messaging and network attack classes",
+"class": "Cross-site WebSocket request use"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Cross-origin messaging and network attack classes",
+"class": "Credentialed CORS trust"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Service-worker and browser-storage attack classes",
+"class": "Service-worker registration and scope takeover"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Service-worker and browser-storage attack classes",
+"class": "Service-worker cache and identity confusion"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Service-worker and browser-storage attack classes",
+"class": "Browser-storage disclosure and stale authorization"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Service-worker and browser-storage attack classes",
+"class": "Cross-context storage and broadcast confusion"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Cross-site information leak classes",
+"class": "XS-Leaks and cross-origin state oracles"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "Cross-site information leak classes",
+"class": "Window and opener state disclosure"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "UI-redress and navigation attack classes",
+"class": "Clickjacking"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "UI-redress and navigation attack classes",
+"class": "Client-side navigation confusion"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Extension message and permission authority"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Sanitizer output re-interpretation"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Run-time script inclusion integrity"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Active interpretation of served user bytes"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Extension storage and page-world exposure"
+},
+{
+"file": "CLIENT-SIDE.md",
+"heading": "More attack classes",
+"class": "Analytics capture and session replay as a reader"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Context, retrieval, and memory attack classes",
+"class": "Indirect injection through retrieved or ingested content"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Context, retrieval, and memory attack classes",
+"class": "Cross-session or cross-tenant context bleed"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Context, retrieval, and memory attack classes",
+"class": "Persistent memory poisoning"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Context, retrieval, and memory attack classes",
+"class": "Prompt role and provenance confusion"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Tool and action attack classes",
+"class": "Tool-argument injection into a downstream sink"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Tool and action attack classes",
+"class": "Excessive agency and confused-deputy authority"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Tool and action attack classes",
+"class": "Action-confirmation and approval binding"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Tool and action attack classes",
+"class": "Tool-schema and dispatcher disagreement"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Tool and action attack classes",
+"class": "Unbounded delegated action loops"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "MCP and sub-agent trust classes",
+"class": "Sub-agent and MCP trust inheritance"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "MCP and sub-agent trust classes",
+"class": "MCP server and tool identity confusion"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "MCP and sub-agent trust classes",
+"class": "MCP metadata and schema as policy"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Output and disclosure attack classes",
+"class": "Insecure output rendering"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "Output and disclosure attack classes",
+"class": "Sensitive context extraction"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Model artifact loading and provenance"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Model query access and inference leakage"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Terminal and stored-view output"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Extracted channels from files and media"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Generated-code execution boundary"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Auto-approval rule matching"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Workspace-supplied agent configuration"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Tool definition pinning and peer-bound credentials"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Provider adapters and history compaction"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Filter and policy path parity"
+},
+{
+"file": "AI-AND-LLM.md",
+"heading": "More attack classes",
+"class": "Context sent to providers, traces, and training sets"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Dependency and build-input attack classes",
+"class": "Dependency source and namespace confusion"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Dependency and build-input attack classes",
+"class": "Mutable and unbound build inputs"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Dependency and build-input attack classes",
+"class": "Generated-source and codegen provenance gaps"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Dependency and build-input attack classes",
+"class": "Build-context inclusion"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "CI and automation attack classes",
+"class": "Untrusted code in a privileged workflow"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "CI and automation attack classes",
+"class": "Workflow command and expression confusion"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "CI and automation attack classes",
+"class": "Cache, artifact, and workspace trust mixing"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "CI and automation attack classes",
+"class": "Automation identity overreach"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Release and update attack classes",
+"class": "Build-to-promotion substitution"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Release and update attack classes",
+"class": "Release authorization and signing-policy gaps"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Release and update attack classes",
+"class": "Update metadata and rollback confusion"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "Release and update attack classes",
+"class": "Plugin and extension trust expansion"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Pipeline-to-cloud federation claim binding"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Released name still trusted"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Source maps and build metadata in public bundles"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Firmware update verification scope and order"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Runner command and environment files"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Plugin grant lifetime"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Workflow environment and output file injection"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Lockfile enforcement at install"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Attestation and provenance subject binding"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Secrets retained in layers and packaged debug output"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Version and alias comparison rules"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Look-alike package names and install hooks"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Release contents that differ from reviewed source"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Affected components outside the lockfile"
+},
+{
+"file": "SUPPLY-CHAIN-AND-RELEASE.md",
+"heading": "More attack classes",
+"class": "Plugin update, downgrade, and removal lifecycle"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Tenant and object-isolation attack classes",
+"class": "Missing tenant or owner enforcement"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Tenant and object-isolation attack classes",
+"class": "Composite-key and namespace collision"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Tenant and object-isolation attack classes",
+"class": "Policy and query disagreement"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Tenant and object-isolation attack classes",
+"class": "Blob and signed-reference overreach"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Derived-data and disclosure attack classes",
+"class": "Search, cache, and index ACL drift"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Derived-data and disclosure attack classes",
+"class": "Analytics, logs, traces, and diagnostics as alternate readers"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Derived-data and disclosure attack classes",
+"class": "Enumeration and aggregate oracles"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Export, backup, restore, and migration attack classes",
+"class": "Export and backup scope expansion"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Export, backup, restore, and migration attack classes",
+"class": "Import and restore authority expansion"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Export, backup, restore, and migration attack classes",
+"class": "Migration default and ownership confusion"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Export, backup, restore, and migration attack classes",
+"class": "Backup and replication boundary drift"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Deletion, revocation, and lifecycle attack classes",
+"class": "Soft-delete and tombstone bypass"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Deletion, revocation, and lifecycle attack classes",
+"class": "Stale authorization and derived copy use"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Deletion, revocation, and lifecycle attack classes",
+"class": "Retention and queued-work overrun"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "Deletion, revocation, and lifecycle attack classes",
+"class": "Restore reintroduces invalid state"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Pagination cursor binding"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Secondary object references"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Ambiguous composite-key construction"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Generic identifier resolvers"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Operator cache partition and name reuse"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Metadata and filename disclosure"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Policy-tag propagation to derived data"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Inference and re-identification from released data"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Namespace listing authorization"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Crash dumps and support bundles"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "File artifacts after failure or cancellation"
+},
+{
+"file": "DATA-ISOLATION-AND-LIFECYCLE.md",
+"heading": "More attack classes",
+"class": "Snapshot and warm-worker reuse"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Deep-link, callback, and navigation attack classes",
+"class": "Custom-scheme and deep-link ambiguity"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Deep-link, callback, and navigation attack classes",
+"class": "App and account handoff confusion"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Deep-link, callback, and navigation attack classes",
+"class": "File-open and intent authority confusion"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Webview and native-bridge attack classes",
+"class": "Navigation-origin to bridge confusion"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Webview and native-bridge attack classes",
+"class": "Over-broad native bridge capabilities"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Webview and native-bridge attack classes",
+"class": "Webview file and universal access"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Local IPC and exported-component attack classes",
+"class": "IPC peer-authentication gaps"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Local IPC and exported-component attack classes",
+"class": "Claimed principal versus channel identity"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Local IPC and exported-component attack classes",
+"class": "Exported service, activity, receiver, or provider overreach"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Local IPC and exported-component attack classes",
+"class": "IPC lifecycle and correlation confusion"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Privileged-helper and local-file attack classes",
+"class": "Privileged helper as confused deputy"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Privileged-helper and local-file attack classes",
+"class": "Install, update, and repair path trust"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Privileged-helper and local-file attack classes",
+"class": "Local file ownership and TOCTOU"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Privileged-helper and local-file attack classes",
+"class": "Credential-store and local-secret boundary mismatch"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Application-state and device-lifecycle attack classes",
+"class": "Account switch, logout, and device restore leakage"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "Application-state and device-lifecycle attack classes",
+"class": "Pending-action and user-presence confusion"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Renderer isolation and preload exposure"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Notification, clipboard, and screen-capture surfaces"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Link association binding"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Desktop protocol-handler registration and argument passing"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Universal and app-link ownership scope"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Local-network discovery as authority"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Presence result bound to a key operation"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Mutable delegated intents and intent forwarding"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Incoming path, URI, and grant resolution"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Credential item attributes and weaker fallback copies"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Backup inclusion rules and restore rebinding"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Pinning policy on every network stack"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Clipboard, capture, and notification surfaces"
+},
+{
+"file": "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+"heading": "More attack classes",
+"class": "Signing display bound to exact bytes"
+}
+]

@@ -1,6 +1,7 @@
 """Builds alharazin_security/data/attack_class_catalog.json: original (own-words) tracing guidance for attack classes that the parity appendix flagged as gaps.
 Titles are generic security terms; the guidance text was written for this project, not copied from any other tool. Run: python3 bench/build_catalog.py"""
-import json, os
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from alharazin_security import _io
 C = {
 "llm-app": [
@@ -383,9 +384,102 @@ D2 = {
 DOMAINS.update(D2)
 
 
+# 0.6.0 WP-C/J: per-class validation rule, safe counter-example, CWE and OWASP mapping (bench/catalog_classes.py), the signals that select a
+# domain for one review unit, and the baseline classes every unit gets. OWASP categories are computed from OWASP's own CWE mapping
+# (data/owasp2025.json); LLM and API Top 10 ids are stated per class where they apply. A mapping is a classification, not a compliance claim.
+from catalog_classes import X, N
+LLM = {"LLM01": "Prompt Injection", "LLM02": "Sensitive Information Disclosure", "LLM03": "Supply Chain", "LLM04": "Data and Model Poisoning",
+       "LLM05": "Improper Output Handling", "LLM06": "Excessive Agency", "LLM07": "System Prompt Leakage", "LLM08": "Vector and Embedding Weaknesses",
+       "LLM10": "Unbounded Consumption"}
+API = {"API1": "Broken Object Level Authorization", "API2": "Broken Authentication", "API3": "Broken Object Property Level Authorization",
+       "API4": "Unrestricted Resource Consumption", "API5": "Broken Function Level Authorization", "API6": "Unrestricted Access to Sensitive Business Flows",
+       "API7": "Server Side Request Forgery", "API8": "Security Misconfiguration", "API9": "Improper Inventory Management"}
+HTTP = ["http-route", "http-handler", "request-handler-class"]
+WEB_FW = ["Django", "Flask", "FastAPI and Starlette", "Superset", "Rails", "Laravel", "Spring Boot", "ASP.NET Core", "Express", "Next.js",
+          "Go HTTP servers (net/http, Gin, Echo, Fiber)"]
+EDGE_FW = ["Cloudflare Workers (wrangler)", "Cloudflare Pages and static assets", "Other serverless and static-hosting platforms", "cloudflared tunnel",
+           "Durable Objects", "Workers platform services", "Cloudflare Workers runtime"]
+MANIFESTS = ["requirements.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "package.json", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
+             "Gemfile", "composer.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "Cargo.lock", "go.sum",
+             "Gemfile.lock", "composer.lock"]
+# Signals per domain. languages: from file extensions; frameworks: framework-default sections matched by the unit's files; entries: entry-point
+# kinds in the unit's files; infra: infra.classify families; ai: aisec surface kinds ("tool" for a defined tool); deps: manifest basenames;
+# stores: data-store kinds; files: path regex; code: a case-insensitive regex over the unit's own file text (a keyword hint, never evidence).
+SELECT = {
+ "web-app": {"entries": HTTP, "frameworks": WEB_FW, "code": r"render_template|innerHTML|subprocess|os\.system|child_process|\bexec\(|\.execute\(|"
+             r"\bselect\s+\w|requests\.(?:get|post)|urlopen|\bfetch\(|upload|redirect\(|xml|pickle|yaml\.load"},
+ "api": {"entries": HTTP, "files": r"(?i)(openapi|swagger)\.(json|ya?ml)$|\.(graphql|gql|proto)$",
+         "code": r"graphql|serializer|APIRouter|@api_view|ViewSet|\bresolvers?\b|@(?:Get|Post|Put|Delete|Patch)Mapping|res\.json\("},
+ "authn-session": {"code": r"\blogin\b|\blogout\b|session|\bjwt\b|jsonwebtoken|oauth|openid|\bsaml\b|webauthn|passkey|password|set_cookie|Set-Cookie|csrf|\bmfa\b|totp"},
+ "authz": {"entries": HTTP, "code": r"permission|authori[sz]|is_admin|has_role|\brole\b|\bowner\b|\bacl\b|policy|login_required|current_user|PreAuthorize"},
+ "business-logic": {"code": r"\bstatus\b|\bstate\b|workflow|approv|quota|\blimit\b|coupon|\border\b|transition|invite"},
+ "financial": {"languages": ["solidity"], "code": r"stripe|paypal|payment|invoice|refund|ledger|balance|amount|currency|price|voucher|payout|wallet"},
+ "multi-tenant": {"stores": ["database", "orm", "cache", "object-store"], "code": r"tenant|org_id|organization_id|account_id|workspace_id|owner_id|team_id"},
+ "data-lifecycle": {"stores": ["database", "orm", "object-store"], "code": r"export|backup|restore|\bimport_|migrat|soft.?delet|deleted_at|retention|purge|archive"},
+ "client-side": {"languages": ["javascript", "typescript", "html"], "frameworks": ["Vite-built front end", "Next.js"],
+                 "code": r"document\.|window\.|innerHTML|postMessage|localStorage|sessionStorage|serviceWorker|chrome\.runtime|browser\.runtime"},
+ "cloud-iam": {"infra": ["terraform"], "frameworks": EDGE_FW + ["Cloud API tokens in CI"], "stores": ["cloud-credentials"],
+               "code": r"boto3|aws-sdk|@aws-sdk|google\.cloud|azure\.|assume_?role|169\.254\.169\.254|metadata\.google|wrangler|\bS3\b|\bIAM\b"},
+ "containers-k8s": {"infra": ["dockerfile", "compose", "kubernetes"], "frameworks": ["Docker and Compose", "Kubernetes manifests"],
+                    "code": r"seccomp|cgroup|namespace|sandbox|chroot|nsjail|gvisor|firecracker"},
+ "iac": {"infra": ["terraform"], "frameworks": ["Terraform"], "files": r"(?i)(cloudformation|template)\.(json|ya?ml)$|(^|/)Chart\.yaml$|\.tf$|(^|/)playbooks?/|ansible"},
+ "supply-chain": {"infra": ["github-actions"], "frameworks": ["GitHub Actions", "Cloud API tokens in CI"],
+                  "files": r"(^|/)(\.gitlab-ci\.yml|Jenkinsfile|Makefile|build\.sh|release\.sh|install\.sh|setup\.py|\.goreleaser\.ya?ml)$"},
+ "dependencies": {"deps": MANIFESTS},
+ "secrets": {"files": r"(^|/)\.env(\.|$)|(^|/)(config|settings|secrets?)\.(py|js|ts|json|ya?ml|toml|ini)$",
+             "code": r"(?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key|credential)\s*[=:]|os\.environ|process\.env|getenv"},
+ "crypto": {"code": r"hashlib|\bhmac\b|cryptography|\bcipher|\bAES\b|\bRSA\b|bcrypt|argon2|pbkdf2|scrypt|secrets\.|\brandom\.|Math\.random|crypto\.|\bsign\(|\bverify\("},
+ "llm-app": {"ai": ["model-call", "retrieval", "ingestion", "prompt-site", "prompt-or-output-logging", "output-json-parse", "output-schema-parse", "output-flow"],
+             "frameworks": ["Workers AI and agents"], "code": r"openai|anthropic|langchain|llama_index|embedding|vector_?store|\bprompt|completion"},
+ "agent-tools": {"ai": ["tool", "tool-dispatch", "tool-definition", "mcp-server", "mcp-client", "agent-loop", "side-effect-tool-without-gate"],
+                 "frameworks": ["Workers AI and agents"], "code": r"tool_calls|tool_use|function_call|\bmcp\b|FastMCP|McpServer|ClientSession|\bagent\b"},
+ "memory-safety": {"languages": ["c", "cpp", "rust", "objc"], "code": r"\bunsafe\b|ctypes|cffi|extern\s+\"C\"|malloc|memcpy|ioctl|\bwasm|firmware|bootloader"},
+ "network-protocol": {"code": r"\bsocket\b|ssl\.|\btls\b|net\.createServer|struct\.unpack|\bdns\b|smtp|bluetooth|modbus|paramiko|\bssh\b|wireguard|handshake"},
+ "rpc-messaging": {"files": r"\.proto$", "code": r"grpc|protobuf|kafka|rabbitmq|\bamqp|celery|\bsqs\b|pubsub|\bnats\b|websocket|socket\.io|webhook|consumer|producer"},
+ "availability": {"entries": HTTP, "code": r"re\.compile|new RegExp|zlib|gzip|decompress|json\.loads|yaml\.|\bxml|while True|retry|\bpool\b|\bqueue\b|graphql"},
+ "desktop-mobile": {"languages": ["swift", "kotlin", "objc"], "files": r"(^|/)(AndroidManifest\.xml|Info\.plist|preload\.(js|ts)|electron[^/]*\.(js|ts))$",
+                    "code": r"electron|BrowserWindow|ipcMain|ipcRenderer|webview|\bIntent\b|deep.?link|keychain|SharedPreferences|UIApplication"},
+}
+# Baseline classes: given to every unit whatever its stack (cross-cutting control-coverage questions).
+BASELINE = ["object-level-authorization-on-every-access-path", "sibling-comparison", "every-path-to-the-same-effect",
+            "default-allow-and-fail-open-authorization", "second-order-use"]
+
+
+def slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+
+
+def _owasp(cwes, extra: str):
+    cats = _io.jload(os.path.join(os.path.dirname(__file__), "..", "alharazin_security", "data", "owasp2025.json"))["categories"]
+    out = [f"{k}:2025 {v['name']}" for k, v in cats.items() if set(cwes) & set(v["cwes"])]
+    for t in extra.split():
+        out.append(f"{t}:2025 {LLM[t]}" if t in LLM else f"{t}:2023 {API[t]}")
+    return out
+
+
+def entry(title: str, trace: str, validate: str, safe: str, cwes: str, extra: str = "") -> dict:
+    nums = [int(n) for n in dict.fromkeys(cwes.split())]
+    e = {"id": slug(title), "title": title, "trace": trace, "validate": validate, "safe": safe, "cwe": [f"CWE-{n}" for n in nums],
+         "owasp": _owasp(nums, extra)}
+    if not e["owasp"]:
+        e["owasp_note"] = "no OWASP Top 10:2025 category lists these CWEs"
+    return e
+
+
+def classes() -> dict:
+    out = {}
+    for k, v in C.items():
+        out[k] = [entry(t, g, *X[t]) for t, g in v]       # KeyError = an existing class without validation data: fail loudly
+    for k, v in N.items():
+        out.setdefault(k, []).extend(entry(*t) for t in v)
+    return out
+
+
 def build():
-    out = {"schema": "sdi-attack-class-catalog/1", "note": "Original guidance written for Alharazin Security. Parity status is in docs/remediation/parity/. Not a copy of any other tool.",
-           "validation_rules": GUIDE, "classes": {k: [{"title": t, "trace": g} for t, g in v] for k, v in C.items()}, "domains": DOMAINS}
+    for k, sel in SELECT.items():
+        DOMAINS[k]["select"] = sel
+    out = {"schema": "sdi-attack-class-catalog/2", "note": "Original guidance written for Alharazin Security. Parity status is in docs/remediation/parity/. Not a copy of any other tool.",
+           "validation_rules": GUIDE, "baseline": BASELINE, "classes": classes(), "domains": DOMAINS}
     p = os.path.join(os.path.dirname(__file__), "..", "alharazin_security", "data", "attack_class_catalog.json")
     _io.jdump(out, p, "w", indent=1); return out
 

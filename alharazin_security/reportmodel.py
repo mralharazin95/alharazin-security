@@ -26,7 +26,6 @@ REMEDIATIONS = ("open", "approved", "unverified_repair", "corrected", "accepted_
 UNRESOLVED = ("open", "approved", "unverified_repair")   # G3: a repair claim verify-repair did not accept is not resolved
 _SEV = {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low", "INFO": "informational"}
 _RANK = {s: i for i, s in enumerate(SEVERITIES)}
-_SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "data", "report_schema.json")
 
 
 class ReportError(ValueError):
@@ -461,8 +460,8 @@ def lint_copy(model: dict) -> dict:
 
 # ------------------------------------------------------------------ schema validation (stdlib subset of JSON Schema)
 def _schema() -> dict:
-    with open(_SCHEMA_PATH, encoding="utf-8") as fh:
-        return json.load(fh)
+    from ._io import package_json
+    return package_json("report_schema.json")
 
 
 _TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}

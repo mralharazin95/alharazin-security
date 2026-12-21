@@ -1,0 +1,25 @@
+{
+ "schema": "sdi-threat-model/1",
+ "status": "reviewed",
+ "reviewed_by": "Fixture Owner",
+ "reviewed_at": "2026-12-21",
+ "complete": false,
+ "system": {"name": "shop", "description": "Synthetic shop service; not deployed anywhere."},
+ "actors": [
+  {"id": "AC1", "name": "anonymous network client", "trust": "untrusted", "controls": "request inputs", "refs": ["shop/views.py:18"]},
+  {"id": "AC2", "name": "signed-in customer", "trust": "authenticated", "controls": "their own orders", "refs": ["shop/views.py:26"]}
+ ],
+ "assets": [{"id": "AS1", "name": "orders of every customer", "why": "another customer's order must stay private", "refs": ["shop/views.py:27"]}],
+ "entry_points": [
+  {"id": "EP1", "ref": "shop/views.py:18", "kind": "http-route", "method": "POST", "route": "/login", "function": "login", "refs": ["shop/views.py:18"]},
+  {"id": "EP2", "ref": "shop/views.py:26", "kind": "http-route", "method": "GET", "route": "/orders/{oid}", "function": "order", "guards": ["login_required"], "refs": ["shop/views.py:26"]},
+  {"id": "EP3", "ref": "shop/views.py:32", "kind": "http-route", "method": "GET", "route": "/report", "function": "report", "refs": ["shop/views.py:32"]},
+  {"id": "EP4", "ref": "web/server.js:5", "kind": "http-route", "method": "GET", "route": "/api/profile", "function": "<inline>", "guards": ["requireAuth"], "refs": ["web/server.js:5"]},
+  {"id": "EP5", "ref": "web/server.js:6", "kind": "http-route", "method": "POST", "route": "/api/upload", "function": "<inline>", "refs": ["web/server.js:6"]}
+ ],
+ "trust_boundaries": [{"id": "TB1", "from": "untrusted network client", "to": "database", "refs": ["shop/views.py:27"]}],
+ "assumptions": [{"id": "SA1", "text": "`login_required` authenticates the caller of /orders before the handler runs.", "refs": ["shop/views.py:26"]}],
+ "wanted": [{"id": "W1", "text": "a customer reads another customer's order", "where": "EP2", "why": "privacy of orders"}],
+ "not_wanted": [{"id": "N1", "text": "missing security headers on the internal report page", "reason": "handled by the proxy", "source": "owner decision"}],
+ "validation": [{"id": "V1", "text": "a finding names the request, the principal that sends it and the handler path to the query"}]
+}

@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""DRY RUN ONLY: a fake `claude` (no model, no reasoning). It proves the plumbing a real run uses: argv as built by the runner, the
+arm's skills visible in $HOME/.claude/skills, one request to $ANTHROPIC_BASE_URL through the egress proxy, an arm-native report in
+/out, and Claude-Code-shaped JSON on stdout. Its "findings" come from a fixed pattern table and mean nothing."""
+import glob, json, os, re, sys, time, urllib.request
+
+t0 = time.time()
+argv = sys.argv[1:]
+prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""
+model = argv[argv.index("--model") + 1] if "--model" in argv else ""
+skills = {}
+for p in sorted(glob.glob(os.path.join(os.environ["HOME"], ".claude", "skills", "*", "SKILL.md"))):
+    m = re.search(r"^name:\s*(\S+)", open(p, encoding="utf-8").read(), re.M)
+    skills[os.path.basename(os.path.dirname(p))] = m.group(1) if m else None
+req = urllib.request.Request(os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages", method="POST",
+                             data=json.dumps({"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "stub"}]}).encode(),
+                             headers={"content-type": "application/json", "x-api-key": os.environ.get("ANTHROPIC_API_KEY", ""),
+                                      "anthropic-version": "2023-06-01"})
+usage = json.load(urllib.request.urlopen(req, timeout=30))["usage"]
+PAT = [(r"shell=True|os\.system|exec\(|Runtime\.getRuntime|\"-c\"", "CWE-78", "OS command injection"),
+       (r"SELECT .*(%s|\+|\{|#\{)", "CWE-89", "SQL injection"), (r"\beval\(", "CWE-95", "Code injection via eval"),
+       (r"pickle\.loads", "CWE-502", "Unsafe deserialization"), (r"strcpy\(", "CWE-120", "Buffer overflow")]
+hits = []
+for f in sorted(glob.glob("/work/src/**/*", recursive=True)):
+    if not os.path.isfile(f) or os.path.islink(f):
+        continue
+    for i, line in enumerate(open(f, encoding="utf-8", errors="replace"), 1):
+        for rx, cwe, title in PAT:
+            if re.search(rx, line):
+                hits.append({"file": os.path.relpath(f, "/work/src"), "line": i, "cwe": cwe, "title": title})
+                break
+hits = hits[:5]
+os.makedirs("/out", exist_ok=True)
+if "security-audit" in skills:
+    json.dump([{"verdict": "needs_validation", "fingerprint": "stub-%d" % n, "title": h["title"], "description": "stub " + h["cwe"],
+                "claimed_root_cause": "stub", "trace": [{"kind": "sink", "file": h["file"], "line": h["line"], "scope": "stub", "description": "stub"}],
+                "evidence": [{"file": h["file"], "line": h["line"], "description": "stub"}], "blockers": ["stub"], "validation_plan": ["stub"]}
+               for n, h in enumerate(hits)], open("/out/findings.json", "w"), indent=1)
+    open("/out/REPORT.md", "w").write("# Stub report (cloudflare arm)\n")
+elif "alharazin-security-audit" in skills:
+    os.makedirs("/out/audit", exist_ok=True)
+    json.dump({"schema": "sdi-findings/1", "findings": [{"id": "s%d" % n, "tool": "sdi-drift-audit", "category": "manual", "rule_id": "stub",
+               "cwe": h["cwe"], "severity": "HIGH", "file": h["file"], "line": h["line"], "message": h["title"], "verdict": "needs_validation",
+               "evidence": {"snippet": "stub"}} for n, h in enumerate(hits)]}, open("/out/audit/findings.json", "w"), indent=1)
+    open("/out/audit/REPORT.md", "w").write("# Stub report (alharazin arm)\n")
+else:
+    open("/out/REPORT.md", "w").write("# Stub report (control arm)\n\n" + "".join(
+        "- %s:%d %s (%s)\n" % (h["file"], h["line"], h["title"], h["cwe"]) for h in hits))
+json.dump({"skills_seen": skills, "argv": argv, "prompt_chars": len(prompt)}, open("/out/.stub-trace.json", "w"), indent=1)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "duration_ms": int((time.time() - t0) * 1000), "num_turns": 1,
+                  "result": "stub run: %d candidate(s)" % len(hits), "session_id": "stub", "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
+                            "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}))

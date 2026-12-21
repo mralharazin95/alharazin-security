@@ -106,7 +106,9 @@ class Config:
                 raise RunnerError("--cli must be an absolute path")
             self.cli = list(cli)
         else:
-            self.cli = [sys.executable, "-I", "-m", "alharazin_security"]     # T1/T17: isolated mode, never the checkout's own package
+            from ._io import engine_archive          # the single-file engine runs as itself: `-m` cannot find it under -I
+            arch = engine_archive()                  # T1/T17: isolated mode, never the checkout's own package
+            self.cli = [sys.executable, "-I", arch] if arch else [sys.executable, "-I", "-m", "alharazin_security"]
         self.timeout, self.ttl, self.max_requests = int(timeout), int(ttl), int(max_requests)
         self.cpu_seconds, self.mem_bytes = int(cpu_seconds), int(mem_bytes)
         self.require_docker = bool(require_docker)

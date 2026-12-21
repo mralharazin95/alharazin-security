@@ -196,6 +196,15 @@ def self_integrity() -> Dict:
     """Fingerprint of the verifier: sha256 of every source file of this package, and whether the installed wheel RECORD agrees."""
     pkg = os.path.dirname(os.path.abspath(__file__))
     files = {}
+    arch = _io.engine_archive()
+    if arch:   # single-file engine: the same per-file fingerprint, read from the archive entries, plus the archive's own digest
+        import zipfile
+        with zipfile.ZipFile(arch) as z:
+            for n in sorted(z.namelist()):
+                if n.startswith("alharazin_security/") and n.endswith((".py", ".json")) and "/__pycache__/" not in n:
+                    files[n[len("alharazin_security/"):]] = _sha_bytes(z.read(n))
+        return {"package_sha256": _sha_bytes(json.dumps(files, sort_keys=True).encode()), "files": len(files),
+                "record": "single-file engine " + os.path.basename(arch) + " sha256 " + _sha_file(arch)}
     for root, dirs, names in os.walk(pkg):
         dirs[:] = sorted(d for d in dirs if d != "__pycache__")
         for n in sorted(names):

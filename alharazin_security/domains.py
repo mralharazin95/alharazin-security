@@ -2,8 +2,6 @@
 Data lives in data/security_domains.json. This is prompt guidance: it makes agents ask the right questions; it does not detect anything by itself."""
 from __future__ import annotations
 
-import json
-import os
 import re
 from typing import Dict, List
 
@@ -12,8 +10,8 @@ _CACHE: Dict = {}
 
 def load() -> List[Dict]:
     if "d" not in _CACHE:
-        with open(os.path.join(os.path.dirname(__file__), "data", "security_domains.json"), encoding="utf-8") as fh:
-            _CACHE["d"] = json.load(fh)["domains"]
+        from ._io import package_json
+        _CACHE["d"] = package_json("security_domains.json")["domains"]
     return _CACHE["d"]
 
 

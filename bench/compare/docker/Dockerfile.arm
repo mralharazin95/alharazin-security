@@ -1,0 +1,4 @@
+# One arm = the shared base plus /opt/arm (skills, optional tools, licence files). Nothing else differs between arms.
+ARG BASE
+FROM ${BASE}
+COPY --chown=0:0 arm/ /opt/arm/

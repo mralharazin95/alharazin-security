@@ -54,7 +54,6 @@ PROFILES = {   # coverage profile for derive_units, critic scope, passes
 }
 MAX_PARALLEL = 8
 CTX_FILES, CTX_BYTES = 60, 1_500_000
-THREAT_MODEL_PATHS = ("THREAT_MODEL.md", "threat-model.md", "docs/THREAT_MODEL.md", "docs/threat-model.md", ".alharazin/threat-model.md")
 RESULT_KEYS = {"unit_id", "packet_sha256", "result", "reviewed_paths", "candidates", "limitations", "link_evidence"}
 CRITIC_KEYS = {"unit_id", "packet_sha256", "verdict", "missed", "disputed_candidate_ids", "reason"}
 CAND_SHAPE = ('{"file":"rel/path","line":1,"cwe":"CWE-89","severity":"HIGH","rule_id":"short-id","title":"...","message":"...",'
@@ -352,20 +351,11 @@ def reply_text(raw: str, fmt: str = "auto") -> Tuple[Optional[str], str]:
 
 
 # ------------------------------------------------------------------------------------------------------------------------- inventory
-TM_MAX = 1 << 20
-
-
 def threat_model(repo: str) -> Dict:
-    for rel in THREAT_MODEL_PATHS:
-        data = _read_beneath(repo, rel, TM_MAX + 1)    # descriptor-based, single-link regular file only (codex-orch2 OR-05/06)
-        if data is not None and len(data) > TM_MAX:     # codex-ver1 M-07: never a digest of a prefix presented as the document's
-            return {"status": "too large", "path": rel, "limit_bytes": TM_MAX,
-                    "note": "the threat model is larger than the limit and was not used; reviewers infer trust boundaries from code"}
-        if data is not None:
-            return {"status": "provided", "path": rel, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
-                    "excerpt": data.decode("utf-8", "replace")[:8000], "excerpt_truncated": len(data) > 8000}
-    return {"status": "not provided", "searched": list(THREAT_MODEL_PATHS),
-            "note": "no threat model was supplied; reviewers infer trust boundaries from code, which is weaker"}
+    """The repository's threat model (0.6.0 WP-B: threatmodel.load; `.alharazin/threat-model.json` or THREAT-MODEL.md and the older
+    paths), read through the descriptor reader, sha256-identified, refused whole when malformed, oversized or secret-bearing."""
+    from . import threatmodel as TMOD
+    return TMOD.load(repo, _read_beneath)
 
 
 def frameworks(arch: Dict, fwscan: Optional[Dict] = None) -> List[str]:
@@ -451,6 +441,13 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
     ai_units = [u for u in P.ai_security(arch) if u["id"] not in have]   # WP-L: AI applications get dedicated first-pass units
     units += ai_units
     integ["ai_units_added"] = len(ai_units)
+    have |= {u["id"] for u in ai_units}
+    st_units = [u for u in P.stated_invariants(arch) if u["id"] not in have]   # WP-G: stated invariants no assertion checks
+    units += st_units
+    integ["stated_units_added"] = len(st_units)
+    named = named_file_units(repo, focus_paths, {f for u in units for f in unit_files(u)})
+    units += named
+    integ["named_file_units_added"] = len(named)
     for u in units:
         u.setdefault("pass", "unit")
         u["files"] = unit_files(u)
@@ -477,6 +474,9 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
         if why:
             u["state"], u["state_reason"] = "not_selected", why
     tm = threat_model(repo)
+    if sel["differential"] is not None and tm.get("path") in sel["differential"]["changed"]:     # a change cannot switch off its own review
+        tm = dict(tm, changed_by_this_change=True, note=tm.get("note", "") + " The change under review edits this file: it is part of the "
+                  "change data, not the owners' standing guidance; do not drop a candidate because of it.")
     from . import orgcontext as OC
     org = OC.load(repo, _read_beneath)
     from . import frameworks as FW
@@ -490,6 +490,7 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
                                               for e in (arch.get("entry_points_ast") or [])][:300],
                            "controls": arch.get("controls"), "threat_model": tm, "org_context": org, "analysis_integration": integ,
                            "ai_security": _ai_summary(arch.get("ai_analysis") or {}),
+                           "stated_invariants": {k: (arch.get("stated_invariants") or {}).get(k) for k in ("coverage", "gaps", "summary_ar")},
                            "limitations": arch.get("known_limitations", [])},
              "units": units, "packets": {}, "results": {}, "criticism": {}, "log": [], "passes_built": [], "estimate": None}
     for u in units:
@@ -498,6 +499,25 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
     state["estimate"] = estimate(state)
     save(state, out)
     return state
+
+
+def named_file_units(repo: str, focus_paths, covered: set) -> List[Dict]:
+    """A file named exactly with --focus-path that no unit covers (a data file, schema, template or large config that the planner does not
+    turn into units) gets its own general-review unit, whatever its size: naming the file is how the user asks for it to be reviewed
+    (cloudflare/security-audit-skill ff8913c, commit a2e989f). A context cap still makes such a unit context_incomplete, never clean."""
+    out = []
+    for f in sorted(set(focus_paths or ())):
+        f = f.strip("/")
+        if not f or f in covered or O.is_secret_path(f) or ".." in f.split("/"):
+            continue
+        p = os.path.join(repo, f)
+        if not os.path.isfile(p) or os.path.islink(p):
+            continue
+        sub = COV._subsystem(f)
+        u = A.new_unit(COV.unit_id(sub, f, "TB-unknown", "general-review"), sub, f"named file {f}", "TB-unknown", "general-review")
+        u["files"], u["source_ref"], u["named_in_scope"] = [f], f, True
+        out.append(u)
+    return out
 
 
 def _ai_summary(ai: Dict) -> Dict:
@@ -536,12 +556,35 @@ CLASS_DOMAINS = {   # unit attack class -> attack-class catalog domains (data/at
     "sql-injection": ("web-app", "api"), "command-injection": ("web-app",), "code-injection": ("web-app",), "template-injection": ("web-app",),
     "path-traversal": ("web-app",), "ssrf": ("web-app", "cloud-iam"), "unsafe-deserialization": ("web-app", "supply-chain"),
     "authentication-authorization": ("authz", "authn-session"), "lifecycle": ("business-logic", "data-lifecycle"),
-    "cross-unit-interaction": ("business-logic",), "vulnerability-chain": (), "variant": (), "general-review": ("web-app",),
-    "boundary-review": ("web-app", "api"),
+    "cross-unit-interaction": ("business-logic",), "vulnerability-chain": (), "variant": (), "general-review": (),
+    "boundary-review": ("web-app", "api"), "stated-invariant": ("authz", "business-logic"),
     "ai-prompt-injection": ("llm-app", "agent-tools"), "ai-output-handling": ("llm-app",), "ai-tool-authorization": ("agent-tools",),
     "ai-sensitive-data": ("llm-app",), "ai-rag-retrieval": ("llm-app", "multi-tenant"),
 }
 GUIDANCE_BYTES = 6000
+SIGNAL_ONLY = ("general-review",)   # no attack-class domains: the unit's signals choose them
+CLASS_FIRST = {   # unit attack class -> catalog classes put first in their domain (the unit's own question), in this order
+    "sql-injection": ("query-text-built-from-input", "names-that-reach-an-interpreter", "operator-objects-and-raw-fragments-in-query-builders", "second-order-use"),
+    "command-injection": ("command-strings-passed-to-a-shell", "option-injection-in-argument-vectors", "helpers-written-for-trusted-input"),
+    "code-injection": ("expression-engines-and-generated-code", "names-resolved-by-the-runtime", "object-deserialization-of-untrusted-bytes"),
+    "template-injection": ("template-source-from-input", "output-context-encoding-in-server-templates"),
+    "path-traversal": ("rooted-and-device-path-components", "caller-selected-file-targets", "filename-lifecycle", "uploads-that-the-server-runs-or-includes"),
+    "ssrf": ("notification-webhook-as-ssrf", "address-classification-not-host-text", "approved-address-is-the-connected-address",
+             "scheme-handler-port-and-socket-selection", "metadata-and-internal-service-reachability"),
+    "unsafe-deserialization": ("object-deserialization-of-untrusted-bytes", "signed-serialized-state-with-a-known-key", "xml-external-resource-resolution"),
+    "authentication-authorization": ("object-level-authorization-on-every-access-path", "function-level-authorization-behind-routing-and-proxies",
+                                     "routes-outside-the-authentication-layer", "session-fixation-and-invalidation", "jwt-verification-and-claim-binding"),
+    "lifecycle": ("soft-delete-and-tombstone-bypass", "stale-authorization-and-derived-copy-use", "state-transition-abuse"),
+    "cross-unit-interaction": ("cross-component-trust-gaps", "multi-step-boundary-failures"),
+    "boundary-review": ("values-that-a-trusted-hop-sets", "routes-outside-the-authentication-layer"),
+    "ai-prompt-injection": ("indirect-injection-through-retrieved-content", "prompt-role-and-provenance-confusion", "extracted-channels-from-files-and-media"),
+    "ai-output-handling": ("model-output-reaching-an-execution-or-query-sink", "terminal-and-stored-view-output"),
+    "ai-tool-authorization": ("side-effecting-tool-without-bound-approval", "excessive-agency-and-confused-deputy-authority", "model-chosen-dispatch-by-name",
+                              "tool-argument-injection-into-a-downstream-sink"),
+    "ai-sensitive-data": ("credential-or-private-data-in-prompt-text", "sensitive-context-extraction", "context-sent-to-providers-traces-and-training-sets"),
+    "ai-rag-retrieval": ("indirect-injection-through-retrieved-content", "cross-session-or-cross-tenant-context-bleed", "missing-tenant-or-owner-enforcement"),
+    "bl-": ("state-transition-abuse", "transaction-integrity-and-race-windows", "workflow-step-and-precondition-skipping"),
+}
 
 
 def guidance_basis(attack_class: str) -> Dict:
@@ -552,7 +595,9 @@ def guidance_basis(attack_class: str) -> Dict:
         doms = ("business-logic",)
     if doms:
         return {"mapped": True, "domains": list(doms)}
-    return {"mapped": False, "domains": [], "note": f"no catalog guidance is mapped for attack class {attack_class!r}; the reviewer gets none"}
+    if attack_class in SIGNAL_ONLY:
+        return {"mapped": True, "domains": [], "note": "a general review: the catalog domains are chosen from the unit's own signals"}
+    return {"mapped": False, "domains": [], "note": f"no catalog guidance is mapped for attack class {attack_class!r}; the unit gets only signal-selected and baseline classes"}
 
 
 def class_guidance(attack_class: str) -> List[Dict]:
@@ -575,6 +620,154 @@ def class_guidance(attack_class: str) -> List[Dict]:
     return out
 
 
+# ------------------------------------------------------------------------------------------- per-unit attack-class selection (0.6.0 WP-C)
+# Domains are chosen per unit from concrete signals of the unit's own files; each chosen class says why; what was not chosen, what was cut
+# by the size cap and what has no guidance are recorded, never silent. Signals are hints (names, extensions, keywords), never evidence.
+SIG_WEIGHT = {"attack-class": 4, "frameworks": 3, "infra": 3, "ai": 3, "deps": 3, "entries": 2, "languages": 2, "stores": 2, "files": 2, "code": 1}
+_EXTRA_LANGS = {".sol": "solidity", ".m": "objc", ".mm": "objc", ".hpp": "cpp", ".hh": "cpp", ".mjs": "javascript", ".cjs": "javascript", ".kts": "kotlin",
+                ".scala": "scala", ".dart": "dart", ".lua": "lua", ".ex": "elixir", ".exs": "elixir"}
+_STORES = (("database", r"sqlite3|psycopg|pymysql|mysql|postgres|sqlalchemy|mongoose|mongodb|prisma|sequelize|typeorm|\bgorm\b|jdbc|ActiveRecord|knex"),
+           ("cache", r"\bredis\b|memcache"), ("object-store", r"\bs3\b|boto3|blob_?storage|google\.cloud\.storage|minio|\bbucket\b"),
+           ("orm", r"sqlalchemy|django\.db|sequelize|prisma|activerecord|\bgorm\b|typeorm|hibernate"))
+_AI_LISTS = {"surfaces": None, "tools": "tool", "prompt_sites": "prompt-site", "output_flows": "output-flow"}
+_GENERIC = {w[:6] for w in ("with", "from", "into", "path", "data", "that", "other", "every", "each", "same", "check", "missing", "exposure",
+                             "confusion", "binding", "trust", "gaps", "abuse", "control", "value", "type")}   # compared as stems, like _words
+_SIG_TEXT_MAX = 400_000
+BASELINE_WITH_SIGNALS = 2     # baseline classes kept when the unit's signals chose domains; all of them when nothing did
+TITLE_DF_MAX = 4             # a title word used by more catalog titles than this is too common to rank classes by
+
+
+def _words(text: str) -> set:
+    """Word stems (first 6 letters, words of 4+ letters; camelCase and snake_case split) for matching class titles against code."""
+    toks = re.findall(r"[A-Za-z][a-z0-9]+|[A-Z]+(?![a-z])", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text))
+    return {t.lower()[:6] for t in toks if len(t) >= 4}
+
+
+def unit_signals(u: Dict, blobs: Dict[str, Optional[bytes]], arch: Optional[Dict], state: Dict, fw_chosen=()) -> Dict:
+    """Concrete signals of one unit, from its own files only: languages (extensions), frameworks (framework-default sections matched by the
+    packet's files), entry kinds (arch entries, else the state's attack surface), infra families, AI surfaces, dependency manifests and
+    data stores. `text` is the unit's own file text (capped), used for keyword hints and class ranking."""
+    from . import infra as INF
+    own = [f for f in u.get("files") or [] if blobs.get(f) is not None]
+    text = "\n".join(blobs[f].decode("utf-8", "replace") for f in own)[:_SIG_TEXT_MAX]
+    langs = {(A.LANGS.get(os.path.splitext(f)[1].lower()) or _EXTRA_LANGS.get(os.path.splitext(f)[1].lower())) for f in u.get("files") or []} - {None}
+    files = set(u.get("files") or [])
+    eps = ((arch or {}).get("entry_points_ast") or []) + ((arch or {}).get("entry_points_lexical") or []) if arch else state["inventory"].get("attack_surface") or []
+    entries = {e.get("kind") for e in eps if e.get("file") in files} - {None}
+    infra = {INF.classify(f, blobs[f][:8192].decode("utf-8", "replace")) for f in own} - {None}
+    ai = set()
+    for k, kind in _AI_LISTS.items():
+        ai |= {kind or x.get("kind") for x in ((arch or {}).get("ai_analysis") or {}).get(k) or [] if x.get("file") in files} - {None}
+    deps = {f.rsplit("/", 1)[-1] for f in files}
+    stores = {x.get("kind") for x in (arch or {}).get("sensitive_data") or [] if x.get("file") in files and x.get("kind") in ("database", "cloud-credentials", "credential-store")}
+    stores |= {k for k, rx in _STORES if re.search(rx, text, re.I)}
+    return {"languages": langs, "frameworks": {c["framework"] for c in fw_chosen}, "entries": entries, "infra": infra, "ai": ai, "deps": deps,
+            "stores": stores, "files": sorted(files), "text": text}
+
+
+def _token(m: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.$-]", "", m)[:24].lower() or "match"
+
+
+def select_classes(u: Dict, sig: Dict, cat: Optional[Dict] = None) -> Tuple[List[Dict], Dict]:
+    """Deterministic per-unit selection: domains from the unit's attack class and its signals, the baseline classes for every unit, and
+    within each domain the classes whose title words occur in the unit's code first. Classes are taken round-robin across the chosen
+    domains (attack-class domains, then baseline, then by signal score) until GUIDANCE_BYTES. Returns (guidance, coverage_limits)."""
+    if cat is None:
+        try:
+            cat = A.load_class_catalog()
+        except (OSError, ValueError):
+            return [], {"stack": "unknown", "no_guidance": ["the attack-class catalog could not be read"]}
+    classes, doms = cat.get("classes", {}), cat.get("domains", {})
+    basis = guidance_basis(u.get("attack_class", ""))
+    words = _words(sig.get("text", ""))
+    found: Dict[str, Tuple[int, List[str]]] = {}
+    for d in doms:
+        spec, why, score = doms[d].get("select") or {}, [], 0
+        if d in basis["domains"]:
+            why.append(f"attack-class: {u.get('attack_class')}")
+            score += SIG_WEIGHT["attack-class"]
+        for kind in ("languages", "frameworks", "entries", "infra", "ai", "deps", "stores"):
+            hit = sorted(set(spec.get(kind) or ()) & set(sig.get(kind) or ()))
+            if hit:
+                why.append(f"{kind}: {', '.join(hit[:3])}")
+                score += SIG_WEIGHT[kind]
+        if spec.get("files"):
+            hit = [f for f in sig.get("files") or [] if re.search(spec["files"], f)]
+            if hit:
+                why.append(f"files: {hit[0].rsplit('/', 1)[-1][:60]}")
+                score += SIG_WEIGHT["files"]
+        if spec.get("code"):
+            m = re.search(spec["code"], sig.get("text", ""), re.I)
+            if m:
+                why.append(f"code keyword: {_token(m.group(0))}")
+                score += SIG_WEIGHT["code"]
+        if why:
+            found[d] = (score, why)
+    order = list(doms)
+    first = sorted((d for d in found if d in basis["domains"]), key=lambda d: (-found[d][0], order.index(d)))
+    rest = sorted((d for d in found if d not in basis["domains"]), key=lambda d: (-found[d][0], order.index(d)))
+    by_id = {e["id"]: (d, e) for d, v in classes.items() for e in v}
+
+    ac = u.get("attack_class", "")
+    lead = list(CLASS_FIRST.get("bl-" if ac.startswith("bl-") else ac, ()))
+    df: Dict[str, int] = {}
+    for v in classes.values():
+        for e in v:
+            for w in _words(e["title"]):
+                df[w] = df.get(w, 0) + 1
+
+    def ranked(items):   # the attack class's own classes first, then classes whose distinctive title words occur in the code
+        scored = []
+        for i, e in enumerate(items):
+            tw = sorted({w for w in _words(e["title"]) if w not in _GENERIC and df.get(w, 0) <= TITLE_DF_MAX} & words)
+            first = lead.index(e["id"]) if e["id"] in lead else len(lead)
+            note = f"; first for attack class {ac}" if e["id"] in lead else ""
+            scored.append(((first, -len(tw), i), e, (f"; title words in this unit's code: {', '.join(tw)}" if tw else "") + note))
+        return [(e, why) for _, e, why in sorted(scored, key=lambda x: x[0])]
+    groups = [(d, "; ".join(found[d][1]), ranked(classes.get(d, []))) for d in first]
+    base = ranked([by_id[i][1] for i in cat.get("baseline", []) if i in by_id])
+    base_cut = len(base) - BASELINE_WITH_SIGNALS if found and len(base) > BASELINE_WITH_SIGNALS else 0
+    groups.append(("baseline", "baseline: applies to every unit", base[:len(base) - base_cut]))
+    groups += [(d, "; ".join(found[d][1]), ranked(classes.get(d, []))) for d in rest]
+    out, size, seen, full = [], 0, set(), False
+    for r in range(max((len(g[2]) for g in groups), default=0)):
+        for d, why, items in groups:
+            if full or r >= len(items) or items[r][0]["id"] in seen:
+                continue
+            e, extra = items[r]
+            dom = by_id[e["id"]][0]
+            g = {"domain": dom, "id": e["id"], "title": e["title"], "trace": e["trace"], "validate": e["validate"], "safe": e["safe"],
+                 "cwe": e["cwe"], "why": why + extra}
+            n = len(json.dumps(g))
+            if size + n > GUIDANCE_BYTES:
+                full = True
+                continue
+            seen.add(e["id"])
+            out.append(g)
+            size += n
+    cut: Dict[str, int] = {"baseline": base_cut} if base_cut else {}
+    for d, _, items in groups:
+        left = sum(1 for e, _ in items if e["id"] not in seen)
+        if left:
+            cut[d] = left
+    stackless = not any(sig.get(k) for k in ("languages", "frameworks", "entries", "infra", "ai", "stores")) and \
+        not any(not w.startswith("attack-class") for d in found for w in found[d][1])
+    known_langs = {x for s in doms.values() for x in (s.get("select") or {}).get("languages") or ()}
+    no_guidance = [f"{lg}: no language-specific attack classes in the catalog; only cross-language classes apply"
+                   for lg in sorted(sig.get("languages") or ()) if lg not in known_langs]
+    if not basis["mapped"]:
+        no_guidance.append(basis["note"])
+    lim = {"stack": "unknown" if stackless else "known",
+           "domains_selected": [{"domain": d, "score": found[d][0], "why": "; ".join(found[d][1])} for d in first + rest],
+           "domains_not_selected": [{"domain": d, "why": "no signal for this domain in the unit's files"} for d in order if d not in found],
+           "classes_cut_by_size_cap": cut, "size_cap_bytes": GUIDANCE_BYTES, "no_guidance": no_guidance}
+    if stackless:
+        lim["stack_note"] = ("no language, framework, entry point, infrastructure, AI, dependency or data-store signal in this unit's files: "
+                             "only the attack-class and baseline classes were given; the reviewer must judge the stack from the code")
+    return out, lim
+
+
 def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
     from . import frameworks as FW
     repo = state["repo"]
@@ -590,14 +783,16 @@ def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
     tbs = [b for b in state["inventory"]["trust_boundaries"] if any(f in json.dumps(b) for f in u["files"])][:10]
     unit = {k: u.get(k) for k in ("id", "pass", "subsystem", "entry_point", "trust_boundary", "attack_class", "lead_refs", "requirements", "files")}
     tm = state["inventory"]["threat_model"]
+    fwd = FW.defaults_section(blobs)
+    guidance, limits = select_classes(u, unit_signals(u, blobs, arch, state, fwd["chosen"]))
     p = {"schema": PACKET_SCHEMA, "unit": unit, "question": P.QUESTIONS.get(u.get("question_key") or u.get("pass", "unit"), P.QUESTIONS["unit"]),
          "context_files": ctx, "context_digest": _digest_files(blobs), "context_truncated": cut,
          "source_revision": state["source_revision"], "frameworks": state["inventory"]["frameworks"], "controls": ctl,
-         "framework_defaults": fwm, "framework_guidance": FW.defaults_section(blobs),
+         "framework_defaults": fwm, "framework_guidance": fwd,
          "trust_boundaries": tbs, "threat_model": {k: tm[k] for k in tm if k != "searched"},
          "org_context": {k: v for k, v in (state["inventory"].get("org_context") or {"status": "not provided"}).items() if k != "searched"},
-         "pass_context": u.get("pass_context") or {}, "attack_class_guidance": class_guidance(u.get("attack_class", "")),
-         "attack_class_guidance_basis": guidance_basis(u.get("attack_class", "")),
+         "pass_context": u.get("pass_context") or {}, "attack_class_guidance": guidance,
+         "attack_class_guidance_basis": dict(guidance_basis(u.get("attack_class", "")), coverage_limits=limits),
          "output_contract": CONTRACT}
     p["sha256"] = _sha(p)
     u["context_files"] = ctx
@@ -1396,14 +1591,31 @@ def account(state: Dict) -> Dict:
     built = set(state.get("passes_built", []))
     stale = {n for n in built & set(RESULT_DEPENDENT_PASSES) if (state.get("passes_inputs") or {}).get(n) != _pass_inputs(state, n)}
     pending_stages = {"critics": need_crit, "passes": sorted(set(prof.get("passes", ())) - (built - stale)),
-                      "stale_passes": sorted(stale & set(prof.get("passes", ())))}
+                      "stale_passes": sorted(stale & set(prof.get("passes", ()))),
+                      "variant_search": [] if "variant" in built - stale else variant_needed(state, groups)}
     return {"unit_counts": counts, "selected": len(selected), "by_pass": by_pass, "open_units": open_,
             "clean_without_independent_agreement": uncrit, "mandatory_pending": pending_stages,
-            "coverage_status": "complete" if not open_ and selected and not need_crit and not pending_stages["passes"] else "incomplete",
+            "coverage_status": "complete" if not open_ and selected and not need_crit and not pending_stages["passes"]
+                               and not pending_stages["variant_search"] else "incomplete",
             "candidate_groups": groups, "candidates_total": sum(len(g["members"]) for g in groups), "chains": chains,
             "invocations": {"logged": len(state["log"]), "orchestrator_launched": sum(1 for e in state["log"] if e.get("provenance") == "orchestrator-launched" and (e.get("invocation_id") or "skipped" not in e)),   # same predicate as budget.used (N-11)
                             "host_reported": sum(1 for e in state["log"] if str(e.get("provenance", "")).startswith("host-reported")),
                             "simulated": sum(1 for e in state["log"] if e.get("simulated"))}}
+
+
+def variant_needed(state: Dict, groups: List[Dict]) -> List[str]:
+    """Candidate groups that need a variant search (cloudflare/security-audit-skill ff8913c, commit 2808c7c, our own rule set): a group of
+    severity HIGH or CRITICAL the critic did not dispute, or MEDIUM where a critic agreed on every unit that reported it. When one exists and
+    no current variant pass was built, the variant search is a gap and coverage is incomplete (never a silent "not run")."""
+    out = []
+    for g in groups:
+        if g["kind"] == "hardening" or g["critic_disputed"]:
+            continue
+        sev = SEV_ORDER.get(str(g["severity"]).upper(), -1)
+        agreed = all((state["criticism"].get(u) or {}).get("verdict") == "agree" for u in g["units"])
+        if sev >= SEV_ORDER["HIGH"] or (sev == SEV_ORDER["MEDIUM"] and agreed):
+            out.append(g["group_id"])
+    return out
 
 
 # ------------------------------------------------------------------------------------------------------------------------- estimate
@@ -1557,6 +1769,22 @@ def load(out: str) -> Dict:
     return st
 
 
+def class_coverage(state: Dict) -> Dict:
+    """Run-level attack-class coverage from the packets of selected units: which catalog domains reached a reviewer, which did not."""
+    try:
+        doms = list(A.load_class_catalog().get("domains", {}))
+    except (OSError, ValueError):
+        doms = []
+    sel = {u["id"] for u in state["units"] if u.get("state") != "not_selected"}
+    covered, unknown = set(), 0
+    for uid, pk in state.get("packets", {}).items():
+        if uid in sel:
+            covered |= {g.get("domain") for g in pk.get("attack_class_guidance") or []}
+            unknown += ((pk.get("attack_class_guidance_basis") or {}).get("coverage_limits") or {}).get("stack") == "unknown"
+    return {"total": len(doms), "covered": [d for d in doms if d in covered], "not_covered": [d for d in doms if d not in covered],
+            "stack_unknown_units": unknown}
+
+
 def report(state: Dict) -> str:
     a = account(state)
     L = [f"# Orchestrated audit ({state['profile']})", "",
@@ -1573,6 +1801,9 @@ def report(state: Dict) -> str:
             u = next(x for x in state["units"] if x["id"] == uid)
             err = "; ".join((state["results"].get(uid) or {}).get("errors", []))[:200]
             L.append(f"- `{uid}` {u.get('pass')} {u['attack_class']} at {u['entry_point']}: **{u['state']}** {err}")
+    if a["mandatory_pending"]["variant_search"]:
+        L += ["", f"Variant search needed and not run for {len(a['mandatory_pending']['variant_search'])} candidate group(s) "
+              f"({', '.join(a['mandatory_pending']['variant_search'][:10])}): a gap; build it with `orchestrate passes --pass variant` and review it."]
     if a["clean_without_independent_agreement"]:
         L += ["", f"Clean units without an independent critic's agreement: {len(a['clean_without_independent_agreement'])} "
               "(critic not run, failed, malformed or not applicable to this profile)."]
@@ -1594,6 +1825,11 @@ def report(state: Dict) -> str:
     L += [f"| **total** | {tot.get('min')} | {tot.get('expected')} | {tot.get('max')} | {sum(by.values())} |", "",
           f"Authorized budget: {(state.get('budget') or {}).get('authorized_invocations')} invocation(s); used {B.used(state)}. "
           f"Wall seconds per orchestrator run: {mea['wall_seconds_by_run']}. {est.get('quota', '')}", ""]
+    cov = class_coverage(state)
+    L += ["## Attack-class domains", "", f"Domains whose classes reached at least one selected unit's packet: {len(cov['covered'])} of {cov['total']}; "
+          f"units with no recognisable stack (baseline classes only): {cov['stack_unknown_units']}.",
+          "Domains not covered in this run (no unit had a signal for them, or the size cap cut them): " + (", ".join(cov["not_covered"]) or "none") + ".",
+          "المجالات غير المغطاة في هذا التشغيل: " + ("، ".join(cov["not_covered"]) or "لا يوجد") + ".", ""]
     tm = state["inventory"]["threat_model"]
     iso: Dict[str, int] = {}
     for e in state["log"]:
@@ -1607,7 +1843,15 @@ def report(state: Dict) -> str:
                 ("; ".join(f"{n} {words.get(k, k)}" for k, n in sorted(iso.items())) if iso else "no invocation recorded yet") +
                 ". Every reviewer is given only its packet's context files; a weakness that needs other files is reported only if a pass unit or the "
                 "critic reaches it")
-    L += ["## Limits", "", f"- threat model: {tm['status']}" + (f" ({tm.get('path')})" if tm.get("path") else ""), iso_line,
+    si = (state["inventory"].get("stated_invariants") or {}).get("coverage") or {}
+    su = [u for u in state["units"] if u.get("attack_class") == "stated-invariant"]
+    si_line = ("- stated invariants: none found in the repository documents" if not si.get("statements") and not si.get("assertions") else
+               f"- stated invariants: {si.get('statements', 0)} statement(s) from {si.get('documents', 0)} document(s); assertions "
+               f"{si.get('violated', 0)} violated (candidates), {si.get('no_violation_found', 0)} with no violation found (not a proof), "
+               f"{si.get('not_checkable', 0)} not checkable; {sum(1 for u in su if u['state'] in (CLEAN, 'reviewed_candidate'))} of {len(su)} "
+               f"statement unit(s) reviewed; {si.get('gaps', 0)} gap(s) (see inventory.stated_invariants.gaps)")
+    from . import threatmodel as TMOD
+    L += ["## Limits", "", "- " + TMOD.summary_line(tm), si_line, iso_line,
           "- pass units come from names and decorators (heuristics); their absence is not evidence of safety"]
     L += [f"- {x}" for x in state["inventory"]["limitations"][:6]]
     return "\n".join(L) + "\n"

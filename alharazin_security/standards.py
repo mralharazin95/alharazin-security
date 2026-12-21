@@ -5,18 +5,14 @@ against, or complies with, OWASP Top 10. The data files record their upstream so
 """
 from __future__ import annotations
 
-import json
-import os
 from functools import lru_cache
 from typing import Dict, List, Optional
-
-_DATA = os.path.join(os.path.dirname(__file__), "data")
 
 
 @lru_cache(maxsize=None)
 def load_data(name: str) -> dict:
-    with open(os.path.join(_DATA, name), "r", encoding="utf-8") as f:
-        return json.load(f)
+    from ._io import package_json
+    return package_json(name)
 
 
 def cwe_number(cwe: str) -> Optional[int]:

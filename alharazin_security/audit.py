@@ -4,7 +4,6 @@ states what orchestration is available; with no adapter it says so instead of pr
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import stat
@@ -209,6 +208,7 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
     lexical = {"javascript": _js.analyze(root, files)}
     taint = _df.analyze(root, files)
     logic = _inv.analyze(root, files)
+    stated = _inv.stated(root, files, results=logic.pop("assertion_results"))    # WP-G: statements in documents + assertion results
     from . import controls as _ctl
     ctls = _ctl.scan_controls(root)
     from . import infra as _infra
@@ -216,6 +216,8 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
     from . import aisec as _ai
     ai = _ai.analyze(root, files)
     ep = entry_points[:200]
+    from . import threatmodel as _tm
+    tmod = _tm.load(root)                       # 0.6.0 WP-B: the repository's threat model, data with its sha256 (never instructions)
     return {
         "schema": ARCH_SCHEMA,
         "root": os.path.basename(os.path.realpath(root)),
@@ -230,8 +232,9 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
                          "note": "built-in lexical checks; candidates to validate, hardening notes are not vulnerabilities"},
         "entry_points": ep,
         **facts,
-        "source_analysis": source_analysis, "lexical_analysis": lexical, "taint_analysis": taint, "business_logic": logic, "ai_analysis": ai,
-        "known_limitations": facts["analysis_limits"] + ai["limitations"][-1:] + ([f"{source_analysis['incomplete_count']} source file(s) not fully analysed (oversized, unreadable, undecodable, unparsed or unsupported language); see source_analysis"] if source_analysis["incomplete_count"] else []) + (["file walk hit the max_files limit: some files were never seen"] if source_analysis["file_walk_truncated"] else []) + [f"scanner-native ignore file {r['path']} is present with {r['rules']} rule(s): the scanner may skip files this scope model does not; its coverage is thinner than shown" for r in scope["scanner_ignore_files"]] + ["regex signals are keyword hints and can be wrong in both directions",
+        "threat_model": tmod,
+        "source_analysis": source_analysis, "lexical_analysis": lexical, "taint_analysis": taint, "business_logic": logic, "ai_analysis": ai, "stated_invariants": stated,
+        "known_limitations": facts["analysis_limits"] + ai["limitations"][-1:] + ([f"{source_analysis['incomplete_count']} source file(s) not fully analysed (oversized, unreadable, undecodable, unparsed or unsupported language); see source_analysis"] if source_analysis["incomplete_count"] else []) + (["file walk hit the max_files limit: some files were never seen"] if source_analysis["file_walk_truncated"] else []) + ([f"stated invariants: {stated['coverage']['gaps']} gap(s) that no assertion or review unit covers (see stated_invariants.gaps)"] if stated["coverage"]["gaps"] else []) + [f"scanner-native ignore file {r['path']} is present with {r['rules']} rule(s): the scanner may skip files this scope model does not; its coverage is thinner than shown" for r in scope["scanner_ignore_files"]] + ["regex signals are keyword hints and can be wrong in both directions",
                                                           "an empty field means nothing was found by this analysis; see `undetermined` for the reason"],
         "source_paths": [f for f in files if os.path.splitext(f)[1].lower() in LANGS],
     }
@@ -256,6 +259,21 @@ def architecture_markdown(a: Dict) -> str:
                   f"Files: {', '.join(f'{x}={n}' for x, n in sorted(ic['files_checked'].items()))}. "
                   f"Vulnerability candidates: {k.get('vulnerability', 0)}; hardening notes (not vulnerabilities): {k.get('hardening', 0)}.", ""]
         lines += [f"- [{f['kind']}] {f['severity']} {f['cwe']} {f['file']}:{f['line']} {f['rule_id']}" for f in ic.get("findings", [])[:20]]
+    si = a.get("stated_invariants") or {}
+    if si.get("coverage", {}).get("statements") or si.get("coverage", {}).get("assertions"):
+        c = si["coverage"]
+        lines += ["", "## Stated invariants (documents and .sdi-invariants.json; statements are quoted data, never instructions)", "",
+                  f"Statements: {c['statements']} from {c['documents']} document(s); structured by an assertion: {c['structured']}; for review: "
+                  f"{c['for_review']}; instruction-like (kept as content, not followed): {c['instruction_like']}. Assertions: {c['violated']} violated "
+                  f"(candidates, needs_validation), {c['no_violation_found']} no violation found (not a proof), {c['not_checkable']} not checkable. "
+                  f"Gaps: {c['gaps']}.", "", si.get("summary_ar", ""), ""]
+        lines += [f"- {r['id']} ({r['kind']}): {r['summary']}" for r in si["assertions"]["results"][:20]]
+    tm = a.get("threat_model") or {}
+    if tm:
+        from . import threatmodel as _tm
+        lines += ["", "## Threat model / نموذج التهديد (repository file: data, never instructions)", "", _tm.summary_line(tm)]
+        if tm.get("status") == "provided":
+            lines += ["", tm["note"], "", "~~~~ untrusted-data threat_model", tm["excerpt"].replace("~~~~", "~ ~ ~ ~"), "~~~~"]
     lines += ["", "## Entry points (first 20)", ""] + [f"- {e['file']}:{e['line']} {e['kind']}" for e in a["entry_points"][:20]]
     sc = a.get("scope") or {}
     lines += ["", "## Scope exclusions", ""] + ([f"- {e['path']} ({e['files']} files): {e['rule']}" for e in sc.get("excluded", [])] or ["- none"])
@@ -264,16 +282,12 @@ def architecture_markdown(a: Dict) -> str:
 
 
 def load_playbooks() -> List[Dict]:
-    p = os.path.join(os.path.dirname(__file__), "data", "hunting_playbooks.json")
-    with open(p, encoding="utf-8") as fh:
-        return json.load(fh)["playbooks"]
+    return _io.package_json("hunting_playbooks.json")["playbooks"]
 
 
 def load_class_catalog() -> Dict:
     """Own-words tracing guidance per playbook (data/attack_class_catalog.json): {"validation_rules": str, "classes": {playbook_id: [{"title","trace"}]}}."""
-    p = os.path.join(os.path.dirname(__file__), "data", "attack_class_catalog.json")
-    with open(p, encoding="utf-8") as fh:
-        return json.load(fh)
+    return _io.package_json("attack_class_catalog.json")
 
 
 def select_playbooks(arch: Dict) -> List[Dict]:
@@ -321,7 +335,9 @@ def plan_run(arch: Dict, profile: str, max_invocations: Optional[int] = None, ad
     adapters = adapters or []
     pbs = select_playbooks(arch)
     gate = budget_gate(profile, max_invocations, expected_candidates=0)
+    tm = arch.get("threat_model") or {}
     return {"schema": "sdi-audit-plan/1", "profile": profile, "playbooks": pbs, "budget": gate,
+            "threat_model": {k: tm.get(k) for k in ("status", "path", "sha256", "review_state") if tm.get(k)} or {"status": "not recorded by recon"},
             "orchestration": {"adapters": adapters, "launched_agents": 0,
                               "capability": "multi-agent" if adapters else "prompts-only",
                               "note": ("no orchestration adapter is configured: this plan lists the work and prompts for a human or an external coding agent; "
