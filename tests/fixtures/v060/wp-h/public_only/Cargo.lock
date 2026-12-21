@@ -1,0 +1,11 @@
+version = 3
+
+[[package]]
+name = "pubcrate"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "sparsecrate"
+version = "1.0.0"
+source = "sparse+https://index.crates.io/"

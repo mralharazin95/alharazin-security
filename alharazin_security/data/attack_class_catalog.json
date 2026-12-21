@@ -15,6 +15,22 @@
    {
     "title": "Sensitive context extraction",
     "trace": "List what secrets, other users' data and hidden instructions sit in the model context. Check whether any output channel (reply, log, tool argument, link) can carry them to a lower-trust reader."
+   },
+   {
+    "title": "Model output reaching an execution or query sink",
+    "trace": "Follow the reply of every model call into shells, eval, SQL text, HTML, templates, URLs and file paths. Treat it as attacker text and check the control of that sink on the final value."
+   },
+   {
+    "title": "Indirect injection through retrieved content",
+    "trace": "Find every source that is indexed, fetched or read into a prompt: documents, pages, files, emails and tool results. Ask who can write it and what the model may do while that text is in its context."
+   },
+   {
+    "title": "Credential or private data in prompt text",
+    "trace": "Read prompt assembly for keys, tokens, other users' records and internal policy values. Anything placed in the context can come back in a reply, a log or a trace; keep credentials in the tool handler instead."
+   },
+   {
+    "title": "Unbounded model consumption",
+    "trace": "Check every model call and agent loop for an output cap, a step or turn bound and a spend limit per request. A missing cap is hardening unless a lower-trust caller can drive cost for others."
    }
   ],
   "agent-tools": [
@@ -33,6 +49,14 @@
    {
     "title": "MCP server and tool identity confusion",
     "trace": "Check how tools are named and resolved across servers. Look for name collisions, late rebinding, and descriptions that change after approval."
+   },
+   {
+    "title": "Side-effecting tool without bound approval",
+    "trace": "List tools that write, delete, send, pay or run commands. Check that the exact arguments are confirmed by the requesting user or checked against an allow-list in code, not in the prompt."
+   },
+   {
+    "title": "Model-chosen dispatch by name",
+    "trace": "Look at how a tool call becomes a function call. A lookup through getattr, globals or an object index lets the model reach any callable; a fixed registry keyed by tool name does not."
    }
   ],
   "client-side": [
@@ -725,7 +749,28 @@
     "Check retrieval paths for content that can carry instructions",
     "Check output handling for execution or rendering of model text"
    ],
-   "validation": "An LLM candidate must show the injection carrier, the reachable action, and the missing constraint."
+   "validation": "An LLM candidate must show the injection carrier, the reachable action, and the missing constraint.",
+   "owasp_llm": [
+    "LLM01 Prompt Injection",
+    "LLM02 Sensitive Information Disclosure",
+    "LLM05 Improper Output Handling",
+    "LLM07 System Prompt Leakage",
+    "LLM08 Vector and Embedding Weaknesses",
+    "LLM10 Unbounded Consumption"
+   ],
+   "cwes": [
+    "CWE-77",
+    "CWE-78",
+    "CWE-79",
+    "CWE-89",
+    "CWE-94",
+    "CWE-200",
+    "CWE-201",
+    "CWE-770",
+    "CWE-918",
+    "CWE-1336",
+    "CWE-1427"
+   ]
   },
   "agent-tools": {
    "discipline": "An agent's tools are its privileges: every tool definition, argument and result path decides what a manipulated model can do.",
@@ -735,7 +780,21 @@
     "Check tool results fed back as instructions",
     "Check sub-agent and MCP trust boundaries"
    ],
-   "validation": "An agent-tools candidate must show the tool, the overbroad privilege, and the manipulation path."
+   "validation": "An agent-tools candidate must show the tool, the overbroad privilege, and the manipulation path.",
+   "owasp_llm": [
+    "LLM06 Excessive Agency",
+    "LLM01 Prompt Injection",
+    "LLM10 Unbounded Consumption"
+   ],
+   "cwes": [
+    "CWE-77",
+    "CWE-78",
+    "CWE-269",
+    "CWE-285",
+    "CWE-470",
+    "CWE-834",
+    "CWE-862"
+   ]
   },
   "memory-safety": {
    "discipline": "Bounds, lifetime, type and representation errors are found at interfaces: parsers, FFI boundaries, allocators and concurrency edges.",

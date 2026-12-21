@@ -1,0 +1,2 @@
+-i https://pypi.org/simple
+req-b==2.0.0

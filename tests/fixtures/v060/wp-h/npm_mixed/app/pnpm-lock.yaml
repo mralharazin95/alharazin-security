@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      pubpkg-d:
+        specifier: ^4.0.0
+        version: 4.0.1
+
+packages:
+
+  pubpkg-d@4.0.1:
+    resolution: {integrity: sha512-AAAA}
+
+  pnpm-private@0.1.0:
+    resolution: {integrity: sha512-BBBB, tarball: https://npm.corp.example/pnpm-private/-/pnpm-private-0.1.0.tgz}
+
+  local-thing@file:packages/local-thing:
+    resolution: {directory: packages/local-thing, type: directory}
+
+snapshots:
+
+  pubpkg-d@4.0.1: {}

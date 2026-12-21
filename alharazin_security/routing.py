@@ -16,6 +16,8 @@ SINK_ROUTE = {"command-exec": ("web-app", "injection"), "code-exec": ("web-app",
 BL_ROUTE = {"BL-OWNERSHIP": ("authz", "idor"), "BL-TENANT": ("multi-tenant", "cross-tenant-read"), "BL-STATE": ("business-logic", "workflow-bypass"),
             "BL-TXN": ("business-logic", "race-condition"), "BL-WORKFLOW": ("business-logic", "workflow-bypass"), "BL-AMOUNT": ("financial", "price-tampering")}
 INV_ROUTE = ("business-logic", "abuse-of-feature")
+AI_ROUTE = {"ai-dynamic-dispatch": ("agent-tools", "excessive-agency"), "ai-unbounded-loop": ("agent-tools", "unbounded-actions"),
+            "ai-secret-in-prompt": ("llm-app", "data-leak-via-context"), "ai-no-output-cap": ("agent-tools", "unbounded-actions")}
 WEIGHT = {"NUMERIC_PROVENANCE": 3, "TAINTED": 4, "MITIGATED": 2, "VALIDATED": 1, "SANITIZED": 1}
 
 
@@ -40,6 +42,10 @@ def _evidence(arch: Dict) -> Dict[str, Dict]:
     for c in (arch.get("business_logic") or {}).get("candidates", []):
         pid, cls = BL_ROUTE.get(c["kind"], INV_ROUTE)
         add(pid, cls, 3, f"{c['id']} {c['kind']} {c['file']}:{c['line']}")
+    for c in (arch.get("ai_analysis") or {}).get("candidates", []):     # WP-L: static AI leads route the LLM and agent hunters
+        pid, cls = AI_ROUTE.get(c["rule_id"], ("agent-tools", "tool-injection") if (c.get("source") or {}).get("kind") == "tool-argument"
+                                else ("llm-app", "insecure-output-handling"))
+        add(pid, cls, 1 if c["kind"] == "hardening" else 3, f"{c['id']} {c['rule_id']} {c['file']}:{c['line']}")
     return ev
 
 

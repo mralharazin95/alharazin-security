@@ -1,5 +1,5 @@
-"""Scanner adapters. alharazin-security bundles no scanner: each adapter runs an external tool you installed
-(no shell, fixed argument lists), reads its machine output and returns normalized findings.
+"""Scanner adapters. Each adapter runs an external tool you installed (no shell, fixed argument lists), reads its machine output
+and returns normalized findings; the one exception is BuiltinInfra, the engine's own lexical IaC checks (infra.py), run in-process.
 A tool that is missing is reported as a coverage gap, never as "no findings"."""
 from __future__ import annotations
 
@@ -76,6 +76,16 @@ class Adapter:
     def targets_present(self, src: str) -> bool:
         return True
 
+    def withheld(self, src: str) -> Optional[str]:
+        """A reason not to run at all (privacy: the tool would send private package names to a public service), or None."""
+        return None
+
+    def _privacy(self, src: str) -> dict:
+        """Per-package registry privacy of the tree (deps.privacy), computed once; scan() shares one result with every adapter."""
+        if getattr(self, "privacy", None) is None:
+            self.privacy = deps.privacy(src)
+        return self.privacy
+
     def parse(self, out: str, src: str) -> Tuple[List[NFinding], dict]:  # pragma: no cover
         raise NotImplementedError
 
@@ -87,6 +97,10 @@ class Adapter:
             return run, []
         if not self.targets_present(src):
             run.status, run.note = "skipped", "no inputs this tool can scan in the source tree"
+            return run, []
+        why = self.withheld(src)
+        if why:
+            run.status, run.note = "skipped", why
             return run, []
         run.version = self.version()
         out = os.path.join(workdir, f"{self.name}.out")
@@ -103,6 +117,7 @@ class Adapter:
             run.status, run.note = "failed", str(e)
             return run, []
         run.duration_s = round(time.time() - t0, 2)
+        self.stderr = proc.stderr or ""
         if proc.returncode not in self.ok_exit or not os.path.exists(out):
             run.status = "failed"
             run.note = f"exit {proc.returncode}: " + (proc.stderr or proc.stdout).strip()[-300:]
@@ -449,10 +464,27 @@ class OsvScanner(Adapter):
                 return True
         return bool(manifest_pins(src))
 
+    def withheld(self, src):
+        priv = self._privacy(src)
+        if priv["restricted"] and not deps.public_components(priv, manifest_pins(src))[0]:
+            return ("withheld for privacy: private registries are configured and no package was decided public, so nothing was sent to "
+                    "the public advisory service")
+        return None
+
     def argv(self, src, out):
         # Manifests without a lockfile (Gemfile, composer.json, package.json) are not scanned by osv-scanner. Their EXACT version pins are
         # written to a CycloneDX SBOM that osv-scanner reads like a lockfile; findings point back at the manifest line (maturity round).
         self._pins = manifest_pins(src)
+        self._locked = {}
+        priv = self._privacy(src)
+        if priv["restricted"]:
+            # Privacy mode (row 22): private registries are configured, so osv-scanner never reads the tree. It reads ONE SBOM that holds
+            # only the copies decided public; private copies and lockfiles whose privacy is not decided are report gaps (deps.privacy_gaps).
+            comps, self._locked = deps.public_components(priv, self._pins)
+            self._pins = {}
+            self._sbom = out + ".public.cdx.json"
+            _io.jdump({"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": comps}, self._sbom, "w", encoding="utf-8")
+            return [self.binary, "scan", "source", "--format", "json", "--output-file", out, "-L", self._sbom]
         argv = [self.binary, "scan", "source", "-r", "--format", "json", "--output-file", out]
         if self._pins:
             self._sbom = out + ".pins.cdx.json"
@@ -465,6 +497,9 @@ class OsvScanner(Adapter):
         doc = _io.jload(out, encoding="utf-8")
         res, seen = [], set()
         pins = getattr(self, "_pins", {}) or {}
+        locked = getattr(self, "_locked", {}) or {}
+        self.partial_errors = [ln.strip()[:200] for ln in (getattr(self, "stderr", "") or "").splitlines()
+                               if re.search(r"(?i)\b(error|failed|unable|could not|cannot)\b", ln)][:10]
         sbom = os.path.realpath(getattr(self, "_sbom", "") or "/nonexistent")
         for r in doc.get("results", []):
             path = r["source"]["path"]
@@ -481,17 +516,18 @@ class OsvScanner(Adapter):
                     published = any(_osv_cwe(v) == cwe and (v.get("database_specific") or {}).get("cwe_ids") for v in vs)
                     sev = max((_osv_sev(v) for v in vs), key=lambda s: ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL").index(s), default="MEDIUM")
                     label = f"{pkg['name']} {pkg['version']}: {ids[0] if ids else 'advisory'}"
-                    locs, extra = [(fn, 0)], {}
-                    if from_pins:                      # every manifest location of this exact pin, same ecosystem only
-                        hit = [p for p in pins.values() if p["name"].lower() == pkg["name"].lower() and p["version"] == pkg["version"]
-                               and p.get("ecosystem") == pkg.get("ecosystem")]
-                        locs = [(l["file"], l["line"]) for p in hit for l in p["locations"]] or locs
-                        extra = {"pinned_in_manifest": True,
-                                 "applicability": "exact version pinned in the manifest; no lockfile, so transitive dependencies were not analysed"}
-                    extra = dict(extra, cwe_source="tool" if published else "adapter_default",
-                                 observations=[deps.observation(ids, aliases, sev, cwe, vs, pkg["name"], ids[0] if ids else "OSV")])
-                    for ffn, line in locs:
-                        fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"] + (f":{line}" if from_pins else ""))
+                    locs = [(fn, 0, False)]
+                    if from_pins:                      # every manifest (or, in privacy mode, lockfile) location of this exact copy
+                        eco = pkg.get("ecosystem")
+                        hit = [p for p in list(pins.values()) + list(locked.values()) if p.get("ecosystem") == eco and p["version"] == pkg["version"]
+                               and deps._norm(eco, p["name"]) == deps._norm(eco, pkg["name"])]
+                        locs = [(l["file"], l["line"], l.get("pinned", True)) for p in hit for l in p["locations"]] or locs
+                    base = dict(cwe_source="tool" if published else "adapter_default",
+                                observations=[deps.observation(ids, aliases, sev, cwe, vs, pkg["name"], ids[0] if ids else "OSV")])
+                    for ffn, line, pinned in locs:
+                        extra = dict(base, pinned_in_manifest=True, applicability="exact version pinned in the manifest; no lockfile, so "
+                                     "transitive dependencies were not analysed") if pinned else base
+                        fid = make_id("osv-scanner", ",".join(sorted(ids)), ffn, pkg["name"] + "@" + pkg["version"] + (f":{line}" if pinned else ""))
                         if fid in seen:
                             continue                     # osv-scanner can list the same group twice for one package: one record only
                         seen.add(fid)
@@ -499,6 +535,10 @@ class OsvScanner(Adapter):
                                             evidence=dict({"package": pkg["name"].lower(), "version": pkg["version"], "ecosystem": pkg.get("ecosystem"),
                                                            "advisories": aliases}, **extra)))
         return res, {"cwe_coverage": {1395, 1104, 1026, 937}, "ruleset_hash": "osv-database-live"}
+
+
+_WITHHELD = ("withheld for privacy: {eco} packages from a private registry (or an unreadable config or lockfile) are present and {tool} sends "
+             "every {eco} package name to a public advisory service; the public {eco} copies are checked by osv-scanner in privacy mode")
 
 
 class PipAudit(Adapter):
@@ -515,6 +555,9 @@ class PipAudit(Adapter):
 
     def targets_present(self, src):
         return bool(self._reqs(src))
+
+    def withheld(self, src):
+        return _WITHHELD.format(eco="PyPI", tool="pip-audit") if deps.ecosystem_private(self._privacy(src), "PyPI") else None
 
     def argv(self, src, out):
         a = [self.binary, "-f", "json", "-o", out, "--progress-spinner", "off"]
@@ -558,6 +601,9 @@ class NpmAudit(Adapter):
             return run, []
         if not self.targets_present(src):
             run.status, run.note = "skipped", "no package-lock.json"
+            return run, []
+        if deps.ecosystem_private(self._privacy(src), "npm"):
+            run.status, run.note = "skipped", _WITHHELD.format(eco="npm", tool="npm audit")
             return run, []
         run.version = self.version()
         argv = [exe, "audit", "--json"]
@@ -684,5 +730,43 @@ class Trivy(Adapter):
         return res, {"cwe_coverage": set(), "ruleset_hash": "trivy-live"}
 
 
-REGISTRY = {c.name: c for c in (Semgrep, Bandit, Gitleaks, OsvScanner, PipAudit, NpmAudit, Hadolint, Trivy)}
-DEFAULT_TOOLS = ["semgrep", "bandit", "gitleaks", "osv-scanner", "pip-audit", "npm-audit"]
+class BuiltinInfra(Adapter):
+    """Built-in, stdlib-only infrastructure checks (alharazin_security/infra.py): Dockerfile, Compose, Kubernetes, Terraform, GitHub Actions,
+    nginx, Caddy. Nothing to install and nothing executed; lexical, so it complements (never replaces) hadolint/Trivy. Each record carries
+    evidence.kind: `vulnerability` (a control fails as written) or `hardening` (an optional defence is missing)."""
+    name, category, binary = "alharazin-infra", "iac", ""
+
+    def path(self):
+        return "builtin"
+
+    def version(self):
+        from . import __version__
+        return __version__
+
+    def run(self, src, workdir, timeout=900):
+        from . import infra
+        run = ToolRun(self.name, self.category, version=self.version(), command="builtin: alharazin_security.infra.scan")
+        t0 = time.time()
+        res = infra.scan(src)
+        run.duration_s = round(time.time() - t0, 2)
+        if not res["files_checked"]:
+            run.status, run.note = "skipped", "no Dockerfile, Compose, Kubernetes, Terraform, GitHub Actions, nginx or Caddy file in the source tree"
+            return run, []
+        run.note = (f"built-in checks, {infra.LEVEL}; files: " + ", ".join(f"{k}={v}" for k, v in sorted(res["files_checked"].items()))
+                    + (f"; {len(res['limits'])} limit(s): " + "; ".join(res["limits"][:3]) if res["limits"] else ""))
+        run.rules_total = len(infra.RULES)
+        run.ruleset_hash = hashlib.sha256(json.dumps(infra.RULES, sort_keys=True).encode()).hexdigest()[:16]
+        run.config_hash = run.ruleset_hash[:12]
+        run.cwe_coverage = sorted({int(r[1].split("-")[1]) for r in infra.RULES.values()})
+        out = []
+        for f in res["findings"]:
+            out.append(_finish(NFinding(make_id(self.name, f["rule_id"], f["file"], str(f["line"])), self.name, "iac", f["rule_id"], f["cwe"],
+                                        f["severity"], normalize_path(f["file"]), f["line"], f["message"][:300],
+                                        evidence={"kind": f["kind"], "family": f["family"], "confidence": "pattern-match", "level": "lexical"})))
+        run.finding_count = len(out)
+        return run, out
+
+
+REGISTRY = {c.name: c for c in (Semgrep, Bandit, Gitleaks, OsvScanner, PipAudit, NpmAudit, Hadolint, Trivy, BuiltinInfra)}
+BUILTIN_TOOLS = ("alharazin-infra",)   # run in-process; their success alone never means "a scanner ran" (D-Q8)
+DEFAULT_TOOLS = ["semgrep", "bandit", "gitleaks", "osv-scanner", "pip-audit", "npm-audit", "alharazin-infra"]

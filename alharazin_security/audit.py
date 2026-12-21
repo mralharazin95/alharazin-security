@@ -36,6 +36,9 @@ CONTENT_SIGNALS = [
     ("llm-calls", r"\b(openai|anthropic|llm|langchain|completion|chat\.completions)\b"),
     ("agents", r"\b(agent|tool_call|function_call|mcp)\b"),
     ("rag", r"\b(embedding|vector_store|retriev)"),
+    ("prompts", r"\b(system_prompt|PromptTemplate|ChatPromptTemplate|prompt_template)\b|[\"']role[\"']\s*:\s*[\"']system[\"']|\brole\s*:\s*[\"']system[\"']"),
+    ("tool-calls", r"\b(tool_calls|tool_use|tool_choice|toolCalls|function_call)\b"),
+    ("mcp", r"\b(FastMCP|McpServer|modelcontextprotocol|mcp\.server|ClientSession)\b"),
     ("frontend", r"\b(document\.|innerHTML|dangerouslySetInnerHTML|postMessage)\b"),
     ("sockets", r"\b(socket\.|net\.createServer|ssl\.|tls\.)"),
     ("websocket", r"\b(websocket|socket\.io)\b"),
@@ -208,6 +211,10 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
     logic = _inv.analyze(root, files)
     from . import controls as _ctl
     ctls = _ctl.scan_controls(root)
+    from . import infra as _infra
+    infra_res = _infra.scan(root, files)        # built-in IaC/CI/proxy checks: leads for the audit, every one a candidate
+    from . import aisec as _ai
+    ai = _ai.analyze(root, files)
     ep = entry_points[:200]
     return {
         "schema": ARCH_SCHEMA,
@@ -218,10 +225,13 @@ def recon(root: str, max_files: int = 5000, exclude=None, default_excludes: bool
         "languages": dict(sorted(langs.items(), key=lambda kv: -kv[1])),
         "signals": sig,
         "controls": ctls,
+        "infra_checks": {"level": infra_res["level"], "files_checked": infra_res["files_checked"], "kinds": infra_res["kinds"],
+                         "findings": infra_res["findings"][:200], "limits": infra_res["limits"][:20],
+                         "note": "built-in lexical checks; candidates to validate, hardening notes are not vulnerabilities"},
         "entry_points": ep,
         **facts,
-        "source_analysis": source_analysis, "lexical_analysis": lexical, "taint_analysis": taint, "business_logic": logic,
-        "known_limitations": facts["analysis_limits"] + ([f"{source_analysis['incomplete_count']} source file(s) not fully analysed (oversized, unreadable, undecodable, unparsed or unsupported language); see source_analysis"] if source_analysis["incomplete_count"] else []) + (["file walk hit the max_files limit: some files were never seen"] if source_analysis["file_walk_truncated"] else []) + [f"scanner-native ignore file {r['path']} is present with {r['rules']} rule(s): the scanner may skip files this scope model does not; its coverage is thinner than shown" for r in scope["scanner_ignore_files"]] + ["regex signals are keyword hints and can be wrong in both directions",
+        "source_analysis": source_analysis, "lexical_analysis": lexical, "taint_analysis": taint, "business_logic": logic, "ai_analysis": ai,
+        "known_limitations": facts["analysis_limits"] + ai["limitations"][-1:] + ([f"{source_analysis['incomplete_count']} source file(s) not fully analysed (oversized, unreadable, undecodable, unparsed or unsupported language); see source_analysis"] if source_analysis["incomplete_count"] else []) + (["file walk hit the max_files limit: some files were never seen"] if source_analysis["file_walk_truncated"] else []) + [f"scanner-native ignore file {r['path']} is present with {r['rules']} rule(s): the scanner may skip files this scope model does not; its coverage is thinner than shown" for r in scope["scanner_ignore_files"]] + ["regex signals are keyword hints and can be wrong in both directions",
                                                           "an empty field means nothing was found by this analysis; see `undetermined` for the reason"],
         "source_paths": [f for f in files if os.path.splitext(f)[1].lower() in LANGS],
     }
@@ -239,6 +249,13 @@ def architecture_markdown(a: Dict) -> str:
             where = f" at {ev['file']}:{ev['line']} ({ev['framework']})" if ev else ""
             ex = f"; {len(v['exemptions'])} exemption(s), e.g. {v['exemptions'][0]['file']}:{v['exemptions'][0]['line']}" if v["exemptions"] else ""
             lines.append(f"- {c}: {v['state']}{where}{ex}")
+    ic = a.get("infra_checks") or {}
+    if ic.get("files_checked"):
+        k = ic.get("kinds") or {}
+        lines += ["", "## Infrastructure checks (built-in, lexical; candidates, not confirmed)", "",
+                  f"Files: {', '.join(f'{x}={n}' for x, n in sorted(ic['files_checked'].items()))}. "
+                  f"Vulnerability candidates: {k.get('vulnerability', 0)}; hardening notes (not vulnerabilities): {k.get('hardening', 0)}.", ""]
+        lines += [f"- [{f['kind']}] {f['severity']} {f['cwe']} {f['file']}:{f['line']} {f['rule_id']}" for f in ic.get("findings", [])[:20]]
     lines += ["", "## Entry points (first 20)", ""] + [f"- {e['file']}:{e['line']} {e['kind']}" for e in a["entry_points"][:20]]
     sc = a.get("scope") or {}
     lines += ["", "## Scope exclusions", ""] + ([f"- {e['path']} ({e['files']} files): {e['rule']}" for e in sc.get("excluded", [])] or ["- none"])

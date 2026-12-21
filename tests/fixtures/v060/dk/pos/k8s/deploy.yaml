@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      containers:
+        - name: api
+          image: example/api:1.0
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+          env:
+            - name: DB_PASSWORD
+              value: "example-not-a-secret"
+            - name: LOG_LEVEL
+              value: debug
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          hostPath:
+            path: /srv/data
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+spec:
+  containers:
+    - name: agent
+      image: example/agent:1.0
+  volumes:
+    - name: sock
+      hostPath:
+        path: /var/run/docker.sock
+    - name: etc
+      hostPath:
+        path: /etc

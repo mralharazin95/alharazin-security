@@ -169,7 +169,10 @@ T = {
         "gap_category": "لم يعمل بنجاح أي ماسح من فئة {c}؛ غياب النتائج هنا ليس دليلاً على السلامة.",
         "gap_tool": "الماسح {t} لم يكتمل ({st})؛ السبب كما سجّلته الأداة: {x}",
         "gap_iac": "توجد ملفات بنية تحتية كشيفرة ولم يعمل لها أي ماسح بنجاح؛ التفاصيل كما سجّلتها الأداة: {x}",
+        "gap_iac_builtin": "فُحصت ملفات البنية التحتية كشيفرة بالقواعد المعجمية المدمجة فقط، ولم يعمل ماسح خارجي لها؛ التفاصيل كما سجّلتها الأداة: {x}",
         "gap_other": "فجوة تغطية مسجَّلة ({k})؛ النص كما سجّلته الأداة: {x}",
+        "gap_dep_private": "لم تُفحص: سجل خاص. حزم من سجل حزم خاص لم تُرسَل أسماؤها إلى أي خدمة عامة لقواعد الثغرات، فلم تُفحص؛ النص كما سجّلته الأداة: {x}",
+        "gap_dep": "فحص التبعيات غير مكتمل؛ قلّة التنبيهات هنا أو غيابها ليس دليلاً على خلوّ التبعيات من ثغرات معروفة. النص كما سجّلته الأداة: {x}",
         "engine_note": "ملاحظة مسجَّلة من الأداة: {x}",
         "agent_iso": "حالة عزل الوكيل كما سجّلها فحص الإصلاح: {x}",
         "ov_comparable": "قابل للمقارنة: فرق SDI يساوي {d}",
@@ -302,6 +305,12 @@ def gap_text(lang: str, g: dict) -> str:
         return L["gap_tool"].format(t=verbatim(g.get("tool") or "?"), st=label("ar", kind), x=verbatim(reason))
     if kind == "iac_present_not_scanned":
         return L["gap_iac"].format(x=verbatim(reason))
+    if kind == "iac_builtin_only":
+        return L["gap_iac_builtin"].format(x=verbatim(reason))
+    if kind == "dependency_not_checked_private":
+        return L["gap_dep_private"].format(x=verbatim(reason))
+    if kind.startswith("dependency_"):
+        return L["gap_dep"].format(x=verbatim(reason))
     return L["gap_other"].format(k=verbatim(kind), x=verbatim(reason))
 
 

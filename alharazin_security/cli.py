@@ -133,6 +133,15 @@ def _fix_check_notes(res: dict) -> str:
     return out + (f"attempt: {n} (earlier attempts and reports are kept beside the ledger)\n" if n and n > 1 else "")
 
 
+def fail_on_hits(doc: dict, level: str) -> list:
+    """Findings that fail `scan --fail-on <level>`. Only a hardening note of the built-in rules is left out: on any other finding the
+    `kind` can come from an agent or a scanner file, so it never lowers the gate."""
+    from .adapters import BUILTIN_TOOLS
+    lv = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    return [f for f in doc["findings"] if f["verdict"] != "rejected" and f["severity"] in lv[lv.index(level.upper()):]
+            and not ((f.get("evidence") or {}).get("kind") == "hardening" and f.get("tool") in BUILTIN_TOOLS)]
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     try:
         return _main(argv)
@@ -253,7 +262,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     vr.add_argument("--plan-sha256", help="the plan fingerprint the user authorized: the report and its ledger must carry it; required for a "
                     "report graded under a plan (without it the check fails)")
     vr.add_argument("--json", action="store_true")
-    sc = sub.add_parser("scan", help="run the installed scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit, npm audit) and merge into findings.json")
+    sc = sub.add_parser("scan", help="run the installed scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit, npm audit) plus the built-in "
+                        "lexical IaC checks (alharazin-infra) and merge into findings.json")
     sc.add_argument("src", nargs="?", default=".")
     sc.add_argument("--tools", help="comma-separated subset (default: all that apply)")
     sc.add_argument("--require", help="comma-separated tools that MUST run ok; exit 3 otherwise (fail closed)")
@@ -264,7 +274,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
                          "Given explicitly, exactly these configs run")
     sc.add_argument("--repo-root", help="directory finding paths are made relative to (default: the enclosing git repository root, else the scanned directory)")
     sc.add_argument("--triage", help="JSON file of false-positive entries, each with a reason")
-    sc.add_argument("--fail-on", choices=["critical", "high", "medium", "low"], help="exit 1 if a non-rejected finding at or above this severity exists")
+    sc.add_argument("--fail-on", choices=["critical", "high", "medium", "low"], help="exit 1 if a non-rejected finding at or above this severity exists (hardening notes of the built-in rules are not counted)")
     sc.add_argument("--timeout", type=int, default=900)
     ev = sub.add_parser("eval-benchmark", help="measure detection quality (TPR/FPR per CWE category) on a local clone of OWASP BenchmarkPython")
     ev.add_argument("benchmark_dir", help="clone of https://github.com/OWASP-Benchmark/BenchmarkPython (GPL-3.0, not bundled)")
@@ -374,6 +384,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     oc.add_argument("action", choices=["advise", "plan", "estimate", "authorize", "run", "dispatch", "ingest", "passes", "report", "drift", "gate"])
     oc.add_argument("--invocations", type=int, help="authorize: hard cap on agent invocations for this orchestration (never exceeded without a new authorization)")
     oc.add_argument("--second-limit", type=int, help="passes: at most this many ranked second-pass units")
+    oc.add_argument("--dep-sources", action="append", default=[], help="passes: an approved `dep-source` output directory (repeatable); the "
+                    "parser-misuse pass pairs call sites with the library functions found there (read as data, never executed or fetched)")
     oc.add_argument("--isolation", default="trusted-host", choices=["trusted-host", "os-sandbox"], help="run: trusted-host (default) = no isolation: the reviewer runs with the host user's permissions; os-sandbox, RESTRICTED: wraps the reviewer CLI in a kernel-enforced macOS Seatbelt profile (ORCH-1); not complete isolation (see reviewiso.RESTRICTIONS); use a container where isolation is required")
     oc.add_argument("--require-isolation", action="store_true", help="refuse any reviewer that is not independently isolated (fail closed); host-dispatch is refused")
     oc.add_argument("--repo", default=".")
@@ -384,7 +396,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     oc.add_argument("--base", default="", help="differential: review only units affected by base..head (trusted git)")
     oc.add_argument("--head", default="")
     oc.add_argument("--role", default="reviewer", choices=["reviewer", "critic"])
-    oc.add_argument("--adapter", default="codex", help="agent preset launched by the orchestrator (run); host-dispatch uses dispatch/ingest")
+    oc.add_argument("--adapter", default="codex", help="agent preset launched by the orchestrator (run): codex, claude, copilot, agy, gemini, opencode "
+                    "(all but codex have unverified flags); omp and any other host use dispatch/ingest")
     oc.add_argument("--model", default="")
     oc.add_argument("--agent-bin", default="", help="path to the agent CLI when it is not on PATH")
     oc.add_argument("--parallel", type=int, default=4)
@@ -406,6 +419,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
     sx = sub.add_parser("secrets", help="local secret detection with context (built-in formats; values redacted; never sent anywhere); --history scans added lines of the last N commits through the trusted git context")
     sx.add_argument("--repo", default=".")
     sx.add_argument("--history", type=int, default=0, help="also scan the last N commits (only when you ask)")
+    hy = sub.add_parser("history", help="history lens: past security-fix commits (read through the hardened git context, no hooks, filters or external diff) "
+                                        "checked against the current tree for a reverted or missing fix and for variants of the fixed pattern; writes "
+                                        "needs_validation candidates (audit-submit format), review packets and the gaps (shallow clone, commit limit). Heuristic leads, never verdicts")
+    hy.add_argument("--repo", default=".")
+    hy.add_argument("--out", required=True, help="output directory: history.json, candidates.json, review-packets.json")
+    hy.add_argument("--since", default="", help="read only commits after this revision (<since>..HEAD)")
+    hy.add_argument("--max-commits", type=int, default=500, help="newest commits of the window to read (older ones are listed as a gap)")
     v = sub.add_parser("validate", help="check a findings.json against the sdi-findings/1 schema")
     v.add_argument("file")
     for _p in (v, ):
@@ -638,6 +658,23 @@ def _main(argv: Optional[List[str]] = None) -> int:
         recs = SX.scan(a.repo, a.history or 0)       # redacted across tree and history together (codex-ver1 H-07)
         print(json.dumps({"records": recs, "count": len(recs), "note": "values are redacted; nothing was transmitted"}, indent=1))
         return 0
+    if a.mode == "history":
+        from . import history as HY
+        try:
+            res = HY.analyze(a.repo, a.since, a.max_commits)
+            files = HY.write(res, a.out)
+        except (ValueError, OSError, safegit.GitRefused) as e:
+            print(f"alharazin-security: history: {e}", file=sys.stderr)
+            return 2
+        st = res["stats"]
+        print(f"commits read: {st['commits_read']} of {st['commits_in_window']}; security fixes: {len(res['fixes'])} "
+              f"({st['message_signal']} by message, {st['diff_signal']} by diff); candidates (needs_validation): {len(res['candidates'])}")
+        for g in res["gaps"]:
+            print("gap: " + g)
+        print("\n".join("wrote " + f for f in files))
+        print(res["summary_ar"])
+        print("next: review the packets, then alharazin-security audit-submit --kind candidates --input <candidates.json under sdi-drift-out/>")
+        return 0
     if a.mode == "orchestrate":
         from . import unitreview as UR
         if a.action == "advise":                     # guidance mode (matrix row 3): plain-language advice, no files kept
@@ -709,7 +746,7 @@ def _orchestrate(a, UR) -> int:
         elif a.action == "ingest":
             UR.ingest(st, a.out, a.role)
         elif a.action == "passes":
-            print(f"{len(UR.build_passes(st, a.passes or None, a.second_limit))} pass unit(s) added")
+            print(f"{len(UR.build_passes(st, a.passes or None, a.second_limit, a.dep_sources))} pass unit(s) added")
         elif a.action == "drift":
             print(json.dumps(UR.drift(UR.load(a.against), st), indent=1))
             return 0
@@ -1024,13 +1061,16 @@ def _main_rest(a, ap) -> int:
         if miss:
             print("FAIL: required tool(s) did not run: " + ", ".join(miss), file=sys.stderr)
             return 3
-        if not any(t["status"] == "ok" for t in doc["tools"]):   # D-Q8: nothing was scanned; an empty result is not a result
+        from .adapters import BUILTIN_TOOLS
+        only_builtin = bool(a.tools) and all(t in BUILTIN_TOOLS for t in a.tools.split(","))   # asked for the built-in checks alone
+        if not any(t["status"] == "ok" and (only_builtin or t["tool"] not in BUILTIN_TOOLS) for t in doc["tools"]):
+            # D-Q8: nothing was scanned; an empty result is not a result. The built-in IaC checks alone do not count as a scan.
             print("FAIL: no scanner ran successfully (" + ", ".join(f"{t['tool']}={t['status']}" for t in doc["tools"]) + "); nothing was "
-                  "scanned, and missing results are not evidence of no findings. Install a scanner (see `alharazin-security doctor`)", file=sys.stderr)
+                  "scanned, and missing results are not evidence of no findings (the built-in IaC checks alone are not a scan of the code). "
+                  "Install a scanner (see `alharazin-security doctor`)", file=sys.stderr)
             return 3
         if a.fail_on:
-            lv = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-            bad = [f for f in doc["findings"] if f["verdict"] != "rejected" and f["severity"] in lv[lv.index(a.fail_on.upper()):]]
+            bad = fail_on_hits(doc, a.fail_on)
             if bad:
                 print(f"FAIL: {len(bad)} finding(s) at or above {a.fail_on}", file=sys.stderr)
                 return 1

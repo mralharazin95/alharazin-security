@@ -141,6 +141,7 @@ class SeatbeltAdapter:
         one = CommandAdapter(wrapped, list(getattr(self.inner, "pass_env", []) or []), model=self.model or "", provider=self.provider or "",
                              name=self.name or "os-sandbox")      # a fresh adapter per invocation: nothing shared between parallel reviewers
         one.keep_home = getattr(self.inner, "keep_home", False)
+        one.set_env, one.parse_reply = dict(getattr(self.inner, "set_env", None) or {}), getattr(self.inner, "parse_reply", None)
         return one.invoke(role, prompt, cwd, timeout)
 
 

@@ -1,0 +1,10 @@
+{
+  admin 0.0.0.0:2019
+  auto_https off
+}
+http://example.test {
+  file_server browse
+  reverse_proxy app:8080 {
+    trusted_proxies 0.0.0.0/0
+  }
+}

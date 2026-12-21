@@ -1,0 +1,9 @@
+{
+  admin localhost:2019
+}
+example.test {
+  file_server
+  reverse_proxy app:8080 {
+    trusted_proxies private_ranges
+  }
+}

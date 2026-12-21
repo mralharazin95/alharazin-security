@@ -1,0 +1,12 @@
+[project]
+name = "demo"
+version = "0.1.0"
+dependencies = ["pub-py-b", "accel-lib"]
+
+[[tool.uv.index]]
+name = "accel"
+url = "https://download.accel.example/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+accel-lib = { index = "accel" }

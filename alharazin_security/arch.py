@@ -222,11 +222,14 @@ def build(root: str, files: List[str]) -> Dict:
             if hop:
                 flows.append({"source": f"{e['kind']} {rel}:{e['line']} ({e['function']})", "sink_classes": hop, "scope": "one call hop in the same file", "basis": "ast",
                               "note": "not taint tracking"})
+    from .lang import entries as _ent          # 0.6.0 WP-E: lexical entry inventory for JS/TS, Go, Java, PHP, Ruby (Python stays on ast above)
+    lex = _ent.extract(root, files) if non_py_src or any(f.endswith((".jsx", ".tsx", ".mjs", ".cjs")) for f in files) else None
     limits = ["facts are inferred from source text; none is a verified architecture", "data flows are reachability hints (same function or one call hop in a file), not taint analysis",
               "authentication applied by middleware, blueprints, gateways or framework settings is not seen here"]
     undetermined: Dict[str, str] = {}
     if non_py_src:
-        limits.append(f"{len(non_py_src)} non-Python source files were not analysed beyond regex hints")
+        limits.append(f"{len(non_py_src)} non-Python source files were not analysed beyond regex hints, except the lexical HTTP entry inventory "
+                      f"(entry_points_lexical: {len(lex['entries']) if lex else 0} entries, LEVEL lexical; see entry_inventory_lexical.limits)")
     if unparsed:
         limits.append(f"{len(unparsed)} Python files could not be parsed: {', '.join(unparsed[:5])}")
     for key, val, why in (("trust_boundaries", boundaries, "no entry points or dangerous sinks were found in the parsed Python files"),
@@ -241,6 +244,8 @@ def build(root: str, files: List[str]) -> Dict:
         "entry_points_ast": entries[:500], "trust_boundaries": boundaries, "data_flows": flows[:500], "auth_mechanisms": auth[:200],
         "authorization_mechanisms": authz[:200], "sensitive_data": sens[:300], "unauthenticated_entry_candidates": unauth[:200],
         "undetermined": undetermined, "analysis_limits": limits,
+        "entry_points_lexical": lex["entries"] if lex else [],
+        "entry_inventory_lexical": {k: v for k, v in lex.items() if k != "entries"} if lex else {"level": _ent.LEVEL, "files_examined": 0},
     }
 
 

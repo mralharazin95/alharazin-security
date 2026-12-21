@@ -9,7 +9,7 @@ import tempfile
 from typing import Dict, List, Optional
 
 from . import __version__
-from .adapters import REGISTRY, DEFAULT_TOOLS
+from .adapters import REGISTRY, DEFAULT_TOOLS, BUILTIN_TOOLS
 from .asvs import coverage, render_markdown as asvs_md
 from .findings import normalize_path, make_id, SCHEMA, CATEGORIES, LIMITATION_GAPS, SCAN_CATEGORIES, apply_triage, corroborate, load_triage, tree_hash, validate
 from . import deps
@@ -84,14 +84,21 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
     if unknown:
         raise ValueError("unknown tool(s): " + ", ".join(unknown) + ". Known: " + ", ".join(sorted(REGISTRY)))
     root = os.path.realpath(repo_root) if repo_root else (git_toplevel(src) or os.path.realpath(src))
-    runs, findings = [], []
+    runs, findings, partial = [], [], []
+    # per-package registry privacy (row 22), decided once before any dependency tool can send a package name anywhere
+    priv = deps.privacy(src) if any(n in deps.SENDING_TOOLS for n in names) else None
     with tempfile.TemporaryDirectory() as wd:
         for n in names:
             ad = REGISTRY[n](opts)
             ad.repo_root = root          # Semgrep looks for the repository's own .semgrep.yml here
+            ad.privacy = priv
             r, f = ad.run(src, wd, timeout)
             runs.append(r)
             findings += f
+            if r.status == "ok":
+                partial += [{"kind": "dependency_check_partial", "tool": r.tool, "category": r.category,
+                             "reason": f"the tool finished but reported an error, so some packages may not have been checked: {m}"}
+                            for m in getattr(ad, "partial_errors", [])]
             for raw_name in sorted(x for x in os.listdir(wd) if x.startswith(n) and x.endswith(".out")):   # e.g. semgrep-repo-config.out
                 raw = os.path.join(wd, raw_name)
                 if raw_dir and os.path.isfile(raw) and not os.path.islink(raw):   # raw observations are preserved verbatim, never edited
@@ -126,9 +133,15 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
         if not any(r.category == c and r.status == "ok" for r in runs):
             gaps.append({"kind": "category_not_covered", "category": c, "reason": f"no {c} scanner ran successfully"})
     iac = iac_inventory(src)
-    if iac and not any(r.category == "iac" and r.status == "ok" for r in runs):
+    iac_ok = [r.tool for r in runs if r.category == "iac" and r.status == "ok"]
+    if iac and not iac_ok:
         gaps.append({"kind": "iac_present_not_scanned", "category": "iac",
                      "reason": "IaC files present (" + ", ".join(f"{k}: {len(v)}" for k, v in iac.items()) + ") but no IaC scanner ran successfully"})
+    elif iac and all(t in BUILTIN_TOOLS for t in iac_ok):
+        gaps.append({"kind": "iac_builtin_only", "category": "iac",
+                     "reason": "IaC files were checked only by the built-in lexical rules (" + ", ".join(iac_ok) + "); no external IaC scanner "
+                               "(hadolint, trivy) ran, so their rule sets are not covered"})
+    gaps += deps.privacy_gaps(priv) + partial
     gaps += [{"kind": "limitation", "reason": g} for g in STATIC_GAPS]
     live = [f for f in findings if f.verdict != "rejected"]
     metrics = {"total": len(live), "rejected": len(findings) - len(live), "by_category": {}, "by_tool": {}, "owasp_top10_2021": {}, "cwe_top25_2025_hits": 0}
@@ -147,6 +160,16 @@ def scan(src: str, tools: Optional[List[str]] = None, opts: Optional[dict] = Non
     metrics["iac_files_present"] = {k: len(v) for k, v in iac.items()}
     metrics["corroborated"] = sum(1 for f in live if f.corroborated_by)
     metrics["dependencies"] = deps.summary([f.to_dict() for f in live])
+    if priv is not None:
+        # an error of a dependency check is an explicit "incomplete", never a silent zero (row 22, upstream 6ca99d4)
+        dep_runs = [r for r in runs if r.category == "dependencies"]
+        why = [f"{r.tool}: {r.status}: {r.note}" for r in dep_runs if r.status == "failed" or r.note.startswith("withheld")]
+        why += [g["reason"] for g in gaps if str(g.get("kind", "")).startswith("dependency_")]
+        if not any(r.status == "ok" for r in dep_runs):
+            why.insert(0, "no dependency scanner ran successfully")
+        metrics["dependencies"]["check"] = {"status": "incomplete" if why else "complete", "reasons": why[:40],
+                                            "privacy_mode": "restricted" if priv["restricted"] else "full",
+                                            "packages_not_sent_private": sum(1 for e in priv["packages"] if e["private"])}
     doc = {
         "schema": SCHEMA,
         "run": {"sdi_drift": __version__, "target": src, "source_ref": _git_head(src), "source_dirty": _git_dirty(src), "input_hash": tree_hash(src),
@@ -251,6 +274,11 @@ def render_report(doc: dict, asvs: Optional[dict] = None) -> str:
             t = r.get("triage") or {}
             out.append(f"- `{_line(r.get('file', ''))}:{r.get('line', 0)}` {_line(r.get('tool', ''))}/{_line(str(r.get('rule_id', '')).split('.')[-1])} {_line(r.get('cwe', ''))}: "
                        f"{_line(t.get('rule', ''))}: {_line(t.get('reason', '')[:140])}")
+    chk = (m.get("dependencies") or {}).get("check") or {}
+    if chk.get("status") == "incomplete":
+        out += ["", "## Dependency check incomplete", "",
+                "Few or no dependency advisories here is NOT evidence that the dependencies have no known vulnerabilities. Not checked:", ""]
+        out += [f"- {_line(r)}" for r in chk.get("reasons", [])[:20]]
     out += ["", "## Coverage gaps", ""]
     out += [f"- {_line(g.get('tool', g.get('category', '')))} {_line(g['kind'])}: {_line(g['reason'])}".replace("-  ", "- ") for g in doc["coverage_gaps"]]
     if asvs:

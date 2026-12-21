@@ -243,3 +243,77 @@ def _decide(fw: str, c: str, hits: Dict) -> Dict:
     if default:
         return {"state": "inherited", "basis": default, "evidence": ev("_listed", "_starter_security", "_needs_pkg")}
     return {"state": "no-default", "basis": f"{fw} has no {c} default and nothing explicit was found", "evidence": []}
+
+
+# ---------------------------------------------------------------------------------------------- per-unit framework defaults (WP-D)
+DEFAULTS_FILE = "framework_defaults.json"
+_PARTS: Dict = {}
+
+
+def _glob_rx(glob: str):
+    """A `files` pattern: without '/' it matches the file name, with '/' the end of the path at a '/'; '*' never crosses '/'."""
+    return re.compile(r"(?:^|/)" + "[^/]*".join(re.escape(p) for p in glob.split("*")) + r"\Z")
+
+
+def defaults_parts() -> Dict:
+    """The sections of data/framework_defaults.json, checked once: each needs a name, at least one file pattern and one default, and a
+    kind of 'framework' or 'supplement' (a malformed data file raises; it is shipped with the engine, not read from the target)."""
+    if not _PARTS:
+        import json
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", DEFAULTS_FILE)
+        with open(here, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        secs = []
+        for i, s in enumerate(doc["sections"]):
+            if not s.get("name") or not s.get("files") or not s.get("defaults") or s.get("kind") not in ("framework", "supplement"):
+                raise ValueError(f"{DEFAULTS_FILE}: section {i} is malformed")
+            secs.append(dict(s, order=i, rx=[_glob_rx(g) for g in s["files"]]))
+        _PARTS.update(intro=doc["intro"], limits=doc["limits"], sections=secs)
+    return _PARTS
+
+
+def _safe_path(rel: str) -> str:
+    """A target path shown in guidance text: control characters and backticks replaced, so a file name cannot add lines or close the code span."""
+    return re.sub(r"[\x00-\x1f\x7f`]", "?", rel)
+
+
+def defaults_section(files: Dict[str, bytes], target: str = "unit") -> Dict:
+    """Framework/server defaults for the files of one review packet ({rel path: bytes}). A section applies when a file matches one of
+    its patterns and, if it lists imports, its text contains one of them. At most `limits.frameworks` frameworks (most matching files
+    first, then data-file order) plus `limits.supplements` supplements, within `limits.bytes`: over the cap the supplement goes first,
+    then the last framework, then the last defaults of a lone framework. Deterministic. Returns {"text", "chosen"}; text "" when none
+    applies. Target text never enters the output: only its path and the engine's own data do."""
+    P = defaults_parts()
+    lim = P["limits"]
+    texts = {f: (b.decode("utf-8", "replace") if isinstance(b, (bytes, bytearray)) else str(b or "")) for f, b in files.items()}
+    found = []
+    for s in P["sections"]:
+        hit = sorted(f for f, t in texts.items() if any(r.search(f) for r in s["rx"]) and (not s.get("imports") or any(i in t for i in s["imports"])))
+        if hit:
+            found.append({"name": s["name"], "order": s["order"], "supplement": s["kind"] == "supplement", "defaults": list(s["defaults"]), "files": hit})
+    found.sort(key=lambda p: (-len(p["files"]), p["order"]))
+    picks = [p for p in found if not p["supplement"]][:lim["frameworks"]]
+    extras = [p for p in found if p["supplement"]][:lim["supplements"]]
+
+    def render():
+        if not picks and not extras:
+            return ""
+        out = ["## Framework and server security defaults", "", P["intro"], ""]
+        for p in picks + extras:
+            out += [f"### {p['name']}", "", f"Configuration in this {target}: " + ", ".join(f"`{_safe_path(f)}`" for f in p["files"][:8]) + ".", ""] + [f"- {d}" for d in p["defaults"]] + [""]
+        return "\n".join(out).strip()
+
+    def shrink(lst):
+        if len(lst) == 1 and len(lst[0]["defaults"]) > 1:
+            return [dict(lst[0], defaults=lst[0]["defaults"][:-1])]
+        return lst[:-1]
+    text = render()
+    while text and len(text.encode("utf-8")) > lim["bytes"]:
+        if extras:
+            extras = shrink(extras)
+        else:
+            picks = shrink(picks)
+        text = render()
+    chosen = [dict({"framework": p["name"], "files": p["files"][:8], "defaults": len(p["defaults"])}, **({"supplement": True} if p["supplement"] else {}))
+              for p in picks + extras]
+    return {"text": text, "chosen": chosen}

@@ -350,8 +350,16 @@
    ],
    "cwes": [
     77,
+    78,
+    79,
+    89,
     94,
-    200
+    200,
+    201,
+    770,
+    918,
+    1336,
+    1427
    ],
    "questions": [
     "Which untrusted text (documents, web pages, user input) reaches a model prompt?",
@@ -374,9 +382,13 @@
     "unbounded-actions"
    ],
    "cwes": [
+    77,
+    78,
     269,
     285,
-    77
+    470,
+    834,
+    862
    ],
    "questions": [
     "What can each tool do, and with whose credentials?",

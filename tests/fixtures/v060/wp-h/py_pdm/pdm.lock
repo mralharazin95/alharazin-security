@@ -1,0 +1,14 @@
+[metadata]
+groups = ["default"]
+
+[[package]]
+name = "pdm-pub"
+version = "1.0.0"
+summary = "public"
+
+[[package]]
+name = "pdm-git"
+version = "0.1.0"
+git = "https://git.corp.example/pdm-git.git"
+revision = "abc"
+summary = "private"

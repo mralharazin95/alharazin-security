@@ -1,0 +1,3 @@
+# not a Kubernetes manifest: an application setting that happens to say privileged
+privileged: true
+password: example-not-a-secret

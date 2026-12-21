@@ -1,0 +1,20 @@
+[[package]]
+name = "corp-lib"
+version = "1.4.0"
+description = "internal"
+optional = false
+python-versions = "*"
+files = []
+
+[package.source]
+type = "legacy"
+url = "https://pypi.corp.example/simple"
+reference = "corp"
+
+[[package]]
+name = "pub-py-c"
+version = "3.0.0"
+description = "public"
+optional = false
+python-versions = "*"
+files = []

@@ -11,6 +11,8 @@ What it adds to scanner advisories (owner decision 2026-12-13: direct AND transi
   * applicability / reachability / exploitability stated separately. A vulnerable version is not a reachable component and neither is a
     confirmed exploitable vulnerability: records stay `needs_validation`; `confidence` is `advisory-match` and never raises a verdict.
 What it does NOT do: resolve dependencies itself, call any network service, or analyse reachability (`reachability: not_analysed`).
+Per-package registry privacy (`privacy`): decides for each locked npm, PyPI and crates.io copy whether it comes from the public registry;
+a private copy is never handed to a tool that sends names to a public advisory service and becomes a report gap instead.
 """
 import json
 import os
@@ -616,13 +618,16 @@ def remediation(ev: Dict) -> Dict[str, str]:
         return {"remediation": "no fixed version is published in the advisory data; consider removal, replacement or a compensating control",
                 "remediation_feasibility": "blocked"}
     note = f"{up} is outside every advisory range in the data; a later version must be checked again"
+    kind = update_kind(str(ev.get("ecosystem") or ""), str(ev.get("version") or ""), str(up))
+    if kind == "major":                                  # caret rule: 0.12 -> 0.18 is major for npm, Cargo, Composer (f9dc702)
+        note += f"; {ev.get('version')} -> {up} is a major update under this ecosystem's version rules, so breaking changes are possible"
     if rel == "direct":
-        return {"remediation": f"set the declared version to {up} ({note})", "remediation_feasibility": "direct-upgrade"}
+        return {"remediation": f"set the declared version to {up} ({note})", "remediation_feasibility": "direct-upgrade", "upgrade_kind": kind}
     if rel == "transitive":
         return {"remediation": f"upgrade a parent on the dependency path, or force {ev.get('package')} {up} with the ecosystem's override "
                                f"(npm overrides, yarn resolutions, Poetry constraint, cargo update -p, Maven dependencyManagement, Gradle constraints); {note}",
-                "remediation_feasibility": "via-parent-or-override"}
-    return {"remediation": f"{note}; the dependency relationship is unknown", "remediation_feasibility": "unknown"}
+                "remediation_feasibility": "via-parent-or-override", "upgrade_kind": kind}
+    return {"remediation": f"{note}; the dependency relationship is unknown", "remediation_feasibility": "unknown", "upgrade_kind": kind}
 
 
 def advisory_units(records: List[dict]) -> List[Dict[str, str]]:
@@ -1106,3 +1111,563 @@ def summary(findings: List[dict]) -> Dict[str, object]:
         rel[r if r in rel else "unknown"] += 1
     return {"package_records": len(live), "advisory_observations": sum(int((f.get("evidence") or {}).get("advisory_count") or 1) for f in live),
             "by_relationship": rel}
+
+
+# ---------------------------------------------------------------------------------------------------- update size (caret rule, row 22)
+# Ecosystems whose ranges treat a change of the left-most non-zero part as breaking (the caret rule of npm, Cargo and Composer):
+# 0.12 -> 0.18 and 0.0.3 -> 0.0.4 are major. Dart pub applies it to the 0.x minor only. PyPI, Maven, RubyGems, NuGet and Go keep
+# major.minor. Idea from cloudflare/security-audit-skill f9dc702 (deps/scan-deps.cjs behindOf), reimplemented here.
+CARET = {"npm": 2, "crates.io": 2, "cargo": 2, "packagist": 2, "pub": 1}
+
+
+def update_kind(eco: str, current: str, target: str) -> str:
+    """How big the update current -> target is for the ecosystem: major (breaking under its version rules), minor, patch or unknown."""
+    def parts(v):
+        m = re.match(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(v or "").strip())
+        return [int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0)] if m else None
+    a, b = parts(current), parts(target)
+    if not a or not b or b <= a:
+        return "unknown"
+    if b[0] > a[0]:
+        return "major"
+    zeros = CARET.get((eco or "").lower(), 0)
+    if a[0] == b[0] == 0 and zeros >= 1 and b[1] > a[1]:
+        return "major"
+    if a[0] == b[0] == 0 and zeros >= 2 and a[1] == b[1] == 0 and b[2] > a[2]:
+        return "major"
+    return "minor" if b[1] > a[1] else "patch"
+
+
+# ------------------------------------------------------------------------------------- per-package registry privacy (rows 22 and 23)
+# Each locked copy of a package is decided public or private from its own lockfile source and the registry configs of the checkout. A
+# private package is never sent to a public advisory service; it is listed as "not checked: private registry". Configs are read as text
+# (size caps, no symlinks, no environment expansion, no network); a config or lockfile that cannot be read makes its ecosystem private
+# (fail closed). Ideas from cloudflare/security-audit-skill 46ddcb3, 0ef72bb, 73718f0, bbf04c0 (deps/scan-deps.cjs), reimplemented here.
+NPM_ORIGINS = ("https://registry.npmjs.org", "https://registry.yarnpkg.com")
+PYPI_ORIGINS = ("https://pypi.org", "https://pypi.python.org", "https://files.pythonhosted.org")
+CRATES_IO = {"registry": "https://github.com/rust-lang/crates.io-index", "sparse": "https://index.crates.io"}
+LOCK_MAX, CONFIG_MAX, WALK_MAX = 32 << 20, 1 << 20, 200_000
+DECIDED = ("npm", "PyPI", "crates.io")                     # ecosystems whose privacy is decided here
+SENDING_TOOLS = ("osv-scanner", "pip-audit", "npm-audit")  # adapters that send package names to an advisory service (Trivy reads a local DB)
+NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
+PY_LOCKS = ("uv.lock", "poetry.lock", "pdm.lock", "Pipfile.lock")
+OTHER_LOCKS = ("go.mod", "Gemfile.lock", "gems.locked", "composer.lock", "pom.xml", "gradle.lockfile", "buildscript-gradle.lockfile",
+               "packages.lock.json", "pubspec.lock", "mix.lock", "conan.lock", "bun.lock", "bun.lockb", "renv.lock", "Package.resolved")
+_NPM_CFG = (".npmrc", ".yarnrc", ".yarnrc.yml")
+_PY_CFG = ("pip.conf", "pip.ini", "pyproject.toml", "uv.toml", "pdm.toml", ".pdm.toml", "Pipfile")
+
+
+def _read_capped(path: str, cap: int) -> Optional[str]:
+    """Text of a regular file of the untrusted tree (no symlink, no FIFO), or None when unreadable or larger than `cap`."""
+    from . import _io
+    try:
+        with _io.open_regular(path, "rb") as fh:
+            data = fh.read(cap + 1)
+    except OSError:
+        return None
+    return None if len(data) > cap else data.decode("utf-8", "replace").lstrip("\ufeff")
+
+
+def _public_url(raw, origins) -> bool:
+    """Is a registry value an https URL on one of `origins` (default port, no credentials)? Anything that does not parse is not public."""
+    from urllib.parse import urlsplit
+    s = str(raw or "").strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        s = s[1:-1].strip()
+    if not s or any(c.isspace() or ord(c) < 32 for c in s):
+        return False
+    try:
+        u = urlsplit(s)
+        port = u.port
+    except ValueError:
+        return False
+    return (u.scheme.lower() == "https" and "@" not in u.netloc and port in (None, 443) and bool(u.hostname)
+            and f"https://{u.hostname}" in origins)
+
+
+def _npm_root(raw) -> bool:
+    from urllib.parse import urlsplit
+    if not _public_url(raw, NPM_ORIGINS):
+        return False
+    u = urlsplit(str(raw).strip().strip("\"'").strip())
+    return u.path in ("", "/") and not u.query and not u.fragment
+
+
+def _crates_io(source: str) -> bool:
+    m = re.fullmatch(r"(registry|sparse)\+(.*)", source or "")
+    return bool(m) and m.group(2).rstrip("/") == CRATES_IO[m.group(1)]
+
+
+def _pypi_source_private(source: str) -> Optional[str]:
+    """A Python package's lockfile source decides it: uv.lock `{ registry = ... }`, poetry.lock [package.source] (type legacy = an index),
+    Pipfile.lock index, pdm.lock git/path/url/editable. None = public (PyPI)."""
+    def val(k):
+        m = re.search(rf'(?:^|[\s{{,]){k}\s*=\s*"([^"]*)"', source)
+        return m.group(1) if m else None
+    index = val("registry")
+    if index is None and val("type") == "legacy":
+        index = val("url")
+    if index is None:
+        return "not from a package index (git, path, url, directory or editable source)"
+    return None if _public_url(index, PYPI_ORIGINS) else "from a package index that is not PyPI"
+
+
+# --- lockfile readers: each returns [{ecosystem, name, version, source}] ---------------------------------------------------------
+def _npm_lock(text: str) -> List[Dict]:
+    d = json.loads(text)
+    if not isinstance(d, dict):
+        raise ValueError("not a JSON object")
+    out = []
+    pk = d.get("packages")
+    for key, v in (pk.items() if isinstance(pk, dict) else ()):
+        if key and isinstance(v, dict) and (v.get("version") or v.get("resolved")):
+            out.append({"ecosystem": "npm", "name": v.get("name") or key.rsplit("node_modules/", 1)[-1], "version": str(v.get("version") or ""),
+                        "source": str(v.get("resolved") or "") or ("link" if v.get("link") else "")})
+    if not isinstance(pk, dict):
+        def walk(deps_):
+            for n, v in (deps_.items() if isinstance(deps_, dict) else ()):
+                if isinstance(v, dict):
+                    out.append({"ecosystem": "npm", "name": n, "version": str(v.get("version") or ""), "source": str(v.get("resolved") or "")})
+                    walk(v.get("dependencies"))
+        walk(d.get("dependencies"))
+    return out
+
+
+def _yarn_lock(text: str) -> List[Dict]:
+    """yarn v1 (`resolved "<url>"`) and Berry (`resolution: "name@npm:1.2.3"`; a non-npm protocol is not a registry copy)."""
+    out, names, cur = [], None, None
+    for line in text.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":") and not line.startswith("#"):
+            heads = [h.strip().strip('"') for h in line.rstrip()[:-1].split(",")]
+            names = sorted({h[:h.rfind("@")] if h.rfind("@") > 0 else h for h in heads if h and h != "__metadata"})
+            cur = []
+            for n in names:
+                cur.append({"ecosystem": "npm", "name": n, "version": "", "source": ""})
+            out += cur
+            continue
+        if cur is None:
+            continue
+        m = re.match(r'\s+(version|resolved|resolution):?\s+"?([^"\s]+)"?', line)
+        if m:
+            for p in cur:
+                if m.group(1) == "version":
+                    p["version"] = m.group(2)
+                elif m.group(1) == "resolved":
+                    p["source"] = m.group(2)
+                else:
+                    r = m.group(2)
+                    proto = r[r.rfind("@", 1) + 1:] if r.rfind("@", 1) > 0 else r
+                    p["source"] = "" if proto.startswith("npm:") else proto.split(":", 1)[0] + ":"
+    return [p for p in out if p["version"]]
+
+
+def _pnpm_lock(text: str) -> List[Dict]:
+    out, section, cur = [], None, None
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            section, cur = line.split(":", 1)[0], None
+            continue
+        if section != "packages":
+            continue
+        m = re.match(r"""^ {2}['"]?/?((?:@[^@/\s'"]+/)?[^@/\s'"(]+)[@/]([^\s'"(:]+)""", line)
+        if m:
+            ver = m.group(2)
+            cur = {"ecosystem": "npm", "name": m.group(1), "version": ver if ver[:1].isdigit() else "", "source": "" if ver[:1].isdigit() else ver + ":"}
+            out.append(cur)
+            continue
+        r = re.match(r"\s+resolution:\s*\{(.*)\}", line) if cur else None
+        if r:
+            t = re.search(r"tarball:\s*['\"]?([^,'\"}\s]+)", r.group(1))
+            if t:
+                cur["source"] = t.group(1)
+            elif re.search(r"\btype:\s*['\"]?(git|directory)", r.group(1)):
+                cur["source"] = "git-or-directory:"
+    return out
+
+
+def _toml_lock(text: str, eco: str) -> List[Dict]:
+    """uv.lock, poetry.lock, pdm.lock, Cargo.lock: [[package]] name, version and the copy's source (inline, [package.source] or pdm keys)."""
+    out = []
+    for chunk in re.split(r"(?m)^\[\[package\]\]\s*$", text)[1:]:
+        own = re.split(r"(?m)^\[", chunk)[0]
+
+        def field(k):
+            m = re.search(rf'(?m)^{k}\s*=\s*"([^"]*)"', own)
+            return m.group(1) if m else ""
+        src = field("source")
+        if not src:
+            m = re.search(r"(?m)^source\s*=\s*\{[^}\n]*\}", own)
+            tbl = re.search(r"(?m)^\[package\.source\][ \t]*\r?\n((?:[ \t]*[^\s\[].*\r?\n?)*)", chunk)
+            pdm = re.search(r"(?m)^(git|path|url|editable)\s*=.*$", own)
+            src = (m.group(0) if m else "") or (("[package.source] " + " ".join(tbl.group(1).split())) if tbl else "") or (f"pdm {pdm.group(0)}" if pdm else "")
+        if field("name"):
+            out.append({"ecosystem": eco, "name": field("name"), "version": field("version"), "source": src})
+    return out
+
+
+def _pipfile_lock(text: str) -> List[Dict]:
+    d = json.loads(text)
+    if not isinstance(d, dict):
+        raise ValueError("not a JSON object")
+    srcs = ((d.get("_meta") or {}).get("sources") or []) if isinstance(d.get("_meta"), dict) else []
+    srcs = srcs if isinstance(srcs, list) else []
+
+    def url(name):
+        s = srcs[0] if name is None and srcs else next((x for x in srcs if isinstance(x, dict) and x.get("name") == name), None)
+        return str((s or {}).get("url") or "") if isinstance(s, dict) else ""
+    out = []
+    for grp in ("default", "develop"):
+        for n, v in ((d.get(grp) or {}).items() if isinstance(d.get(grp), dict) else ()):
+            if not isinstance(v, dict):
+                continue
+            local = next((k for k in ("git", "path", "file", "editable") if v.get(k) not in (None, False)), None)
+            src = f"pipenv {local}" if local else (f'registry = "{url(v.get("index"))}"' if srcs or "index" in v else "")
+            out.append({"ecosystem": "PyPI", "name": n, "version": str(v.get("version") or "").lstrip("="), "source": src})
+    return out
+
+
+def _requirements(text: str) -> List[Dict]:
+    out = []
+    for raw in text.splitlines():
+        s = raw.split(" #", 1)[0].strip()
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*==\s*([0-9][^\s;,]*)\s*(?:;|$|\\|--hash)", s)
+        if m:
+            out.append({"ecosystem": "PyPI", "name": m.group(1), "version": m.group(3), "source": ""})
+            continue
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*@\s*\S", s)
+        if m:                                              # a direct URL requirement: that name is not from an index
+            out.append({"ecosystem": "PyPI", "name": m.group(1), "version": "", "source": "url requirement"})
+    return out
+
+
+def _lock_reader(fn: str):
+    if fn in ("package-lock.json", "npm-shrinkwrap.json"):
+        return _npm_lock
+    if fn == "yarn.lock":
+        return _yarn_lock
+    if fn == "pnpm-lock.yaml":
+        return _pnpm_lock
+    if fn in ("uv.lock", "poetry.lock", "pdm.lock"):
+        return lambda t: _toml_lock(t, "PyPI")
+    if fn == "Cargo.lock":
+        return lambda t: _toml_lock(t, "crates.io")
+    if fn == "Pipfile.lock":
+        return _pipfile_lock
+    if re.fullmatch(r"requirements[^/]*\.txt", fn):
+        return _requirements
+    return None
+
+
+# --- registry configs ----------------------------------------------------------------------------------------------------------
+def _npm_config(fn: str, text: str, out: Dict) -> None:
+    """.npmrc (`@scope:registry=`, `registry=`), .yarnrc (space or colon forms, --registry flags), .yarnrc.yml (npmRegistryServer,
+    npmScopes.<scope>.npmRegistryServer). A value that is not the public root makes its scope (or all of npm) private."""
+    if fn == ".yarnrc.yml":
+        in_scopes, scope, scope_ind = False, None, 0
+        for raw in text.splitlines():
+            if re.match(r"\s*(#|$)", raw):
+                continue
+            m = re.match(r"""^(\s*)(["']?)([^"':\s]+)\2\s*:\s*(.*?)\s*(\s#.*)?$""", raw)
+            ind, key, value = (len(m.group(1)), m.group(3), m.group(4)) if m else (-1, "", "")
+            placed = False
+            if ind == 0:
+                in_scopes, scope = key == "npmScopes", None
+                placed = key == "npmRegistryServer"
+                if placed and not _npm_root(value):
+                    out["all"] = f"{fn}: npmRegistryServer is not the public registry"
+                if in_scopes and value:
+                    out["all"] = f"{fn}: npmScopes in a form that is not read"
+            elif ind > 0 and in_scopes and (scope is None or ind <= scope_ind):
+                scope, scope_ind = "@" + key.lstrip("@"), ind
+                if value:
+                    out["scopes"][scope] = f"{fn}: scope {scope} in a form that is not read"
+            elif ind > 0 and scope and key == "npmRegistryServer":
+                placed = True
+                if not _npm_root(value):
+                    out["scopes"][scope] = f"{fn} maps {scope} to another registry"
+            if not placed:
+                for v in re.findall(r"""npmRegistryServer["']?\s*:\s*("[^"]*"|'[^']*'|[^\s,}#]*)""", raw):
+                    if not _npm_root(v):
+                        out["all"] = f"{fn}: an npmRegistryServer that is not the public registry"
+        return
+    sep = r"(?:\s*:|\s)" if fn == ".yarnrc" else r"\s*="
+    for line in text.splitlines():
+        s = re.match(rf"""^\s*(["']?)(@[^:\s"']+):registry\1{sep}\s*(\S+)""", line)
+        if s and not _npm_root(s.group(3)):
+            out["scopes"][s.group(2)] = f"{fn} maps {s.group(2)} to another registry"
+        r = re.match(rf"""^\s*(["']?)(?:--(?:[\w-]+\.)?)?registry\1{sep}\s*(\S+)""", line)
+        if r and not _npm_root(r.group(2)):
+            out["all"] = f"{fn} sets a registry that is not the public one"
+
+
+def _all_pypi(urls: List[str]) -> bool:
+    return bool(urls) and all(_public_url(u, PYPI_ORIGINS) for u in urls)
+
+
+def _pip_options(fn: str, lines: List[str]) -> Optional[str]:
+    """requirements: -i/--index-url/--extra-index-url must be PyPI; -f/--find-links, or another option with a URL, is private.
+    pip.conf / pip.ini: index-url, extra-index-url (with continuation lines), find-links."""
+    if fn.endswith(".txt"):
+        for line in lines:
+            if re.match(r"\s*(-f|--f)", line):
+                return f"{fn} uses find-links"
+            ix = re.match(r"\s*(?:-i\s*=?\s*|--(?:i|ex)[\w-]*(?:\s*=\s*|\s+))(\S+)", line)
+            if ix:
+                if not _all_pypi([ix.group(1)]):
+                    return f"{fn} names an index that is not PyPI"
+                continue
+            if re.match(r"\s*-", line) and "://" in line and not re.match(r"\s*(-e|--ed)", line):
+                return f"{fn} has an option with a URL that is not read"
+        return None
+    for i, line in enumerate(lines):
+        m = re.match(r"\s*([A-Za-z_-]+)\s*[=:]\s*(.*)$", line)
+        key = m.group(1).lower().replace("_", "-") if m else ""
+        if key == "find-links":
+            return f"{fn} uses find-links"
+        if key not in ("index-url", "extra-index-url"):
+            continue
+        urls = re.sub(r"(^|\s)[#;].*$", "", m.group(2)).split()
+        j = i + 1
+        while j < len(lines) and re.match(r"\s+[^\s#;]", lines[j]):
+            urls += lines[j].split()
+            j += 1
+        if not _all_pypi(urls):
+            return f"{fn} names an index that is not PyPI"
+    return None
+
+
+_PY_INDEX_LISTS = {"pyproject.toml": r"tool\.(?:uv\.index|poetry\.source|pdm\.source)", "uv.toml": r"index", "pdm.toml": r"", "Pipfile": r"source"}
+_PY_INDEX_KEYS = {"pyproject.toml": r"(?:^|\.)tool\.(?:uv|poetry|pdm)(?:\.|$)", "uv.toml": r"", "pdm.toml": r"", "Pipfile": r"^source\."}
+_PY_EXPLICIT = r"tool\.uv\.index|tool\.poetry\.source|index"
+_TOML_KEY = re.compile(r"""^\s*((?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*)\s*=\s*(.*)$""")
+
+
+def _toml_indexes(base: str, fn: str, lines: List[str], pinned: Dict[str, str]) -> Optional[str]:
+    """pyproject.toml ([[tool.uv.index]], [[tool.poetry.source]], [[tool.pdm.source]], tool.uv/poetry/pdm index keys), uv.toml, pdm.toml,
+    Pipfile ([[source]]). An index that is not PyPI makes PyPI private unless it is explicit (uv `explicit = true`, poetry
+    `priority = "explicit"`): an explicit index serves only the packages pinned to it ([tool.uv.sources]), which go to `pinned`."""
+    entries, pins, table, entry, i = [], [], "", None, 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        h = re.match(r"\s*(\[\[?)\s*([^\]]+?)\s*\]\]?", line)
+        if h:
+            table = re.sub(r"""\s+|["']""", "", h.group(2))
+            entry = ({"explicit_ok": bool(re.fullmatch(_PY_EXPLICIT, table))}
+                     if h.group(1) == "[[" and re.fullmatch(_PY_INDEX_LISTS[base], table) else None)
+            if entry is not None:
+                entries.append(entry)
+            continue
+        kv = _TOML_KEY.match(line)
+        if not kv:
+            continue
+        key = re.sub(r"""\s+|["']""", "", kv.group(1))
+        full = f"{table}.{key}" if table else key
+        value = kv.group(2)
+        while value.lstrip().startswith("[") and "]" not in value and i < len(lines):
+            value += " " + lines[i]
+            i += 1
+        strings = [a if a is not None else b for a, b in re.findall(r'"([^"]*)"|\'([^\']*)\'', value)]
+        pin = re.fullmatch(r"tool\.uv\.sources\.([^.]+)(\.index)?", full) if base == "pyproject.toml" else None
+        if pin:
+            ixs = strings[:1] if pin.group(2) else re.findall(r"""\bindex\s*=\s*["']([^"']*)["']""", value)
+            pins += [(_norm("pypi", pin.group(1)), x) for x in ixs]
+            continue
+        if entry is not None:
+            if key == "name" and strings:
+                entry["name"] = strings[0]
+            if entry["explicit_ok"] and ((key == "explicit" and value.strip().startswith("true")) or (key == "priority" and strings[:1] == ["explicit"])):
+                entry["explicit"] = True
+            if key == "url":
+                entry["url"] = "public" if _all_pypi(strings) else "other"
+                continue
+        if not re.search(_PY_INDEX_KEYS[base], full):
+            continue
+        last = key.split(".")[-1]
+        if last == "find-links" or (_PY_INDEX_LISTS[base] and re.fullmatch(_PY_INDEX_LISTS[base], full)):
+            return f"{fn} uses find-links or an inline list of indexes (not read)"
+        if last in ("url", "index-url", "extra-index-url") and not _all_pypi(strings):
+            return f"{fn} names an index that is not PyPI"
+    by_name = {e.get("name"): e for e in entries}
+    for name, ix in pins:
+        if (by_name.get(ix) or {}).get("url") != "public":
+            pinned[name] = f"{fn} pins it to the index {ix!r}, which is not PyPI"
+    for e in entries:
+        if e.get("explicit"):
+            continue
+        if (e["url"] == "other") if "url" in e else not re.fullmatch(r"pypi", str(e.get("name")), re.I):
+            return f"{fn} names an index that is not PyPI"
+    return None
+
+
+def _private_reason(p: Dict, ctx: Dict) -> Optional[str]:
+    eco, name, src, ver = p["ecosystem"], p["name"], p.get("source") or "", p.get("version") or ""
+    if eco == "npm":
+        if ctx["npm"]["all"]:
+            return ctx["npm"]["all"]
+        scope = name.split("/")[0] if name.startswith("@") else None
+        if scope and scope in ctx["npm"]["scopes"]:
+            return ctx["npm"]["scopes"][scope]
+        if src and not _public_url(src, NPM_ORIGINS):
+            return "resolved from a source that is not the public npm registry"
+        if not ver or re.match(r"(git|github|gitlab|bitbucket|file|link|workspace|portal|patch|https?)[:+]", ver):
+            return "not a registry version"
+        return None
+    if eco == "PyPI":
+        if src:
+            return _pypi_source_private(src)
+        if ctx["pypi"]["index"]:
+            return ctx["pypi"]["index"]
+        return ctx["pypi"]["pinned"].get(_norm("pypi", name))
+    if eco == "crates.io":
+        return "a path or workspace crate" if not src else (None if _crates_io(src) else "not from crates.io")
+    return "privacy is not decided for this ecosystem"
+
+
+def privacy(src: str) -> Dict:
+    """Per-package privacy for the npm, PyPI and crates.io copies in the tree's lockfiles. `restricted` is True when any copy is private
+    or a config or lockfile could not be read: then only the public copies may be sent to a public advisory service."""
+    src = os.path.abspath(src)
+    npm = {"all": None, "scopes": {}}
+    pypi = {"index": None, "pinned": {}}
+    errors, locks, other, n = [], [], [], 0
+    for dp, dns, fns in os.walk(src):
+        dns[:] = sorted(d for d in dns if d not in (".git", "node_modules", "sdi-drift-out") and not os.path.islink(os.path.join(dp, d)))
+        n += len(fns) + len(dns)
+        if n > WALK_MAX:
+            errors.append({"file": ".", "reason": f"more than {WALK_MAX} entries in the tree; privacy was not decided for the rest"})
+            npm["all"] = pypi["index"] = "the tree is too large for the privacy decision"
+            break
+        for fn in sorted(fns):
+            p = os.path.join(dp, fn)
+            rel = os.path.relpath(p, src).replace(os.sep, "/")
+            if fn in _NPM_CFG or fn in _PY_CFG:
+                text = _read_capped(p, CONFIG_MAX)
+                if text is None:
+                    errors.append({"file": rel, "reason": "registry config not read (symlink, not a regular file, or over 1 MiB)"})
+                    if fn in _NPM_CFG:
+                        npm["all"] = f"{rel} could not be read"
+                    else:
+                        pypi["index"] = f"{rel} could not be read"
+                    continue
+                if fn in _NPM_CFG:
+                    _npm_config(fn, text, npm)
+                elif fn in ("pip.conf", "pip.ini"):
+                    pypi["index"] = pypi["index"] or _pip_options(rel, text.splitlines())
+                else:
+                    pypi["index"] = pypi["index"] or _toml_indexes(fn.lstrip(".") if fn == ".pdm.toml" else fn, rel, text.splitlines(), pypi["pinned"])
+            reader = _lock_reader(fn)
+            if reader:
+                locks.append((rel, p, reader))
+                if fn.endswith(".txt"):
+                    text = _read_capped(p, CONFIG_MAX)
+                    if text is not None:
+                        pypi["index"] = pypi["index"] or _pip_options(rel, text.splitlines())
+            elif fn in OTHER_LOCKS:
+                other.append(rel)
+    ctx = {"npm": npm, "pypi": pypi}
+    seen: Dict[Tuple[str, str, str], Dict] = {}
+    for rel, p, reader in locks:
+        text = _read_capped(p, LOCK_MAX)
+        try:
+            if text is None:
+                raise ValueError("not read (symlink, not a regular file, or over 32 MiB)")
+            got = reader(text)
+        except (ValueError, TypeError, AttributeError, RecursionError) as e:
+            eco = "npm" if os.path.basename(rel) in NPM_LOCKS else "crates.io" if rel.endswith("Cargo.lock") else "PyPI"
+            errors.append({"file": rel, "ecosystem": eco, "reason": f"lockfile not parsed: {str(e)[:160]}"})
+            continue                                       # its packages are unknown: never sent (restricted), listed as a gap
+        for q in got:
+            k = (q["ecosystem"], _norm(q["ecosystem"], q["name"]), q.get("version") or "")
+            e = seen.setdefault(k, {"ecosystem": q["ecosystem"], "name": q["name"], "version": k[2], "files": [], "private": None})
+            if rel not in e["files"]:
+                e["files"].append(rel)
+            e["private"] = e["private"] or _private_reason(q, ctx)     # each copy is decided with its own source; private wins
+    pkgs = list(seen.values())          # lockfiles are parsed after the walk, so every config of the tree was read before any decision
+    priv_names = {(e["ecosystem"], _norm(e["ecosystem"], e["name"])): e["private"] for e in pkgs if e["private"]}
+    for e in pkgs:   # one private copy makes every copy and version of that name private (PyPI names compared normalized)
+        r = priv_names.get((e["ecosystem"], _norm(e["ecosystem"], e["name"])))
+        if r and not e["private"]:
+            e["private"] = f"another copy of this name is private: {r}"
+    pkgs.sort(key=lambda e: (e["ecosystem"], _norm(e["ecosystem"], e["name"]), e["version"]))
+    restricted = bool(errors) or any(e["private"] for e in pkgs) or bool(npm["all"] or npm["scopes"] or pypi["index"] or pypi["pinned"])
+    return {"packages": pkgs, "lockfiles": sorted(r for r, _, _ in locks), "other_lockfiles": sorted(other), "errors": errors,
+            "npm": {"all": npm["all"], "scopes": sorted(npm["scopes"])}, "pypi": {"index": pypi["index"], "pinned": sorted(pypi["pinned"])},
+            "restricted": restricted}
+
+
+def is_private(priv: Optional[Dict], eco: str, name: str) -> bool:
+    """For a package that is not in a lockfile (a manifest pin): private when any copy of the name is, or its ecosystem's config says so.
+    Ecosystems whose privacy is not decided here count as private in restricted mode (fail closed)."""
+    if not priv or not priv.get("restricted"):
+        return False
+    if eco not in DECIDED or eco == "crates.io":
+        return True
+    key = _norm(eco, name)
+    if any(e["private"] and e["ecosystem"] == eco and _norm(eco, e["name"]) == key for e in priv["packages"]):
+        return True
+    if eco == "npm":
+        return bool(priv["npm"]["all"]) or (name.startswith("@") and name.split("/")[0] in priv["npm"]["scopes"])
+    return bool(priv["pypi"]["index"]) or key in priv["pypi"]["pinned"]
+
+
+def ecosystem_private(priv: Optional[Dict], eco: str) -> bool:
+    """Does any package of the ecosystem (or its config, or an unread lockfile) need to stay private? Tools that send the whole ecosystem's
+    package list to a public service (pip-audit, npm audit) are withheld then."""
+    if not priv or not priv.get("restricted"):
+        return False
+    if eco == "npm" and (priv["npm"]["all"] or priv["npm"]["scopes"]):
+        return True
+    if eco == "PyPI" and (priv["pypi"]["index"] or priv["pypi"]["pinned"]):
+        return True
+    return any(e["private"] and e["ecosystem"] == eco for e in priv["packages"]) or any(x.get("ecosystem") == eco for x in priv["errors"])
+
+
+def privacy_gaps(priv: Optional[Dict]) -> List[Dict]:
+    """Report gaps for restricted mode: private packages (not checked: private registry), unread configs/lockfiles, and lockfiles whose
+    ecosystem privacy is not decided here (not sent while private registries are configured)."""
+    if not priv or not priv.get("restricted"):
+        return []
+    gaps = []
+    by: Dict[str, List[Dict]] = {}
+    for e in priv["packages"]:
+        if e["private"]:
+            by.setdefault(e["ecosystem"], []).append(e)
+    for eco, es in sorted(by.items()):
+        names = sorted({e["name"] for e in es})
+        why = sorted({e["private"] for e in es})
+        gaps.append({"kind": "dependency_not_checked_private", "category": "dependencies",
+                     "reason": f"not checked: private registry. {len(es)} {eco} package cop{'y' if len(es) == 1 else 'ies'} ({len(names)} name(s): "
+                               f"{', '.join(names[:15])}{' ...' if len(names) > 15 else ''}) were never sent to a public advisory service; "
+                               f"why: {'; '.join(why[:3])}"[:900]})
+    for err in priv["errors"][:20]:
+        gaps.append({"kind": "dependency_privacy_unread", "category": "dependencies",
+                     "reason": f"{err['file']}: {err['reason']}; its packages were not sent and not checked (privacy could not be decided)"})
+    if priv["other_lockfiles"]:
+        gaps.append({"kind": "dependency_not_checked_privacy_mode", "category": "dependencies",
+                     "reason": "not checked: private registries are configured and package privacy is decided here only for npm, PyPI and "
+                               "crates.io, so these files were not sent: " + ", ".join(priv["other_lockfiles"][:20])})
+    return gaps
+
+
+def public_components(priv: Dict, pins: Dict) -> Tuple[List[Dict], Dict[str, Dict]]:
+    """CycloneDX components for restricted mode: the public lockfile copies and the public npm manifest pins only. Returns (components,
+    purl -> {name, version, ecosystem, locations: [{file, line, pinned}]})."""
+    from urllib.parse import quote
+    kind = {"npm": "npm", "PyPI": "pypi", "crates.io": "cargo"}
+    index: Dict[str, Dict] = {}
+    for e in priv["packages"]:
+        if e["private"] or not e["version"] or e["ecosystem"] not in kind:
+            continue
+        nm = _norm("pypi", e["name"]) if e["ecosystem"] == "PyPI" else e["name"]
+        purl = f"pkg:{kind[e['ecosystem']]}/{quote(nm, safe='/')}@{quote(e['version'], safe='')}"
+        rec = index.setdefault(purl, {"name": e["name"], "version": e["version"], "ecosystem": e["ecosystem"], "locations": []})
+        rec["locations"] += [{"file": f, "line": 0, "pinned": False} for f in e["files"]]
+    for p in pins.values():
+        if p.get("ecosystem") != "npm" or is_private(priv, "npm", p["name"]):
+            continue
+        purl = f"pkg:npm/{quote(p['name'], safe='/')}@{quote(p['version'], safe='')}"
+        rec = index.setdefault(purl, {"name": p["name"], "version": p["version"], "ecosystem": "npm", "locations": []})
+        rec["locations"] += [dict(l, pinned=True) for l in p["locations"]]
+    comps = [{"type": "library", "name": r["name"], "version": r["version"], "purl": purl} for purl, r in sorted(index.items())]
+    return comps, index

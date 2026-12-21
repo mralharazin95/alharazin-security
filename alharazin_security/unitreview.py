@@ -9,7 +9,8 @@ failure-isolated) -> strict validation -> independent criticism (a fresh invocat
 
 Reviewers run in one of two ways, both recorded in the invocation log:
   adapter        the orchestrator launches an agent CLI itself (orchestrate.CommandAdapter: no shell, fixed argv, workspace copy of the packet's
-                 context only, tree hash checked after the run). Presets: `codex` (codex exec -s read-only). Its process is a real child.
+                 context only, tree hash checked after the run). Presets: `codex` (codex exec -s read-only; accepted with a real CLI), and
+                 `claude`, `copilot`, `agy`, `gemini`, `opencode` (unverified flags; see PRESETS). The prompt is on stdin. Its process is a real child.
   host-dispatch  TRUSTED-HOST mode. The orchestrator writes the prompt and a read-only context directory per packet; the host agent (for example Claude Code
                  subagents) runs the reviewers with its own, officially supported mechanism and saves each raw reply; `ingest` validates them.
                  The orchestrator did not launch these: their provenance is `host-reported`.
@@ -41,7 +42,7 @@ SCHEMA = "alharazin-orchestration/1"
 PACKET_SCHEMA = "alharazin-review-packet/1"
 CLEAN = "reviewed_no_candidate"
 STATES = (CLEAN, "reviewed_candidate", "disputed", "failed", "timeout", "malformed", "budget_skipped", "cancelled", "provider_limit", "not_run", "stale_context",
-          "context_incomplete", "not_selected")
+          "context_incomplete", "not_selected", "refused")   # refused: the provider declined; never clean, never retried or rephrased
 RETRY_STATES = ("budget_skipped", "cancelled", "not_run", "stale_context", "provider_limit")
 PROVIDER_LIMIT = O.PROVIDER_LIMIT   # one predicate for adapters, run, dispatch and ingest (OR-13, codex-ver1 M-04)
 UNIT_ID = re.compile(r"(?:CU|DFU|BLU|LXU|SXU)-[0-9a-f]{12}|PX-[A-Z]{4}-[0-9a-f]{10}")   # the only ids the planner makes (OR-01)
@@ -87,9 +88,63 @@ def language_levels(langs) -> Dict[str, Dict[str, str]]:
     return out
 
 
+# Agent CLI presets (matrix rows 8, 12, 45). The prompt always goes on stdin, never on the command line; `{workdir}` is the per-invocation
+# read-only workspace copy. `reply` names the parser of the CLI's output. `flags` says where the argv comes from: only codex was accepted
+# with a real CLI (rc5); every other preset is "unverified flags": the flag names are taken from the vendor text cited, and where the
+# only text is cloudflare/security-audit-skill ff8913c delegate/run-agents.cjs (commit 8c9881c for Copilot) it is said so. A wrong flag
+# makes the CLI exit nonzero, which is a failed unit, never a clean one. Read-only is enforced by the CLI's own settings where it has them
+# and, for every preset, by the workspace copy and the post-run tree hash check (orchestrate.CommandAdapter).
+_CLAUDE_DENY = "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+_AGY_SETTINGS = ('{"toolPermission":"proceed-in-sandbox","enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"trustedWorkspaces":[],'
+                 '"permissions":{"allow":["read_file({workdir_json})"],"ask":[],"deny":["write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}')
 PRESETS = {
-    "codex": ["codex", "exec", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "-"],
+    "codex": {"argv": ["codex", "exec", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "-"], "model": ["-m"], "model_at": 2,
+              "reply": "text", "flags": "accepted with a real CLI (rc5): codex exec -s read-only"},
+    "claude": {"argv": ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "Read,Grep,Glob", "--disable-slash-commands",
+                        "--permission-mode", "dontAsk", "--allowedTools", "Read(/{workdir}/**)", "--disallowedTools", _CLAUDE_DENY,
+                        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'],
+               "model": ["--model"], "reply": "claude",
+               "flags": "unverified flags: names present in the installed Claude Code 2.1.353 binary (read-only byte scan) and in run-agents.cjs "
+                        "ff8913c; prompt on stdin with -p not run against the real CLI"},
+    "copilot": {"argv": ["copilot", "--output-format", "json", "--no-ask-user", "--no-color", "--no-auto-update", "--no-custom-instructions",
+                         "--disallow-temp-dir", "--disable-builtin-mcps", "--disable-mcp-server", "computer-use", "--available-tools=view,grep,rg,glob",
+                         "--allow-tool=read", "--deny-tool=shell", "--deny-tool=url", "--deny-tool=memory", "--deny-tool=write"],
+                "model": ["--model"], "reply": "copilot", "env": {"COPILOT_AUTO_UPDATE": "false"},
+                "flags": "unverified flags: from run-agents.cjs ff8913c (commit 8c9881c, itself 'not tested by the maintainers'); no Copilot CLI "
+                         "documentation is cited in this repository for headless flags"},
+    "agy": {"argv": ["agy", "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--settings", _AGY_SETTINGS],
+            "model": ["--model"], "reply": "agy",
+            "flags": "unverified flags: from run-agents.cjs ff8913c ('not tested by the maintainers'); flag and setting names present in the "
+                     "installed agy 1.5.30 binary (read-only byte scan); prompt on stdin not confirmed"},
+    "gemini": {"argv": ["gemini", "--approval-mode", "plan"], "model": ["--model"], "reply": "text",
+               "flags": "unverified flags: plan (read-only) approval mode is cited in acceptance/hardening/08-platforms (geminicli.com policy "
+                        "engine); the --approval-mode spelling and stdin prompt are not confirmed; Gemini CLI is not installed here"},
+    "opencode": {"argv": ["opencode", "run", "--format", "json", "--agent", "alharazin-reader"], "model": ["-m"], "reply": "opencode",
+                 "flags": "unverified flags: from run-agents.cjs ff8913c (opencode 1.x form); permissions schema per opencode.ai/docs/permissions "
+                          "(cited in 08-platforms); prompt on stdin not confirmed"},
 }
+# Oh My Pi (omp) has no headless preset: no documented read-only command line is known here, and upstream (DELEGATION.md ff8913c) also runs
+# OMP reviewers natively. Use host-dispatch (the host agent's own reviewers; replies ingested and validated here).
+HOST_DISPATCH_ONLY = {"omp": "Oh My Pi (omp): no documented read-only headless command line; use host-dispatch with the native OMP reviewers"}
+
+
+def _opencode_config() -> str:
+    """The read-only agent of the opencode preset: everything denied except read, glob, grep and list in the work directory; the MCP servers
+    of the user's opencode configuration are disabled by name (a permission rule does not remove MCP tools; run-agents.cjs ff8913c)."""
+    mcp = {}
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    for name in ("opencode.json", "opencode.jsonc", "config.json"):
+        try:
+            with open(os.path.join(base, "opencode", name), encoding="utf-8") as fh:
+                cfg = json.loads(re.sub(r"(?m)^\s*//.*$", "", fh.read(1 << 20)))
+        except (OSError, ValueError):
+            continue
+        for srv, v in ((cfg.get("mcp") if isinstance(cfg, dict) else None) or {}).items():
+            local = isinstance(v, dict) and v.get("type") == "local"
+            mcp[str(srv)] = ({"type": "local", "command": ["true"], "enabled": False} if local
+                             else {"type": "remote", "url": "https://invalid.invalid", "enabled": False})
+    perm = {"*": "deny", "read": "allow", "glob": "allow", "grep": "allow", "list": "allow", "external_directory": {"*": "deny"}}
+    return json.dumps({"mcp": mcp, "agent": {"alharazin-reader": {"mode": "primary", "description": "read-only review", "permission": perm}}})
 
 
 def _canon(x) -> bytes:
@@ -102,28 +157,198 @@ def _sha(x) -> str:
 
 def preset_adapter(name: str, model: str = "", codex_bin: str = "", isolation: str = "trusted-host"):
     """An official agent CLI in read-only mode. The CLI keeps its own login state (the user's HOME); read-only is enforced by the CLI's own
-    sandbox and, independently, by the read-only workspace copy and the post-run tree hash check."""
+    settings and, independently, by the read-only workspace copy and the post-run tree hash check. `codex_bin` (any preset): the CLI path."""
+    if name in HOST_DISPATCH_ONLY:
+        raise ValueError(HOST_DISPATCH_ONLY[name])
     if name not in PRESETS:
         raise ValueError(f"unknown preset {name!r}; use one of {sorted(PRESETS)} or host-dispatch")
-    argv = list(PRESETS[name])
+    spec = PRESETS[name]
+    argv = list(spec["argv"])
     if codex_bin:
         argv[0] = codex_bin
     if model:
-        argv[2:2] = ["-m", model]
+        at = spec.get("model_at", len(argv))
+        argv[at:at] = spec["model"] + [model]
     ad = O.CommandAdapter(argv, model=model or "cli-default", provider=name, name=name)
     ad.keep_home = True
+    ad.flags = spec["flags"]
+    ad.set_env = dict(spec.get("env", {}))
+    if name == "opencode":
+        ad.set_env["OPENCODE_CONFIG_CONTENT"] = _opencode_config()
+    if spec["reply"] != "text":
+        fmt = spec["reply"]
+        ad.parse_reply = lambda out: reply_text(out, fmt)
     ad.isolation = ("TRUSTED-HOST mode, not OS isolation: host process as the controller's user with the user's real HOME and login state; "
-                    "the CLI's own read-only sandbox; workspace is a read-only copy of the packet context whose tree hash is checked after the "
+                    "the CLI's own read-only settings; workspace is a read-only copy of the packet context whose tree hash is checked after the "
                     "run (the original repository is not re-verified)")
     if isolation == "os-sandbox":                  # ORCH-1: kernel-enforced Seatbelt profile around the CLI (reviewiso.py)
+        if name != "codex":                        # the profile allows exactly one CLI config directory; only Codex's is known
+            raise ValueError("os-sandbox is available for the codex preset only; other presets run in trusted-host mode")
         from . import reviewiso as RI
         exe = os.path.realpath(shutil.which(argv[0]) or argv[0])
         tools = [os.path.dirname(os.path.dirname(exe)), os.path.dirname(exe)]
         cfg = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-        return RI.SeatbeltAdapter(ad, tools, cfg, config_env="CODEX_HOME" if name == "codex" else None)
+        return RI.SeatbeltAdapter(ad, tools, cfg, config_env="CODEX_HOME")
     if isolation != "trusted-host":
         raise ValueError("isolation must be trusted-host or os-sandbox (containers: agentiso.ContainerAgentAdapter)")
     return ad
+
+
+# ------------------------------------------------------------------------------------------------------------------------- agent replies
+# The final reply of each agent CLI's output (matrix rows 8, 12, 45). Reimplemented from the behaviour described in cloudflare/security-audit-skill
+# ff8913c diff-review/gate.cjs (copilotReply, opencodeReply, extractObject) and delegate/run-agents.cjs (claude and agy `reply`); commits
+# 8c9881c, 1a5ad72, 0f8d276. Each parser returns (reply text, "") or (None, why). An unfinished, failed, aborted or refused run has NO reply.
+# The reply text then goes through the one contract (extract_json + validate_result/validate_critic): nothing here makes a unit clean.
+RESULT_ARRAYS = ("units", "missing_units", "candidates", "missed", "findings", "verdicts")   # a result object is never an event (0f8d276)
+_COPILOT_TYPES = ("assistant.message", "assistant.message_delta", "session.error", "tool.execution_start", "tool.execution_complete")
+_REFUSAL_REASON = re.compile(r"content.?filter|refus|cyber_policy|policy_violation", re.I)
+REFUSED_WHY = O.REFUSED + " (the provider's safety classifier stopped the reply; not retried, not rephrased)"
+
+
+def _events(raw: str) -> List[Dict]:
+    out = []
+    for line in raw.replace("\ufeff", "").splitlines():
+        line = line.strip()
+        if line.startswith("{") and len(line) <= O.MAX_OUTPUT and O._depth(line) <= O.MAX_DEPTH:
+            try:
+                e = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(e, dict) and not any(isinstance(e.get(f), list) for f in RESULT_ARRAYS):
+                out.append(e)
+    return out
+
+
+def _short(x, n: int = 80) -> str:
+    return " ".join(str(x).split())[:n]
+
+
+def _is_copilot(e: Dict) -> bool:
+    if not isinstance(e.get("type"), str):
+        return False
+    if e["type"] in _COPILOT_TYPES and isinstance(e.get("data"), dict):
+        return True
+    if e["type"] == "abort" and isinstance(e.get("data"), dict) and isinstance(e["data"].get("reason"), str):
+        return True
+    return e["type"] == "result" and isinstance(e.get("sessionId"), str) and isinstance(e.get("exitCode"), int) and "result" not in e
+
+
+def _is_opencode(e: Dict) -> bool:
+    return isinstance(e.get("type"), str) and isinstance(e.get("sessionID"), str) and (e.get("part") is None or isinstance(e.get("part"), dict))
+
+
+def _claude_reply(ev: List[Dict]) -> Tuple[Optional[str], str]:
+    res = [e for e in ev if e.get("type") == "result"]
+    if not res:
+        return None, "no result event (the agent did not finish)"
+    r = res[-1]
+    if r.get("stop_reason") == "refusal":
+        return None, REFUSED_WHY
+    if r.get("is_error") or r.get("subtype") != "success":
+        return None, f"the agent run ended with an error ({_short(r.get('subtype') or 'unknown', 60)})"
+    if not isinstance(r.get("result"), str) or not r["result"].strip():
+        return None, "the agent run has no result text"
+    return r["result"], ""
+
+
+def _copilot_reply(ev: List[Dict]) -> Tuple[Optional[str], str]:
+    root = [e for e in ev if not e.get("agentId")]           # subagent events are not the reply
+    err = next((e for e in root if e.get("type") == "session.error"), None)
+    if err is not None:
+        d = err.get("data") if isinstance(err.get("data"), dict) else {}
+        if d.get("errorType") == "policy" or _REFUSAL_REASON.search(f"{d.get('errorCode', '')} {d.get('errorType', '')} {d.get('message', '')}"):
+            return None, REFUSED_WHY
+        return None, f"the agent run ended with an error ({_short(d.get('errorCode') or d.get('errorType') or d.get('message') or 'unknown')})"
+    ab = next((e for e in root if e.get("type") == "abort"), None)
+    if ab is not None:
+        return None, f"the agent run did not finish (aborted: {_short(ab['data'].get('reason') or 'unknown', 40)})"
+    results = [e for e in root if e.get("type") == "result" and isinstance(e.get("exitCode"), int)]
+    if results and results[-1]["exitCode"] != 0:
+        return None, f"the agent run did not finish (exit {results[-1]['exitCode']})"
+    start = max([i for i, e in enumerate(root) if e.get("type") in ("assistant.turn_start", "tool.execution_start")], default=-1)
+    turn = root[start + 1:]
+    at = max([i for i, e in enumerate(turn) if e.get("type") in ("assistant.message", "assistant.message_delta")], default=-1)
+    if at < 0:
+        return None, "the agent run has no result text"
+    reply, tail = turn[at], turn[at + 1:]
+    rd = reply.get("data") if isinstance(reply.get("data"), dict) else {}
+    idle = any(e.get("type") in ("result", "assistant.idle", "session.idle") for e in tail)
+    if not idle and (rd.get("toolRequests") or not any(e.get("type") == "assistant.turn_end" for e in tail)):
+        return None, "the agent run did not finish"
+    mid = rd.get("messageId")
+    full = [e for e in turn if e.get("type") == "assistant.message" and isinstance(e.get("data"), dict)
+            and (e is reply or (mid and e["data"].get("messageId") == mid))]
+    if full and isinstance(full[-1]["data"].get("content"), str) and full[-1]["data"]["content"]:
+        fd = full[-1]["data"]
+        if fd.get("apiCallId") and isinstance(fd.get("chunkCount"), int) and fd["chunkCount"] > 1:
+            return "".join(e["data"]["content"] for e in turn if e.get("type") == "assistant.message" and isinstance(e.get("data"), dict)
+                           and e["data"].get("apiCallId") == fd["apiCallId"] and isinstance(e["data"].get("content"), str)), ""
+        return fd["content"], ""
+    text = "".join(e["data"]["deltaContent"] for e in turn if e.get("type") == "assistant.message_delta" and isinstance(e.get("data"), dict)
+                   and e["data"].get("messageId") == mid and isinstance(e["data"].get("deltaContent"), str))
+    return (text, "") if text else (None, "the agent run has no result text")
+
+
+def _opencode_reply(ev: List[Dict]) -> Tuple[Optional[str], str]:
+    err = next((e for e in ev if e.get("type") == "error"), None)
+    if err is not None:
+        x = err.get("error") if isinstance(err.get("error"), dict) else {}
+        why = f"{x.get('name', '')} {x.get('message', '')}"
+        return (None, REFUSED_WHY) if _REFUSAL_REASON.search(why) else (None, f"the agent run ended with an error ({_short(why.strip() or 'unknown')})")
+    fins = [i for i, e in enumerate(ev) if e.get("type") == "step_finish"]
+    fin = (ev[fins[-1]].get("part") or {}) if fins else {}
+    if _REFUSAL_REASON.search(str(fin.get("reason", ""))):
+        return None, REFUSED_WHY
+    texts = [i for i, e in enumerate(ev) if e.get("type") == "text" and isinstance((e.get("part") or {}).get("text"), str)]
+    after = bool(texts) and (not fins or texts[-1] > fins[-1])     # opencode 2.x prints no step_finish for the last step
+    if not after and fin.get("reason") != "stop":
+        return None, f"the agent run did not finish (last step: {_short(fin.get('reason', 'none'), 40)})"
+    if not texts:
+        return None, "the agent run has no result text"
+    last = ev[texts[-1]]["part"].get("messageID")
+    return "".join(ev[i]["part"]["text"] for i in texts if ev[i]["part"].get("messageID") == last), ""
+
+
+def _agy_reply(ev: List[Dict]) -> Tuple[Optional[str], str]:
+    res = [e for e in ev if e.get("event") == "result" and isinstance(e.get("result"), dict)]
+    if not res:
+        return None, "no result event (the agent did not finish)"
+    r = res[-1]["result"]
+    if r.get("status") != "SUCCESS":
+        why = str(r.get("error") or r.get("status") or "unknown")
+        return (None, REFUSED_WHY) if _REFUSAL_REASON.search(why) else (None, f"the agent run ended with an error ({_short(why)})")
+    text = r.get("response")
+    if not isinstance(text, str) or not text.strip():
+        denied = [str(a.get("action") or a.get("display_name")) for a in (r.get("denied_actions") or []) if isinstance(a, dict)]
+        return None, ("the agent run ended with an error (permission denied in headless mode: " + _short(", ".join(denied), 60) + ")") if denied \
+            else "the agent run has no result text"
+    return text, ""
+
+
+_PARSERS = {"claude": _claude_reply, "copilot": _copilot_reply, "opencode": _opencode_reply, "agy": _agy_reply}
+
+
+def reply_format(raw: str) -> str:
+    """Which output this is: copilot | claude | agy | opencode (an event stream or one JSON envelope) or text."""
+    ev = _events(raw)
+    if any(_is_copilot(e) for e in ev):
+        return "copilot"
+    if any(e.get("type") == "result" and ("subtype" in e or "is_error" in e or "stop_reason" in e) for e in ev):
+        return "claude"
+    if any(e.get("event") == "result" and isinstance(e.get("result"), dict) for e in ev):
+        return "agy"
+    if any(_is_opencode(e) for e in ev):
+        return "opencode"
+    return "text"
+
+
+def reply_text(raw: str, fmt: str = "auto") -> Tuple[Optional[str], str]:
+    """(final reply, "") or (None, why). `auto` (host-saved replies): the format is recognised; plain text is the reply as it is."""
+    if fmt == "auto":
+        fmt = reply_format(raw)
+    if fmt == "text":
+        return raw, ""
+    return _PARSERS[fmt](_events(raw))
 
 
 # ------------------------------------------------------------------------------------------------------------------------- inventory
@@ -222,6 +447,10 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
     ledger = {"units": units}
     integ = COV.integrate_analysis(ledger, arch)
     units = ledger["units"]
+    have = {u["id"] for u in units}
+    ai_units = [u for u in P.ai_security(arch) if u["id"] not in have]   # WP-L: AI applications get dedicated first-pass units
+    units += ai_units
+    integ["ai_units_added"] = len(ai_units)
     for u in units:
         u.setdefault("pass", "unit")
         u["files"] = unit_files(u)
@@ -260,6 +489,7 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
                            "attack_surface": [{k: e.get(k) for k in ("file", "line", "kind", "function", "authenticated_by", "reaches_sinks")}
                                               for e in (arch.get("entry_points_ast") or [])][:300],
                            "controls": arch.get("controls"), "threat_model": tm, "org_context": org, "analysis_integration": integ,
+                           "ai_security": _ai_summary(arch.get("ai_analysis") or {}),
                            "limitations": arch.get("known_limitations", [])},
              "units": units, "packets": {}, "results": {}, "criticism": {}, "log": [], "passes_built": [], "estimate": None}
     for u in units:
@@ -268,6 +498,14 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
     state["estimate"] = estimate(state)
     save(state, out)
     return state
+
+
+def _ai_summary(ai: Dict) -> Dict:
+    """What the AI analysis found, for the report: counts, the deterministic candidates (needs_validation, never confirmed) and hardening notes."""
+    keep = ("id", "rule_id", "kind", "verdict", "file", "line", "cwe", "owasp_llm", "severity", "title", "title_ar", "evidence", "basis")
+    return {"schema": ai.get("schema"), "level": ai.get("level"), "counts": ai.get("counts") or {}, "sdks": ai.get("sdks") or {},
+            "candidates": [{k: c.get(k) for k in keep} for c in (ai.get("candidates") or [])][:100], "limitations": (ai.get("limitations") or [])[:20],
+            "owasp_llm_reference": ai.get("owasp_llm_reference")}
 
 
 # ------------------------------------------------------------------------------------------------------------------------- packets
@@ -300,6 +538,8 @@ CLASS_DOMAINS = {   # unit attack class -> attack-class catalog domains (data/at
     "authentication-authorization": ("authz", "authn-session"), "lifecycle": ("business-logic", "data-lifecycle"),
     "cross-unit-interaction": ("business-logic",), "vulnerability-chain": (), "variant": (), "general-review": ("web-app",),
     "boundary-review": ("web-app", "api"),
+    "ai-prompt-injection": ("llm-app", "agent-tools"), "ai-output-handling": ("llm-app",), "ai-tool-authorization": ("agent-tools",),
+    "ai-sensitive-data": ("llm-app",), "ai-rag-retrieval": ("llm-app", "multi-tenant"),
 }
 GUIDANCE_BYTES = 6000
 
@@ -336,6 +576,7 @@ def class_guidance(attack_class: str) -> List[Dict]:
 
 
 def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
+    from . import frameworks as FW
     repo = state["repo"]
     ctx, cut, blobs = _context(repo, u["files"], arch)
     ctl = {}
@@ -349,10 +590,10 @@ def make_packet(state: Dict, u: Dict, arch: Optional[Dict] = None) -> Dict:
     tbs = [b for b in state["inventory"]["trust_boundaries"] if any(f in json.dumps(b) for f in u["files"])][:10]
     unit = {k: u.get(k) for k in ("id", "pass", "subsystem", "entry_point", "trust_boundary", "attack_class", "lead_refs", "requirements", "files")}
     tm = state["inventory"]["threat_model"]
-    p = {"schema": PACKET_SCHEMA, "unit": unit, "question": P.QUESTIONS.get(u.get("pass", "unit"), P.QUESTIONS["unit"]),
+    p = {"schema": PACKET_SCHEMA, "unit": unit, "question": P.QUESTIONS.get(u.get("question_key") or u.get("pass", "unit"), P.QUESTIONS["unit"]),
          "context_files": ctx, "context_digest": _digest_files(blobs), "context_truncated": cut,
          "source_revision": state["source_revision"], "frameworks": state["inventory"]["frameworks"], "controls": ctl,
-         "framework_defaults": fwm,
+         "framework_defaults": fwm, "framework_guidance": FW.defaults_section(blobs),
          "trust_boundaries": tbs, "threat_model": {k: tm[k] for k in tm if k != "searched"},
          "org_context": {k: v for k, v in (state["inventory"].get("org_context") or {"status": "not provided"}).items() if k != "searched"},
          "pass_context": u.get("pass_context") or {}, "attack_class_guidance": class_guidance(u.get("attack_class", "")),
@@ -648,6 +889,8 @@ def _state_from_entry(entry: Dict) -> str:
     if entry.get("skipped") == "provider_limit":
         return "provider_limit"
     if not entry.get("ok"):
+        if str(entry.get("error", "")).startswith(O.REFUSED):
+            return "refused"
         if PROVIDER_LIMIT.search(str(entry.get("error", ""))):
             return "provider_limit"                     # the provider refused (quota/rate): retryable later, never clean
         return "timeout" if "timed out" in str(entry.get("error", "")) else "failed"
@@ -942,10 +1185,12 @@ def _ingest_at(state: Dict, bfd: int, role: str, adapter_name: str) -> None:
             state["log"].append(entry)
             _record(state, role, uid, pk, None, entry, adapter_name)
             continue
-        text = data.decode("utf-8", "replace")
-        entry.update(ok=True, output_sha256=hashlib.sha256(data).hexdigest()[:16])
+        text, why = reply_text(data.decode("utf-8", "replace"))   # plain text, a JSON envelope or a CLI event stream (row 12)
+        if text is not None and O.OPEN not in text and O.REFUSAL.search(text):
+            text, why = None, O.REFUSED + " (the model or the provider's safety classifier declined the task; not retried, not rephrased)"
+        entry.update(ok=text is not None, output_sha256=hashlib.sha256(data).hexdigest()[:16], **({} if text is not None else {"error": why}))
         state["log"].append(entry)
-        _record(state, role, uid, pk, O.extract_json(text), entry, adapter_name)
+        _record(state, role, uid, pk, O.extract_json(text) if text is not None else None, entry, adapter_name)
 
 
 def _exists_at(dfd: int, name: str) -> bool:
@@ -957,9 +1202,10 @@ def _exists_at(dfd: int, name: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------------------------- passes
-def build_passes(state: Dict, which=None, second_limit: Optional[int] = None) -> List[str]:
+def build_passes(state: Dict, which=None, second_limit: Optional[int] = None, dep_sources=None) -> List[str]:
     """Derive pass units from facts and results so far, add packets. Idempotent (deterministic ids). The ranked second pass is limited to
-    `second_limit` units and never beyond the remaining authorized budget (budget.py)."""
+    `second_limit` units and never beyond the remaining authorized budget (budget.py). `dep_sources`: approved dep-source output
+    directories whose library source the parser-misuse pass may pair with call sites (read only, never executed)."""
     which = tuple(which) if which else PROFILES[state["profile"]]["passes"]
     arch = A.recon(state["repo"])
     cands = all_candidates(state)
@@ -977,7 +1223,7 @@ def build_passes(state: Dict, which=None, second_limit: Optional[int] = None) ->
         elif name == "variant":
             made += P.variant(state["repo"], correlate(cands))
         elif name == "parser-misuse":
-            made += P.parser_misuse(state["repo"], arch)
+            made += P.parser_misuse(state["repo"], arch, dep_sources)
         elif name == "second-pass":
             from . import budget as B
             room = B.remaining(state)

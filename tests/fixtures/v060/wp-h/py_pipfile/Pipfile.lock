@@ -1,0 +1,5 @@
+{"_meta": {"sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true},
+                       {"name": "corp", "url": "https://pypi.corp.example/simple", "verify_ssl": true}]},
+ "default": {"pub-py-d": {"version": "==1.0.0"}, "pipfile-private": {"version": "==0.2.0", "index": "corp"},
+             "unknown-index": {"version": "==0.3.0", "index": "nosuch"}},
+ "develop": {"gitpkg": {"git": "https://git.corp.example/gitpkg.git", "ref": "abc", "version": "==1.0"}}}

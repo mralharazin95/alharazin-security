@@ -1,0 +1,10 @@
+# yarn lockfile v1
+
+
+pubpkg-c@^1.0.0:
+  version "1.0.4"
+  resolved "https://registry.yarnpkg.com/pubpkg-c/-/pubpkg-c-1.0.4.tgz#abc"
+
+yarn-private@^3.0.0, yarn-private@^3.1.0:
+  version "3.1.0"
+  resolved "https://artifactory.corp.example/api/npm/npm/yarn-private/-/yarn-private-3.1.0.tgz"

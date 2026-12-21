@@ -25,7 +25,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from . import audit as A
 from . import execprofile as X
@@ -87,12 +87,20 @@ class AgentResult:
     duration_s: float = 0.0
     workspace_modified: bool = False
     output_incomplete: bool = False        # timed out or over the output limit: `text` is what was captured, never parsed (codex-ver1 M-04)
+    reply: Optional[str] = None            # the final reply taken from an event stream (unitreview.reply_text); `text` stays the raw output
 
 
 PROVIDER_LIMIT = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b|insufficient[_ ]quota", re.I)
 # a SUCCESSFUL exit whose whole reply is a provider refusal (no contract markers): only unambiguous phrases, so a review that discusses a
 # missing rate limit is never mistaken for one
 PROVIDER_REFUSAL = re.compile(r"usage limit|insufficient[_ ]quota|too many requests|\b429\b|rate limit (?:reached|exceeded|hit)", re.I)
+# A model (or the provider's safety classifier) that declined the task. Checked only on a reply with no contract markers, which is
+# unusable anyway; it is recorded as refused, never retried and never rephrased (provider restrictions are respected). Wording
+# adapted from cloudflare/security-audit-skill ff8913c diff-review/gate.cjs REFUSAL (MIT).
+REFUSAL = re.compile(r"\b(?:I can(?:not|'t|\u2019t) (?:help|assist|comply|do (?:that|this)|provide|continue)|I(?:'m| am) (?:not able|unable) to|"
+                     r"I won(?:'t|\u2019t) (?:help|be able)|I will not|unable to (?:help|assist|comply)|(?:against|violates?) (?:my|our|the) "
+                     r"(?:usage )?(?:policy|policies|guidelines)|I must decline|I(?:'m| am) declining)", re.I)
+REFUSED = "refused by provider"            # error prefix: unitreview records the state `refused` (not retried)
 
 
 class Adapter:
@@ -117,6 +125,8 @@ class CommandAdapter(Adapter):
         if not argv or not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise ValueError("agent argv must be a non-empty list of strings (no shell)")
         self.argv, self.pass_env, self.model, self.provider, self.name = argv, list(pass_env or []), model, provider, name
+        self.set_env: Dict[str, str] = {}        # fixed values a preset needs (for example a read-only agent config); `{workdir}` is replaced
+        self.parse_reply: Optional[Callable[[str], Tuple[Optional[str], str]]] = None   # event stream -> (final reply, error)
 
     def invoke(self, role: str, prompt: str, cwd: str, timeout: int) -> AgentResult:
         exe = shutil.which(self.argv[0])
@@ -128,8 +138,16 @@ class CommandAdapter(Adapter):
         for v in self.pass_env:  # explicit, named, never "everything"
             if v in os.environ:
                 env[v] = os.environ[v]
+        real = os.path.realpath(cwd)                     # the path the agent sees as its working directory (macOS: /private/var/...)
+        wd = {"{workdir}": real, "{workdir_json}": json.dumps(real)[1:-1]}
+
+        def _wd(a: str) -> str:
+            for k, v in wd.items():
+                a = a.replace(k, v)
+            return a
+        env.update({k: _wd(v) for k, v in self.set_env.items()})
         before = tree_hash(cwd)
-        argv = [exe] + self.argv[1:]
+        argv = [exe] + [_wd(a) for a in self.argv[1:]]
         pf = None
         if any("{prompt_file}" in a for a in argv):
             pf = os.path.join(tempfile.mkdtemp(prefix="sdi-prompt-"), "prompt.txt")
@@ -172,11 +190,21 @@ class CommandAdapter(Adapter):
             m = PROVIDER_LIMIT.search(win)
             if m:
                 tail = "provider limit: " + " ".join(win[max(0, m.start() - 80):m.end() + 120].split()) + " | " + tail
-        elif "<<<SDI-JSON" not in out and len(out) < 4000 and PROVIDER_REFUSAL.search(out):
-            return AgentResult(False, out, "provider limit (reported in a successful exit): " + " ".join(out.split())[:240], self.name, self.model,
-                               self.provider, False, time.time() - t0, mod)
+        reply = None
+        if rc == 0 and self.parse_reply is not None:      # only a run that ended normally has a reply (upstream 1a5ad72 parity)
+            reply, why = self.parse_reply(out)
+            if reply is None:
+                return AgentResult(False, out, why, self.name, self.model, self.provider, False, time.time() - t0, mod)
+        if rc == 0:
+            body = out if reply is None else reply
+            if OPEN not in body and len(body) < 4000 and PROVIDER_REFUSAL.search(body):
+                return AgentResult(False, out, "provider limit (reported in a successful exit): " + " ".join(body.split())[:240], self.name, self.model,
+                                   self.provider, False, time.time() - t0, mod)
+            if OPEN not in body and REFUSAL.search(body):
+                return AgentResult(False, out, REFUSED + " (the model or the provider's safety classifier declined the task; not retried, not rephrased)",
+                                   self.name, self.model, self.provider, False, time.time() - t0, mod)
         return AgentResult(rc == 0 and not mod, out, "" if rc == 0 else f"agent exit status {rc}" + (f": {tail}" if tail else ""),
-                           self.name, self.model, self.provider, False, time.time() - t0, mod)
+                           self.name, self.model, self.provider, False, time.time() - t0, mod, reply=reply)
 
 
 class ScriptedAdapter(Adapter):
@@ -412,6 +440,8 @@ def class_guidance(playbook_id: str) -> str:
         parts.append("Domain moves:\n" + "\n".join("- " + m for m in dom["moves"]))
         if dom.get("validation"):
             parts.append("Domain validation rule: " + dom["validation"])
+        if dom.get("owasp_llm"):
+            parts.append("Reference mapping (names only): " + ", ".join(dom["owasp_llm"] + dom.get("cwes", [])))
     items = cat.get("classes", {}).get(playbook_id) or []
     if items:
         parts.append("\nDetailed attack classes to trace:\n" + "\n".join(f"- {i['title']}: {i['trace']}" for i in items))
@@ -443,6 +473,10 @@ def routing_text(playbook_id: str, arch: Dict) -> str:
     lex = [f for la in (arch.get("lexical_analysis") or {}).values() for f in la.get("flows", []) if any(r.startswith(f["id"] + " ") for r in mine["evidence"])][:8]
     if lex:
         out += "\nLexical JS/TS leads (regex co-occurrence only; NOT parsed, no sanitizer awareness; read the code):\n" + _fence("lexical", json.dumps([{k: f[k] for k in ("id", "state", "source", "sink", "note")} for f in lex]))
+    ai = [c for c in (arch.get("ai_analysis") or {}).get("candidates", []) if any(r.startswith(c["id"] + " ") for r in mine["evidence"])][:8]
+    if ai:
+        out += "\nStatic AI/LLM leads (single-file heuristic; needs_validation; kind hardening is not a vulnerability):\n" + _fence(
+            "ai", json.dumps([{k: c[k] for k in ("id", "rule_id", "kind", "cwe", "owasp_llm", "evidence", "message")} for c in ai]))
     unc = [u for u in (arch.get("taint_analysis") or {}).get("uncertainty", []) if u["kind"] != "model-limit"][:5]
     if unc:
         out += "\nAnalysis could NOT follow (treat as unexamined, not safe): " + "; ".join(f"{u['file']}:{u['line']} {u['note']}"[:160] for u in unc)
@@ -541,7 +575,7 @@ def _call(adapter: Adapter, role: str, prompt: str, snap: str, timeout: int, bud
         raw_sink.append(r.text)                   # the raw reply, preserved by the caller as evidence (verification cycle)
     if not r.ok:
         return None
-    doc = extract_json(r.text)
+    doc = extract_json(r.text if r.reply is None else r.reply)
     if doc is None:
         entry["rejected"] = "output did not match the contract"
     return doc

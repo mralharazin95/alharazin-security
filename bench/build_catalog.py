@@ -6,12 +6,18 @@ C = {
 "llm-app": [
  ("Persistent memory poisoning", "Find every write path into long-lived memory or summaries. Ask who controls the written text, whether it is scoped to one user, and whether a later session reads it as instruction rather than data."),
  ("Prompt role and provenance confusion", "Look at how prompts are assembled. Check whether untrusted text can pass as a system, assistant or tool message through string joins, caller-set role fields or lossy serialization."),
- ("Sensitive context extraction", "List what secrets, other users' data and hidden instructions sit in the model context. Check whether any output channel (reply, log, tool argument, link) can carry them to a lower-trust reader.")],
+ ("Sensitive context extraction", "List what secrets, other users' data and hidden instructions sit in the model context. Check whether any output channel (reply, log, tool argument, link) can carry them to a lower-trust reader."),
+ ("Model output reaching an execution or query sink", "Follow the reply of every model call into shells, eval, SQL text, HTML, templates, URLs and file paths. Treat it as attacker text and check the control of that sink on the final value."),
+ ("Indirect injection through retrieved content", "Find every source that is indexed, fetched or read into a prompt: documents, pages, files, emails and tool results. Ask who can write it and what the model may do while that text is in its context."),
+ ("Credential or private data in prompt text", "Read prompt assembly for keys, tokens, other users' records and internal policy values. Anything placed in the context can come back in a reply, a log or a trace; keep credentials in the tool handler instead."),
+ ("Unbounded model consumption", "Check every model call and agent loop for an output cap, a step or turn bound and a spend limit per request. A missing cap is hardening unless a lower-trust caller can drive cost for others.")],
 "agent-tools": [
  ("Tool-argument injection into a downstream sink", "Follow model-chosen tool arguments into shells, queries, file paths, URLs and templates. The model output is attacker-influenced input: check encoding and allow-lists at the sink."),
  ("Tool-schema and dispatcher disagreement", "Compare what the schema declares with what the dispatcher accepts (extra fields, type coercion, aliases, defaults). A check done on one shape and an action done on another is a bypass."),
  ("Sub-agent and MCP trust inheritance", "Check what authority a sub-agent or connected server receives from its parent, and whether content it returns is treated as trusted instructions."),
- ("MCP server and tool identity confusion", "Check how tools are named and resolved across servers. Look for name collisions, late rebinding, and descriptions that change after approval.")],
+ ("MCP server and tool identity confusion", "Check how tools are named and resolved across servers. Look for name collisions, late rebinding, and descriptions that change after approval."),
+ ("Side-effecting tool without bound approval", "List tools that write, delete, send, pay or run commands. Check that the exact arguments are confirmed by the requesting user or checked against an allow-list in code, not in the prompt."),
+ ("Model-chosen dispatch by name", "Look at how a tool call becomes a function call. A lookup through getattr, globals or an object index lets the model reach any callable; a fixed registry keyed by tool name does not.")],
 "client-side": [
  ("Prototype pollution and gadget chain", "Find recursive merges and path-based setters on attacker keys (__proto__, constructor). Then find code that reads an unset property and trusts it (a gadget)."),
  ("Credentialed CORS trust", "Check how allowed origins are decided when credentials are allowed: reflected origin, suffix or regex matches, null origin."),
@@ -235,7 +241,10 @@ DOMAINS = {
    "Check retrieval paths for content that can carry instructions",
    "Check output handling for execution or rendering of model text"
   ],
-  "validation": "An LLM candidate must show the injection carrier, the reachable action, and the missing constraint."
+  "validation": "An LLM candidate must show the injection carrier, the reachable action, and the missing constraint.",
+  "owasp_llm": ["LLM01 Prompt Injection", "LLM02 Sensitive Information Disclosure", "LLM05 Improper Output Handling", "LLM07 System Prompt Leakage",
+                "LLM08 Vector and Embedding Weaknesses", "LLM10 Unbounded Consumption"],
+  "cwes": ["CWE-77", "CWE-78", "CWE-79", "CWE-89", "CWE-94", "CWE-200", "CWE-201", "CWE-770", "CWE-918", "CWE-1336", "CWE-1427"]
  },
  "agent-tools": {
   "discipline": "An agent's tools are its privileges: every tool definition, argument and result path decides what a manipulated model can do.",
@@ -245,7 +254,9 @@ DOMAINS = {
    "Check tool results fed back as instructions",
    "Check sub-agent and MCP trust boundaries"
   ],
-  "validation": "An agent-tools candidate must show the tool, the overbroad privilege, and the manipulation path."
+  "validation": "An agent-tools candidate must show the tool, the overbroad privilege, and the manipulation path.",
+  "owasp_llm": ["LLM06 Excessive Agency", "LLM01 Prompt Injection", "LLM10 Unbounded Consumption"],
+  "cwes": ["CWE-77", "CWE-78", "CWE-269", "CWE-285", "CWE-470", "CWE-834", "CWE-862"]
  },
  "memory-safety": {
   "discipline": "Bounds, lifetime, type and representation errors are found at interfaces: parsers, FFI boundaries, allocators and concurrency edges.",

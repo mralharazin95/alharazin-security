@@ -9,11 +9,13 @@ Locations (vendors' documentation; Claude Code/Codex fetched 2026-12-03, the oth
   cursor      .cursor/skills                ~/.cursor/skills
   copilot     .github/skills                ~/.copilot/skills
   gemini      .gemini/skills                ~/.gemini/skills
-  antigravity .agents/skills                ~/.gemini/config/skills
+  antigravity .agents/skills                ~/.gemini/config/skills  (alias: agy)
   opencode    .opencode/skills              ~/.config/opencode/skills
   devin       .devin/skills                 ~/.config/devin/skills  (Windsurf is now Devin Desktop)
   cline       .cline/skills                 ~/.cline/skills
   junie       .junie/skills                 ~/.junie/skills
+  omp         (user scope only)             ~/.omp/agent/skills     (Pi / oh-my-pi; path from cloudflare/security-audit-skill README
+                                                                       ff8913c, no vendor page cited: UNVERIFIED; no project path is documented)
 Usage: install.py --agent <host>|all --scope user|project [--home DIR] [--repo DIR] [--profile full|lite] [--force] [--dry-run]
                   [--update] [--uninstall] [--check]
 --profile lite installs only the entry skill (alharazin-security): a conversational audit needs nothing else and no Python, Docker,
@@ -31,7 +33,18 @@ HOSTS = {"claude": (".claude/skills", ".claude/skills"), "codex": (".agents/skil
          "antigravity": (".agents/skills", ".gemini/config/skills"), "opencode": (".opencode/skills", ".config/opencode/skills"),
          "devin": (".devin/skills", ".config/devin/skills"), "cline": (".cline/skills", ".cline/skills"), "junie": (".junie/skills", ".junie/skills")}
 TARGETS = {k: v[0] for k, v in HOSTS.items()}          # project-scope paths (kept for callers of the old name)
+USER_ONLY = {"omp": ".omp/agent/skills"}               # hosts with a documented user folder only
+ALIASES = {"agy": "antigravity"}                       # the Antigravity CLI binary name
 PROFILES = {"full": SKILLS, "lite": ("alharazin-security",)}
+
+
+def _rel(agent, scope):
+    agent = ALIASES.get(agent, agent)
+    if agent in USER_ONLY:
+        if scope != "user":
+            raise SystemExit(f"{agent}: only --scope user is documented (~/{USER_ONLY[agent]}); no project folder is known")
+        return USER_ONLY[agent]
+    return HOSTS[agent][1 if scope == "user" else 0]
 
 
 def _no_link_between(base, dst):
@@ -47,7 +60,7 @@ def plan(agent, scope, home, repo, profile="full"):
     base = home if scope == "user" else repo
     out = []
     for a in (("claude", "codex") if agent == "all" else (agent,)):
-        rel = HOSTS[a][1 if scope == "user" else 0]
+        rel = _rel(a, scope)
         for s in PROFILES[profile]:
             dst = os.path.join(base, rel, s)
             _no_link_between(base, dst)
@@ -500,7 +513,7 @@ def gemini_report(home, repo, profile="full", host="gemini"):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n")[0].split()))   # D-Q11: the whole first paragraph
-    p.add_argument("--agent", choices=tuple(HOSTS) + ("all",), required=True)
+    p.add_argument("--agent", choices=tuple(HOSTS) + tuple(USER_ONLY) + tuple(ALIASES) + ("all",), required=True)
     p.add_argument("--scope", choices=("user", "project"), required=True)
     p.add_argument("--home", default=os.path.expanduser("~"))
     p.add_argument("--repo", default=os.getcwd())
@@ -508,6 +521,7 @@ def main(argv=None):
     p.add_argument("--profile", choices=tuple(PROFILES), default="full")
     p.add_argument("--update", action="store_true"); p.add_argument("--check", action="store_true")
     a = p.parse_args(argv)
+    a.agent = ALIASES.get(a.agent, a.agent)
     if a.check:
         for name, ok, why in readiness():
             print(f"{'ready  ' if ok else 'missing'}  {name}: {why}")
