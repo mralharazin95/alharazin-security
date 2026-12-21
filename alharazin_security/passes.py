@@ -23,6 +23,7 @@ import os
 import re
 from typing import Dict, List, Optional, Tuple
 
+from . import _io
 from . import variants as V
 
 PASSES = ("entry-inconsistency", "lifecycle", "cross-unit", "chain", "variant")
@@ -223,7 +224,7 @@ def lifecycle(repo: str, arch: Dict) -> List[Dict]:
         if any(s in rel.split("/") for s in ("tests", "test", "vendor", "node_modules")):
             continue
         try:
-            with open(os.path.join(repo, rel), encoding="utf-8", errors="replace") as fh:
+            with _io.open_regular(os.path.join(repo, rel), "r", encoding="utf-8", errors="replace") as fh:   # WP-S2
                 text = fh.read(400_000)
         except OSError:
             continue

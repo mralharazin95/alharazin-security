@@ -171,7 +171,15 @@
                                          "components": {"type": "object", "additionalProperties": false, "required": ["before", "after"],
                                                         "properties": {
                                                           "before": {"type": ["object", "null"], "additionalProperties": false, "required": ["finding_count", "by_severity", "loc_normalized"], "properties": {"finding_count": {"type": "integer", "minimum": 0}, "by_severity": {"type": "object"}, "loc_normalized": {"type": "boolean"}}},
-                                                          "after": {"type": ["object", "null"], "additionalProperties": false, "required": ["finding_count", "by_severity", "loc_normalized"], "properties": {"finding_count": {"type": "integer", "minimum": 0}, "by_severity": {"type": "object"}, "loc_normalized": {"type": "boolean"}}}}}}}
+                                                          "after": {"type": ["object", "null"], "additionalProperties": false, "required": ["finding_count", "by_severity", "loc_normalized"], "properties": {"finding_count": {"type": "integer", "minimum": 0}, "by_severity": {"type": "object"}, "loc_normalized": {"type": "boolean"}}}}}}},
+        "evolution": {"type": "array", "minItems": 3, "items": {"type": "object", "additionalProperties": false,
+                      "required": ["label", "ref", "value", "finding_count", "delta", "comparability", "new", "reintroduced", "absent_under_scanner", "notes"],
+                      "properties": {"label": {"type": "string", "minLength": 1}, "ref": {"type": ["string", "null"]}, "value": {"type": "number"},
+                                     "finding_count": {"type": "integer", "minimum": 0}, "delta": {"type": ["number", "null"]},
+                                     "comparability": {"enum": ["start", "comparable", "not_comparable"]},
+                                     "new": {"type": ["integer", "null"], "minimum": 0}, "reintroduced": {"type": ["integer", "null"], "minimum": 0},
+                                     "absent_under_scanner": {"type": ["integer", "null"], "minimum": 0},
+                                     "notes": {"type": "array", "items": {"type": "string"}}}}}
       }
     },
     "repair_gates": {
@@ -203,6 +211,33 @@
     "redaction": {
       "type": "object", "additionalProperties": false, "required": ["applied", "rules_version", "redacted_field_count"],
       "properties": {"applied": {"const": true}, "rules_version": {"type": "string"}, "redacted_field_count": {"type": "integer", "minimum": 0}}
+    },
+    "lenses": {
+      "type": "object", "additionalProperties": false,
+      "required": ["diff_review", "ai_security", "infrastructure", "history", "threat_model", "invariants", "domains", "dependencies"],
+      "properties": {
+        "diff_review": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                        "findings": {"type": "array", "items": {"type": "object", "required": ["id", "severity", "blocking"]}},
+                        "blocking": {"type": "array", "items": {"type": "string"}}, "gaps": {"type": "array", "items": {"type": "string"}}}},
+        "ai_security": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                        "counts": {"type": "object"}, "candidates": {"type": "array", "items": {"type": "object", "required": ["id", "kind", "severity"]}}}},
+        "infrastructure": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                           "vulnerabilities": {"type": "array"}, "hardening": {"type": "array"}}},
+        "history": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                    "items": {"type": "array", "items": {"type": "object", "required": ["kind", "severity"],
+                                                         "properties": {"kind": {"enum": ["reintroduced", "guard_missing", "variant"]}}}}}},
+        "threat_model": {"type": "object", "required": ["status"],
+                         "properties": {"status": {"enum": ["valid", "stale", "refused", "provided", "not_provided", "rejected", "too_large", "not_supplied"]},
+                                        "review_state": {"enum": ["draft", "reviewed", "not_recorded"]}, "sha256": {"type": ["string", "null"]},
+                                        "stale": {"type": "array"}}},
+        "invariants": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                       "results": {"type": "array", "items": {"type": "object", "required": ["id", "status"],
+                                                              "properties": {"status": {"enum": ["no_violation_found", "violated", "not_checkable"]}}}}}},
+        "domains": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                    "covered": {"type": "array", "items": {"type": "string"}}, "not_covered": {"type": "array", "items": {"type": "string"}}}},
+        "dependencies": {"type": "object", "required": ["status"], "properties": {"status": {"enum": ["provided", "not_supplied"]},
+                         "gaps": {"type": "array", "items": {"type": "object", "required": ["kind", "text"]}}}}
+      }
     },
     "extensions": {"type": "object"}
   }

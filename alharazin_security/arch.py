@@ -8,6 +8,8 @@ import os
 import re
 from typing import Dict, List, Optional, Tuple
 
+from . import _io
+
 HTTP_VERBS = {"get", "post", "put", "delete", "patch", "route", "head", "options", "websocket", "api_route"}
 AUTH_DECORATORS = {"login_required", "jwt_required", "token_required", "auth_required", "requires_auth", "authenticated", "permission_required",
                    "roles_required", "admin_required", "require_login", "verify_jwt_in_request"}
@@ -163,7 +165,7 @@ def build(root: str, files: List[str]) -> Dict:
         s["files"] += 1
     for rel in py:
         try:
-            with open(os.path.join(root, rel), "r", encoding="utf-8", errors="ignore") as fh:
+            with _io.open_regular(os.path.join(root, rel), "r", encoding="utf-8", errors="ignore") as fh:   # WP-S2: no symlink/FIFO
                 text = fh.read(400000)
         except OSError:
             unparsed.append(rel)

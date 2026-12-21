@@ -16,7 +16,7 @@ class OptionA(unittest.TestCase):
         d = _io.jload(POL)
         import tempfile
         t = tempfile.mkdtemp(); sec = os.path.join(t, "k"); _io.owrite("dummy", sec, "w")
-        d["upstreams"]["provider"]["secret_file"] = sec; d["limits"].pop("state_file")
+        d["upstreams"]["provider"]["secret_file"] = sec; d["state_file"] = os.path.join(t, "budget-state.json")
         p = os.path.join(t, "p.json"); _io.jdump(d, p, "w"); return d, EP.load_policy(p)
 
     def test_policy_loads_and_everything_is_metered_and_restricted(self):

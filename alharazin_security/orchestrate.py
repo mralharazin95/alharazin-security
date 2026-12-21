@@ -361,7 +361,8 @@ def check_candidate(c: object, repo: str) -> List[str]:
         bad.append("file does not exist inside the repository")
     else:
         try:
-            n = sum(1 for _ in _io.olines(full, "rb"))
+            with _io.open_regular(full, "rb") as fh:      # WP-S2: an agent-named file is read only as a regular file
+                n = sum(1 for _ in fh)
             if not isinstance(c["line"], int) or not (1 <= c["line"] <= max(n, 1)):
                 bad.append("line is outside the file")
         except OSError:
@@ -602,9 +603,18 @@ def review_test(adapter: Adapter, repo: str, fingerprint: str, test_rel: str, bu
     full = _in_repo(repo, test_rel)
     if not full:
         return None
-    th = sha256_file(full)
-    with open(full, encoding="utf-8", errors="replace") as fh:
-        text = fh.read(200_000)
+    try:
+        with _io.open_regular(full, "rb") as fh:       # WP-S2: hash and text come from one open of one regular file
+            data = fh.read(200_001)
+    except OSError:
+        return None
+    if len(data) > 200_000:
+        return None  # a review of a prefix cannot approve the complete file
+    try:
+        text = data.decode("utf-8", "strict")
+    except UnicodeDecodeError:
+        return None
+    th = hashlib.sha256(data).hexdigest()
     doc = _call(adapter, "validator:test-review", test_review_prompt(fingerprint, text), repo, 900 if timeout is None else timeout, budget, log, from_reserve=True,
                 subject={"fingerprint": fingerprint, "test_file_hash": th})
     e = log[-1]

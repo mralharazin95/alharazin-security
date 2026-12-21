@@ -1103,9 +1103,10 @@ def execute(state: Dict, role: str, adapter, parallel: int = 4, max_invocations:
     if require_isolation:                          # M-01: the policy is persisted; later dispatch/ingest of this state is refused too
         state["require_isolation"] = True
     iso_class = RI.classify(adapter)
-    todo = pending(state, role, only)
+    outstanding = outstanding_dispatch(state, role)
+    todo = [uid for uid in pending(state, role, only) if uid not in outstanding]
     from . import budget as B
-    room = B.remaining(state)
+    room = B.remaining(state) if role != "reviewer" else B.reviewer_room(state, B.remaining(state))   # mandatory critics reserved first (WP-P)
     if room is not None:                           # the authorized budget is a hard cap: never exceeded without a new authorization
         max_invocations = room if max_invocations is None else min(max_invocations, room)
     slots, log = Slots(max_invocations), state["log"]
@@ -1238,14 +1239,22 @@ def pending(state: Dict, role: str, only: Optional[List[str]] = None) -> List[st
 
 
 # ------------------------------------------------------------------------------------------------------------------------- host dispatch
+def outstanding_dispatch(state: Dict, role: str) -> set:
+    batch = (state.get("dispatched") or {}).get(role) or {}
+    return set(batch.get("units") or ()) if not batch.get("ingested") else set()
+
+
 def dispatch(state: Dict, out: str, role: str, require_isolation: bool = False) -> List[str]:
     """Write prompt and read-only context per pending packet for the host agent's own reviewers. Every path below the output directory is
     created, written and removed through descriptors (codex-orch2 OR-02). Returns the unit ids dispatched."""
     from . import reviewiso as RI
     RI.require("trusted-host", require_isolation or bool(state.get("require_isolation")))   # host-dispatch is not independently enforced
+    prior = (state.get("dispatched") or {}).get(role) or {}
+    if prior.get("units") and not prior.get("ingested"):
+        return list(prior["units"])  # an outstanding batch is idempotent; do not charge or overwrite it
     todo = pending(state, role)
     from . import budget as B
-    room = B.remaining(state)
+    room = B.remaining(state) if role != "reviewer" else B.reviewer_room(state, B.remaining(state))   # mandatory critics reserved first (WP-P)
     capped = []
     if room is not None and len(todo) > room:      # host-dispatched reviews consume the authorized budget too
         todo, capped = todo[:room], todo[room:]
@@ -1333,6 +1342,7 @@ def ingest(state: Dict, out: str, role: str, adapter_name: str = "host-dispatch"
         raise ValueError(f"dispatch directory missing or unsafe: {e}")
     try:
         _ingest_at(state, bfd, role, adapter_name)
+        (state.get("dispatched") or {}).get(role, {})["ingested"] = True
     finally:
         os.close(bfd)
     return state
@@ -1620,10 +1630,10 @@ def variant_needed(state: Dict, groups: List[Dict]) -> List[str]:
 
 # ------------------------------------------------------------------------------------------------------------------------- estimate
 def estimate(state: Dict, parallel: int = 4, avg_invocation_s: float = 0, out_tokens: int = 0, usd_per_mtok_in: Optional[float] = None,
-             usd_per_mtok_out: Optional[float] = None, second_limit: Optional[int] = None) -> Dict:
+             usd_per_mtok_out: Optional[float] = None, second_limit: Optional[int] = None, cap: Optional[int] = None) -> Dict:
     """Stage-based estimate (budget.estimate). The unit-count estimator of the previous cycle under-counted 36 vs 74 and is gone."""
     from . import budget as B
-    return B.estimate(state, parallel, second_limit, usd_per_mtok_in, usd_per_mtok_out)
+    return B.estimate(state, parallel, second_limit, usd_per_mtok_in, usd_per_mtok_out, cap=cap)
 
 
 def measured(state: Dict) -> Dict:
@@ -1865,8 +1875,10 @@ def advice_text(state: Dict) -> str:
     inc = sum(1 for u in state["units"] if u["state"] == "context_incomplete")
     langs = ", ".join(sorted(state["inventory"].get("languages") or {})) or "none recognised"
     lines = [f"I would review {n_sel} part(s) of this project ({e['profile']} depth; languages: {langs}).",
-             f"That takes about {inv['expected']} agent run(s) (between {inv['min']} and {inv['max']}), roughly {wall['expected']} minutes "
-             f"with {e['parallel']} at a time (between {wall['min']} and {wall['max']})."]
+             (f"That takes about {inv['p50']} agent run(s)" if inv.get("p50") is not None else
+              f"A typical count cannot be given yet (insufficient measured runs for some stages); plan for up to {inv['expected']} agent run(s)") +
+             f" (between {inv['min']} and {inv['max']}), roughly {wall['expected']} minutes with {e['parallel']} at a time (between {wall['min']} "
+             f"and {wall['max']})."]
     from . import budget as B
     lines.append(f"Estimate status: {B.EXPERIMENTAL_LABEL}.")
     if not e["calibration"]["validated"]:

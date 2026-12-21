@@ -18,7 +18,7 @@ from typing import Dict, Iterable, List, Optional
 from urllib.parse import quote
 
 from . import _io
-from .reportmodel import (ENUM, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, COMMA, SEMI, Redactor, ReportError, finalize, label, conf_label,
+from .reportmodel import (ENUM, LENS_KEYS, SEVERITIES, CONFIDENCES, REMEDIATIONS, T, COMMA, SEMI, Redactor, ReportError, finalize, label, conf_label,
                           lint_claims, lint_copy,
                           validate_model, build_model, distrust, git_ref, mode_from, project_version_from, read_data_file)
 
@@ -58,7 +58,43 @@ H = {
            "overview": "Executive summary: key figures", "ov_total": "Total findings", "ov_corrected": "Absent under scanner after repair (scoped)",
            "ov_unresolved": "Unresolved (open, approved for repair or unverified repair claim)", "ov_fp": "False positives",
            "ov_confirmed": "Confirmed (documented evidence)", "ov_completeness": "Assessment completeness",
-           "ov_sdi": "Before/after comparison (SDI)"},
+           "ov_sdi": "Before/after comparison (SDI)",
+           # 0.6.0 analysis lenses
+           "s_lens": "Analysis lenses", "lens_overview": "Analysis lenses: inputs and status", "lens": "Lens", "summary_col": "Summary",
+           "lens_diff_review": "Change review", "lens_ai_security": "AI and agent security", "lens_infrastructure": "Infrastructure",
+           "lens_history": "History lens", "lens_threat_model": "Threat model", "lens_invariants": "Stated invariants",
+           "lens_domains": "Security domains", "lens_dependencies": "Dependency checks",
+           "sum_kinds": "{c} vulnerability candidate(s), {h} hardening note(s)", "sum_dr": "{n} candidate(s), {b} blocking; review status: {s}",
+           "sum_hist": "{r} reintroduced, {g} guard missing, {v} variant(s)", "sum_tm": "{s}; {n} stale reference(s)",
+           "sum_inv": "{v} violated, {n} no violation found, {x} not checkable", "sum_dom": "{c} of {t} domains covered",
+           "sum_dep": "{g} gap(s), {s} scanner(s)",
+           "note_dr": "A model review plus lexical lenses of one change. It is not a human review, nothing in it is confirmed, and a pass does not "
+                      "show that the change is free of defects.",
+           "note_ai": "AI and agent results are single-file heuristic candidates that need validation; a missing item is not evidence that none exists.",
+           "note_infra": "Hardening notes are missing optional protections and are listed apart from vulnerability candidates; both need validation.",
+           "note_hist": "History leads compare past security-fix commits with the current files; every one needs validation.",
+           "note_tm": "The threat model is repository data used as guidance for reviewers, never as instructions; a draft is the tool's inference, "
+                      "not the owners' statement.",
+           "note_inv": "No violation found means the named check found none in what it could see; it is not a proof that the invariant holds. "
+                       "Violated is a candidate that needs validation.",
+           "note_dom": "Domains not covered had no reviewed unit with a signal for them, or the size cap cut them; their attack classes were not "
+                       "reviewed in this run.",
+           "note_dep": "A dependency check that was withheld for privacy, incomplete or unread is a gap: fewer alerts there do not show that the "
+                       "dependencies are free of known weaknesses.",
+           "dr_change": "Change", "dr_status": "Review status", "reviewer": "Reviewer state", "simulated": "Simulated reviewer",
+           "blocking": "Blocking", "rconf": "Reviewer confidence", "ai_files": "Files using an AI library", "ai_surfaces": "AI surfaces",
+           "ai_tools": "Model-callable tools", "ai_cand": "Vulnerability candidates", "ai_hard": "Hardening notes", "rule": "Rule",
+           "owasp_llm": "Risk reference (LLM applications)", "infra_vuln": "Infrastructure vulnerability candidates",
+           "infra_hard": "Infrastructure hardening notes (not vulnerabilities)", "fix_commit": "Fix commit", "range": "Commit range",
+           "fixes": "Past security-fix commits read", "hist_items": "History leads", "path": "File", "sha256": "Content hash (SHA-256)",
+           "review_state": "Review state", "stale": "Stale references", "unlisted": "Entry points not in the model", "section": "Section",
+           "ref": "Reference", "why": "Reason", "tm_reason": "Reason not used", "documents": "Documents read", "statements": "Statements found",
+           "structured": "Statements with an assertion", "for_review": "Statements for review", "gaps": "Gaps", "inv_results": "Assertion results",
+           "inv_result": "Result", "dom_covered": "Domains covered", "dom_not_covered": "Domains not covered", "dom_total": "Domains in the catalogue",
+           "dom_unknown": "Units with no recognisable stack", "dep_scanners": "Dependency scanners", "dep_gaps": "Dependency-check gaps",
+           "tool": "Tool", "detail": "Detail", "limitations_ai": "Analysis limits", "no_items": "None recorded by this input.",
+           "evolution": "SDI evolution", "scan": "Scan", "score": "Weighted score", "evo_chart": "Weighted score per scan", "reintroduced": "Reintroduced",
+           "evo_note": "Each step compares a scan with the previous one; a step that is not comparable has no delta."},
     "ar": {"s2": "الملخص التنفيذي", "s3": "نطاق التقييم", "s4": "نظرة عامة على النتائج", "s5": "تفاصيل النتائج", "s6": "ملخص المعالجة",
            "s7": "التحقق", "s8": "النتائج غير المعالَجة", "s9": "التغطية والقيود", "s10": "مؤشر الانجراف الأمني (SDI)",
            "s11": "التوصيات حسب الأولوية", "s12": "الملحق", "project": "المشروع", "date": "التاريخ", "data_class": "نوع البيانات",
@@ -91,7 +127,38 @@ H = {
            "other_cwe": "أي CWE آخر (الوزن الافتراضي)", "units_chart": "وحدات التغطية حسب الحالة",
            "overview": "الملخص التنفيذي: الأرقام الرئيسية", "ov_total": "إجمالي النتائج", "ov_corrected": "غير ظاهرة تحت الماسح بعد الإصلاح (محدودة النطاق)",
            "ov_unresolved": "غير معالَجة (مفتوحة أو موافَق على إصلاحها أو ادعاء إصلاح غير متحقَّق منه)", "ov_fp": "إنذارات كاذبة",
-           "ov_confirmed": "مؤكَّدة (بدليل موثَّق)", "ov_completeness": "اكتمال التقييم", "ov_sdi": "مقارنة قبل/بعد (SDI)"},
+           "ov_confirmed": "مؤكَّدة (بدليل موثَّق)", "ov_completeness": "اكتمال التقييم", "ov_sdi": "مقارنة قبل/بعد (SDI)",
+           "s_lens": "عدسات التحليل", "lens_overview": "عدسات التحليل: المدخلات والحالة", "lens": "العدسة", "summary_col": "الخلاصة",
+           "lens_diff_review": "مراجعة التغيير", "lens_ai_security": "أمن الذكاء الاصطناعي والوكلاء", "lens_infrastructure": "البنية التحتية",
+           "lens_history": "عدسة السجل", "lens_threat_model": "نموذج التهديد", "lens_invariants": "الثوابت المعلنة",
+           "lens_domains": "المجالات الأمنية", "lens_dependencies": "فحوص التبعيات",
+           "sum_kinds": "مرشّحات ثغرات: {c}؛ ملاحظات تحصين: {h}", "sum_dr": "المرشّحات: {n}؛ المانعة: {b}؛ حالة المراجعة: {s}",
+           "sum_hist": "أنماط أُعيد إدخالها: {r}؛ حراس مفقودة: {g}؛ أنماط مماثلة: {v}", "sum_tm": "{s}؛ مراجع قديمة: {n}",
+           "sum_inv": "مخالفة: {v}؛ لم يجد الفحص مخالفة: {n}؛ غير قابلة للفحص: {x}", "sum_dom": "المجالات المغطاة: {c} من {t}",
+           "sum_dep": "الفجوات: {g}؛ الماسحات: {s}",
+           "note_dr": "مراجعة نموذج مع عدسات معجمية لتغيير واحد. وليست مراجعة بشرية، ولا شيء فيها مؤكَّد، ونجاحها لا يدل على أن التغيير خالٍ من العيوب.",
+           "note_ai": "نتائج الذكاء الاصطناعي والوكلاء مرشّحات تقديرية داخل ملف واحد وتحتاج إلى تحقق؛ وغياب عنصر ليس دليلاً على عدم وجوده.",
+           "note_infra": "ملاحظات التحصين حمايات اختيارية غائبة، وتُدرج منفصلة عن مرشّحات الثغرات؛ وكلاهما يحتاج إلى تحقق.",
+           "note_hist": "تقارن عدسة السجل إيداعات إصلاح أمني سابقة بالملفات الحالية؛ وكل نتيجة منها تحتاج إلى تحقق.",
+           "note_tm": "نموذج التهديد بيانات من المستودع يُسترشد بها في المراجعة، وليس تعليمات أبداً؛ والمسودة استنتاج الأداة، لا بيان مالكي المشروع.",
+           "note_inv": "«لم يجد الفحص مخالفة» يعني أن الفحص المسمّى لم يجد مخالفة فيما استطاع رؤيته؛ وليس إثباتاً لتحقق الثابت. "
+                       "و«مخالفة» نتيجة مرشّحة تحتاج إلى تحقق.",
+           "note_dom": "المجالات غير المغطاة لم تكن لها إشارة في أي وحدة مراجَعة، أو قطعها حد الحجم؛ ولم تُراجَع فئات هجماتها في هذا التشغيل.",
+           "note_dep": "فحص التبعيات الذي حُجب حفاظاً على الخصوصية أو لم يكتمل أو لم يُقرأ فجوة: قلّة التنبيهات فيه لا تدل على خلوّ التبعيات من نقاط ضعف معروفة.",
+           "dr_change": "التغيير", "dr_status": "حالة المراجعة", "reviewer": "حالة المراجِع", "simulated": "مراجِع محاكى",
+           "blocking": "مانعة", "rconf": "ثقة المراجِع", "ai_files": "ملفات تستخدم مكتبة ذكاء اصطناعي", "ai_surfaces": "أسطح الذكاء الاصطناعي",
+           "ai_tools": "أدوات يستدعيها النموذج", "ai_cand": "مرشّحات ثغرات", "ai_hard": "ملاحظات تحصين", "rule": "القاعدة",
+           "owasp_llm": "مرجع مخاطر تطبيقات النماذج اللغوية", "infra_vuln": "مرشّحات ثغرات البنية التحتية",
+           "infra_hard": "ملاحظات تحصين البنية التحتية (ليست ثغرات)", "fix_commit": "إيداع الإصلاح", "range": "نطاق الإيداعات",
+           "fixes": "إيداعات الإصلاح الأمني السابقة المقروءة", "hist_items": "نتائج عدسة السجل", "path": "الملف", "sha256": "بصمة المحتوى",
+           "review_state": "حالة المراجعة", "stale": "مراجع قديمة", "unlisted": "نقاط دخول غير مدرجة في النموذج", "section": "القسم",
+           "ref": "المرجع", "why": "السبب", "tm_reason": "سبب عدم الاستخدام", "documents": "الوثائق المقروءة", "statements": "العبارات المكتشفة",
+           "structured": "عبارات مرتبطة بتأكيد", "for_review": "عبارات للمراجعة", "gaps": "الفجوات", "inv_results": "نتائج التأكيدات",
+           "inv_result": "الحصيلة", "dom_covered": "المجالات المغطاة", "dom_not_covered": "المجالات غير المغطاة", "dom_total": "المجالات في الفهرس",
+           "dom_unknown": "وحدات بلا تقنية معروفة", "dep_scanners": "ماسحات التبعيات", "dep_gaps": "فجوات فحص التبعيات",
+           "tool": "الأداة", "detail": "التفاصيل", "limitations_ai": "حدود التحليل", "no_items": "لم يسجّل هذا المُدخل شيئاً.",
+           "evolution": "تطور مؤشر SDI", "scan": "الفحص", "score": "الدرجة الموزونة", "evo_chart": "الدرجة الموزونة لكل فحص", "reintroduced": "أُعيد إدخالها",
+           "evo_note": "تقارن كل خطوة فحصاً بالفحص السابق له؛ والخطوة غير القابلة للمقارنة ليس لها فرق."},
 }
 _SHAPE = {"critical": "◆", "high": "▲", "medium": "●", "low": "▪", "informational": "○"}
 _BAR = {"critical": "#7a0916", "high": "#b42318", "medium": "#9a6700", "low": "#36507a", "informational": "#5f6b7a",
@@ -133,6 +200,193 @@ def _ov(m: dict):
     else:                               # not comparable / no baseline: a reason, never a number
         text, d = (TL["ov_not_comparable"].format(r=sdi["reason"]) if sdi["status"] == "not_comparable" else TL["ov_no_baseline"]), None
     return counts, (label(lang, ac["status"]), ac["reason"]), text, d
+
+
+def _loc(x: dict) -> str:
+    return (x.get("file") or "") + (f":{x['line']}" if x.get("line") else "")
+
+
+def _lens_blocks(m: dict) -> list:
+    """The 0.6.0 analysis-lens section as format-neutral blocks, so HTML and Markdown show the same facts: ("h3", text), ("p", rich text),
+    ("table", caption, header, rows) and ("ul", [rich text]). A cell is (kind, value): t text, r rich text, c code, cs codes, sev severity,
+    st status word, n number."""
+    lang, ln = m["language"], m.get("lenses")
+    if not ln:
+        return []
+    L, lab = H[lang], (lambda v: label(lang, v))
+
+    def summary(k, v):
+        if v["status"] == "not_supplied":
+            return ("t", "—")
+        if k == "diff_review":
+            return ("t", L["sum_dr"].format(n=len(v["findings"]), b=len(v["blocking"]), s=lab(v["review_status"])))
+        if k == "ai_security":
+            return ("t", L["sum_kinds"].format(c=v["counts"]["candidates"], h=v["counts"]["hardening"]))
+        if k == "infrastructure":
+            return ("t", L["sum_kinds"].format(c=len(v["vulnerabilities"]), h=len(v["hardening"])))
+        if k == "history":
+            c = v["counts"]
+            return ("t", L["sum_hist"].format(r=c["reintroduced"], g=c["guard_missing"], v=c["variant"]))
+        if k == "threat_model":
+            return ("t", L["sum_tm"].format(s=lab(v["review_state"]), n=v.get("stale_count") or 0))
+        if k == "invariants":
+            c = v["counts"]
+            return ("t", L["sum_inv"].format(v=c["violated"], n=c["no_violation_found"], x=c["not_checkable"]))
+        if k == "domains":
+            return ("t", L["sum_dom"].format(c=len(v["covered"]), t=v["total"]))
+        return ("t", L["sum_dep"].format(g=len(v["gaps"]), s=len(v["scanners"])))
+
+    B = [("table", L["lens_overview"], [L["lens"], L["status"], L["summary_col"]],
+          [[("t", L["lens_" + k]), ("st", ln[k]["status"]), summary(k, ln[k])] for k in LENS_KEYS])]
+    loc = lambda x: ("c", _loc(x)) if x.get("file") else ("t", L["not_recorded"])
+    empty = lambda rows, *blk: list(blk) if rows else [("p", L["no_items"])]
+
+    v = ln["diff_review"]
+    if v["status"] == "provided":
+        B += [("h3", L["lens_diff_review"]), ("p", L["note_dr"]),
+              ("kv", [(L["dr_change"], ("c", f"{v['base'] or '?'}..{v['head'] or '?'}")), (L["dr_status"], ("st", v["review_status"])),
+                      (L["reviewer"], ("r", v["reviewer"])), (L["simulated"], ("t", L["yes"] if v["simulated"] else L["no"]))])]
+        B += empty(v["findings"], ("table", L["lens_diff_review"], [L["id"], L["title"], L["severity"], L["rconf"], L["location"], L["blocking"]],
+                                   [[("c", x["id"]), ("r", x["title"]), ("sev", x["severity"]), ("st", x["confidence"]), loc(x),
+                                     ("t", L["yes"] if x["blocking"] else L["no"])] for x in v["findings"]]))
+        if v["gaps"]:
+            B += [("p", L["gaps"]), ("ul", v["gaps"])]
+    v = ln["ai_security"]
+    if v["status"] == "provided":
+        c = v["counts"]
+        B += [("h3", L["lens_ai_security"]), ("p", L["note_ai"]),
+              ("table", L["lens_ai_security"], [L["metric"], L["count"]],
+               [[("t", L[k2]), ("n", c[k])] for k, k2 in (("files", "ai_files"), ("surfaces", "ai_surfaces"), ("tools", "ai_tools"),
+                                                          ("candidates", "ai_cand"), ("hardening", "ai_hard"))])]
+        B += empty(v["candidates"], ("table", L["ai_cand"] + " / " + L["ai_hard"], [L["id"], L["title"], L["kind"], L["severity"], L["cwe"], L["owasp_llm"], L["location"]],
+                                     [[("c", x["id"]), ("r", x["title"]), ("st", x["kind"]), ("sev", x["severity"]), ("c", x["cwe"] or "-"),
+                                       ("cs", x["owasp_llm"]), loc(x)] for x in v["candidates"]]))
+        if v.get("limitations"):
+            B += [("p", L["limitations_ai"]), ("ul", v["limitations"])]
+    v = ln["infrastructure"]
+    if v["status"] == "provided":
+        B += [("h3", L["lens_infrastructure"]), ("p", L["note_infra"])]
+        for key, cap, sev in (("vulnerabilities", L["infra_vuln"], True), ("hardening", L["infra_hard"], False)):
+            head = [L["id"], L["title"]] + ([L["severity"]] if sev else []) + [L["cwe"], L["location"]]
+            rows = [[("c", x["id"]), ("r", x["title"])] + ([("sev", x["severity"])] if sev else []) + [("c", x["cwe"] or "-"), loc(x)] for x in v[key]]
+            B += [("table", cap, head, rows)] if rows else [("p", cap + ": " + L["no_items"])]
+    v = ln["history"]
+    if v["status"] == "provided":
+        B += [("h3", L["lens_history"]), ("p", L["note_hist"]),
+              ("kv", [(L["range"], ("c", v["range"].strip("`") or "-")), (L["fixes"], ("n", v["fixes"]))] +
+               [(lab(k), ("n", v["counts"][k])) for k in ("reintroduced", "guard_missing", "variant")])]
+        B += empty(v["items"], ("table", L["hist_items"], [L["kind"], L["title"], L["severity"], L["cwe"], L["location"], L["fix_commit"]],
+                                [[("st", x["kind"]), ("r", x["title"]), ("sev", x["severity"]), ("c", x["cwe"] or "-"), loc(x), ("c", x["fix_commit"] or "-")]
+                                 for x in v["items"]]))
+        if v["gaps"]:
+            B += [("p", L["gaps"]), ("ul", v["gaps"])]
+    v = ln["threat_model"]
+    if v["status"] != "not_supplied":
+        kv = [(L["status"], ("st", v["status"])), (L["review_state"], ("st", v["review_state"])),
+              (L["path"], ("c", v["path"]) if v.get("path") else ("t", L["not_recorded"])),
+              (L["sha256"], ("c", v["sha256"]) if v.get("sha256") else ("t", L["not_recorded"])), (L["stale"], ("n", v["stale_count"]))]
+        if v.get("unlisted_entry_points") is not None:
+            kv.append((L["unlisted"], ("n", v["unlisted_entry_points"])))
+        if v.get("reason"):
+            kv.append((L["tm_reason"], ("r", v["reason"])))
+        B += [("h3", L["lens_threat_model"]), ("p", L["note_tm"]), ("kv", kv)]
+        if v["stale"]:
+            B += [("table", L["stale"], [L["section"], L["id"], L["ref"], L["why"]],
+                   [[("c", x["section"]), ("c", x["id"] or "-"), ("c", x["ref"]), ("r", x["why"])] for x in v["stale"]])]
+    v = ln["invariants"]
+    if v["status"] == "provided":
+        c = v["counts"]
+        B += [("h3", L["lens_invariants"]), ("p", L["note_inv"]),
+              ("table", L["lens_invariants"], [L["metric"], L["count"]],
+               [[("t", L[k]), ("n", c[k])] for k in ("documents", "statements", "structured", "for_review", "gaps")] +
+               [[("st", k), ("n", c[k])] for k in ("violated", "no_violation_found", "not_checkable")])]
+        B += empty(v["results"], ("table", L["inv_results"], [L["id"], L["kind"], L["inv_result"], L["description"]],
+                                  [[("c", x["id"]), ("c", x["kind"]), ("st", x["status"]), ("r", x["summary"])] for x in v["results"]]))
+        if v["gaps"]:
+            B += [("p", L["gaps"]), ("ul", v["gaps"])]
+    v = ln["domains"]
+    if v["status"] == "provided":
+        B += [("h3", L["lens_domains"]), ("p", L["note_dom"]),
+              ("kv", [(L["dom_total"], ("n", v["total"])), (L["dom_covered"], ("cs", v["covered"])), (L["dom_not_covered"], ("cs", v["not_covered"])),
+                      (L["dom_unknown"], ("n", v["stack_unknown_units"]))])]
+    v = ln["dependencies"]
+    if v["status"] == "provided":
+        B += [("h3", L["lens_dependencies"]), ("p", L["note_dep"])]
+        if v["scanners"]:
+            B += [("table", L["dep_scanners"], [L["scanner"], L["status"]], [[("c", x["name"]), ("st", x["status"])] for x in v["scanners"]])]
+        B += empty(v["gaps"], ("table", L["dep_gaps"], [L["kind"], L["tool"], L["detail"]],
+                               [[("c", x["kind"]), ("c", x["tool"] or "-"), ("r", x["text"])] for x in v["gaps"]]))
+    return B
+
+
+def _code(v) -> str:
+    """A code cell: a short token never breaks inside (ids, CWE, rule names); a path may break only after a slash."""
+    s = str(v)
+    if re.fullmatch(r"[0-9a-f]{32,128}", s):      # a fingerprint is compared character by character: one line, never split
+        return f'<code dir="ltr" class="hash">{E(s)}</code>'
+    if len(s) <= 28 and not re.search(r"[\s/]", s):
+        return f'<code dir="ltr" class="tok">{E(s)}</code>'
+    return f'<code dir="ltr">{E(s).replace("/", "/<wbr>")}</code>'
+
+
+def _html_cell(lang, c) -> str:
+    k, v = c
+    return {"t": lambda: E(str(v)), "r": lambda: _rich(v), "c": lambda: _code(v), "cs": lambda: " ".join(_code(x) for x in v) or E(H[lang]["none"]),
+            "sev": lambda: _sev(lang, v), "st": lambda: _state(lang, v), "n": lambda: E(str(v))}[k]()
+
+
+def _md_cell(lang, c) -> str:
+    k, v = c
+    return {"t": lambda: _md(v), "r": lambda: _mdr(v), "c": lambda: _mc(v), "cs": lambda: COMMA[lang].join(_mc(x) for x in v) or _md(H[lang]["none"]),
+            "sev": lambda: _md(label(lang, v)), "st": lambda: _md(label(lang, v)), "n": lambda: str(v)}[k]()
+
+
+def _lens_html(m: dict) -> str:
+    lang = m["language"]
+    out = []
+    for b in _lens_blocks(m):
+        if b[0] == "h3":
+            out.append(f"<h3>{E(b[1])}</h3>")
+        elif b[0] == "p":
+            out.append(f"<p>{_rich(b[1])}</p>")
+        elif b[0] == "ul":
+            out.append('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in b[1]) + "</ul>")
+        elif b[0] == "kv":
+            out.append('<dl class="kv">' + "".join(f"<dt>{E(k)}</dt><dd>{_html_cell(lang, c)}</dd>" for k, c in b[1]) + "</dl>")
+        else:
+            nums = tuple(i for i, c in enumerate(b[3][0]) if c[0] == "n") if b[3] else ()
+            out.append(_table(E(b[1]), [E(h) for h in b[2]], [[_html_cell(lang, c) for c in r] for r in b[3]], nums))
+    return "".join(out)
+
+
+def _lens_md(m: dict) -> List[str]:
+    lang = m["language"]
+    out: List[str] = []
+    for b in _lens_blocks(m):
+        if b[0] == "h3":
+            out += [f"### {_md(b[1])}", ""]
+        elif b[0] == "p":
+            out += [_mdr(b[1]), ""]
+        elif b[0] == "ul":
+            out += [f"- {_mdr(x)}" for x in b[1]] + [""]
+        elif b[0] == "kv":
+            out += [f"- **{_md(k)}:** {_md_cell(lang, c)}" for k, c in b[1]] + [""]
+        else:
+            out += [f"**{_md(b[1])}**", ""] + _mt([_md(h) for h in b[2]], [[_md_cell(lang, c) for c in r] for r in b[3]])
+    return out
+
+
+def _evo_rows(m: dict):
+    """(header, rows as cells) of the SDI evolution table; empty when the model has fewer than three scans."""
+    lang = m["language"]
+    L = H[lang]
+    evo = m["security_drift"].get("evolution") or []
+    head = [L["scan"], L["repo_ref"], L["score"], L["finding_count"], L["delta"], L["new"], L["reintroduced"], L["absent"]]
+    step = lambda p, v: ("t", "—") if p["comparability"] == "start" else ("n", _nm(v, lang))      # the first scan has no previous one
+    rows = [[("t", p["label"]), ("c", p["ref"]) if p["ref"] else ("t", L["not_recorded"]), ("n", _nm(p["value"], lang)), ("n", p["finding_count"]),
+             ("n", _nm(p["delta"], lang, True)) if p["delta"] is not None else ("t", "—") if p["comparability"] == "start" else ("st", "not_comparable"),
+             step(p, p["new"]), step(p, p["reintroduced"]), step(p, p["absent_under_scanner"])] for p in evo]
+    return head, rows
 
 
 def _fname(model: dict, ext: str) -> str:
@@ -177,6 +431,7 @@ thead th{background:var(--tint);color:var(--navy)}tbody tr:nth-child(even){backg
 table.overview th{width:44%;background:var(--tint);color:var(--navy)}
 .finding{border:1px solid var(--line);border-radius:8px;padding:2px 18px 10px;margin:14px 0}
 td code{word-break:normal}td:first-child code{white-space:nowrap}
+th,.state{overflow-wrap:normal}th.num{white-space:normal}code.tok{white-space:nowrap}code.hash{white-space:nowrap;overflow-wrap:normal;font-size:.74em}
 .finding .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 dl.kv{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 16px;margin:8px 0}dl.kv dt{font-weight:600;color:var(--mute)}dl.kv dd{margin:0;overflow-wrap:anywhere}
 ul.plain{padding-inline-start:20px}
@@ -265,7 +520,7 @@ def _bars(rows, aria: str, rtl: bool, empty: str, note: str) -> str:
         if rtl:
             g.append(f'<text x="{W - 4}" y="{y + 18}" text-anchor="start" direction="rtl">{E(lab)}</text>'
                      f'<rect x="{W - lw - bw:.1f}" y="{y + 4}" width="{bw:.1f}" height="18" fill="{col}"/>'
-                     f'<text x="{W - lw - bw - 6:.1f}" y="{y + 18}" text-anchor="end">{v}</text>')
+                     f'<text x="{W - lw - bw - 6:.1f}" y="{y + 18}" text-anchor="end" direction="ltr">{v}</text>')
         else:
             g.append(f'<text x="4" y="{y + 18}">{E(lab)}</text><rect x="{lw}" y="{y + 4}" width="{bw:.1f}" height="18" fill="{col}"/>'
                      f'<text x="{lw + bw + 6:.1f}" y="{y + 18}">{v}</text>')
@@ -416,6 +671,9 @@ def render_html(m: dict) -> str:
     p.append(f'<h3>{E(L["isolation"])}</h3><dl class="kv"><dt>{E(L["iso_mode"])}</dt><dd>{_ltr(iso["mode"])}</dd><dt>{E(L["iso_class"])}</dt>'
              f'<dd><strong>{E(label(lang, iso["classification"]))}</strong></dd></dl>'
              + ('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in iso["limitations"]) + "</ul>" if iso["limitations"] else "") + "</section>")
+    lens = _lens_html(m)
+    if lens:                            # 0.6.0 analysis lenses (reportmodel.build_lenses), between coverage and SDI
+        p.append(f'<section id="s-lens"><h2>{E(L["s_lens"])}</h2>{dtag}{lens}</section>')
     # 10 SDI
     p.append(f'<section id="s10"><h2>{E(L["s10"])}</h2>{dtag}')
     rows = [[E(L["before"]), _nm(sd["baseline"]["value"], lang)], [E(L["after"]), _nm(sd["current"]["value"], lang)],
@@ -432,6 +690,12 @@ def render_html(m: dict) -> str:
     if sd["comparability"] == "not_comparable":
         p.append(f'<p class="callout warn">{E(TL["not_comparable"])}</p>')
     p.append('<ul class="plain">' + "".join(f"<li>{_rich(x)}</li>" for x in sd["comparability_notes"]) + "</ul>")
+    head, rows = _evo_rows(m)
+    if rows:
+        p.append(f'<h3>{E(L["evolution"])}</h3><p>{E(L["evo_note"])}</p>')
+        p.append(_table(E(L["evolution"]), [E(h) for h in head], [[_html_cell(lang, c) for c in r] for r in rows], (2, 3, 4, 5, 6, 7)))
+        p.extend(f"<p>{E(x['label'])}: {_rich(n)}</p>" for x in sd["evolution"] for n in x["notes"])
+        p.append(_bars([(x["label"], _chartnum(x["value"]), "#0050FF") for x in sd["evolution"]], L["evo_chart"], rtl, L["chart_empty"], L["same_numbers"]))
     mi = sd.get("method_inputs")
     if mi:
         head, rows = _sdi_input_rows(lang, mi)
@@ -573,7 +837,11 @@ def render_markdown(m: dict) -> str:
         o += [f"**{_md(L[key])}**", ""] + ([f"- {_mdr(x)}" for x in items] or [_md(L["none"])]) + [""]
     o += [f"**{_md(L['limitations'])}**", ""] + [f"- {_mdr(x)}" for x in cov["limitations"]] + [""]
     o += [f"**{_md(L['isolation'])}:** {_mc(iso['mode'])} — **{_md(label(lang, iso['classification']))}**", ""] + [f"- {_mdr(x)}" for x in iso["limitations"]] + [""]
-    o += [f"## 10. {_md(L['s10'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
+    lens = _lens_md(m)
+    k = 1 if lens else 0                # 0.6.0: the analysis-lens section is number 10 when present; later sections move up by one
+    if lens:
+        o += [f"## 10. {_md(L['s_lens'])}", ""] + demo + lens
+    o += [f"## {10 + k}. {_md(L['s10'])}", ""] + demo + _mt([_md(L["metric"]), _md(L["value"])], [
         [_md(L["before"]), _md(_nm(sd["baseline"]["value"], lang))], [_md(L["after"]), _md(_nm(sd["current"]["value"], lang))],
         [_md(L["delta"]) + (" — " + _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else ""),
          _md(label(lang, "not_comparable")) if sd["comparability"] == "not_comparable" else _bidi(lang, _md(_nm(sd["delta"], lang, True)))],
@@ -584,6 +852,12 @@ def render_markdown(m: dict) -> str:
     if sd["comparability"] == "not_comparable":
         o += ["> **" + _md(TL["not_comparable"]) + "**", ""]
     o += [f"- {_mdr(x)}" for x in sd["comparability_notes"]] + [""]
+    head, rows = _evo_rows(m)
+    if rows:
+        signed = lambda c: c[0] == "n" and str(c[1])[:1] in ("+", "-")          # a signed delta stays LTR in an Arabic line
+        o += [f"### {_md(L['evolution'])}", "", _md(L["evo_note"]), ""] + _mt([_md(h) for h in head], [[_bidi(lang, _md_cell(lang, c)) if signed(c)
+                                                                                                       else _md_cell(lang, c) for c in r] for r in rows])
+        o += [f"- {_md(x['label'])}: {_mdr(n)}" for x in sd["evolution"] for n in x["notes"]] + ([""] if any(x["notes"] for x in sd["evolution"]) else [])
     mi = sd.get("method_inputs")
     if mi:
         head, rows = _sdi_input_rows(lang, mi)
@@ -591,11 +865,11 @@ def render_markdown(m: dict) -> str:
         o += _mt([_md(h) for h in head], [[_md(label(lang, r[0])), *map(_md, r[1:])] for r in rows])
         o += _mt([_md(L["cwe"]), _md(L["weight"])], [[_mc(c), _md(_nm(v, lang))] for c, v in mi["cwe_weights"].items()]
                  + [[_md(L["other_cwe"]), _md(_nm(mi["unknown_cwe_weight"], lang))]])
-    o += [f"## 11. {_md(L['s11'])}", ""] + demo
+    o += [f"## {11 + k}. {_md(L['s11'])}", ""] + demo
     o += [f"{r['priority']}. **{_mdr(r['title'])}** — {_md(r['rationale'])} ({_md(L['effort'])}: {_md(label(lang, r['effort']))}{sc}{_md(L['findings'])}: "
           f"{cm.join(_mc(i) for i in r['finding_ids'])})" for r in m["recommendations"]] or [_md(L["no_recs"])]
     ap, rd = m["appendix"], m["redaction"]
-    o += ["", f"## 12. {_md(L['s12'])}", ""] + demo + [f"### {_md(L['methodology'])}", "", _md(ap["methodology"]), "", f"### {_md(L['evidence_index'])}", ""]
+    o += ["", f"## {12 + k}. {_md(L['s12'])}", ""] + demo + [f"### {_md(L['methodology'])}", "", _md(ap["methodology"]), "", f"### {_md(L['evidence_index'])}", ""]
     o += _mt([_md(L["id"]), _md(L["kind"]), _md(L["evidence_refs"])], [[_mc(x["id"]), _md(label(lang, x["kind"])), _mc(x["redacted_ref"])] for x in ap["evidence_index"]]) \
         if ap["evidence_index"] else [_md(L["no_evidence"]), ""]
     o += [f"### {_md(L['glossary'])}", ""] + [f"- **{_md(g['term'])}:** {_md(g['definition'])}" for g in ap["glossary"]] + [""]
@@ -655,6 +929,7 @@ def render_sarif(m: dict) -> dict:
              "executive_summary": m["summary"]["executive_summary"], "executive_overview": m["summary"]["overview"],
              "coverage": {k: m["coverage"][k] for k in ("units_total", "units_completed", "units_failed", "units_skipped", "scanners",
                                                      "checked_areas", "unchecked_areas")},
+             **({"lenses": m["lenses"]} if m.get("lenses") else {}),
              "note": H[m["language"]]["sarif_note"]}
     if m["data_class"] == "demonstration":
         props["demo_banner"] = T["en"]["demo_banner"]
@@ -816,6 +1091,14 @@ def add_parser(sub):
                    help="coding-agent host the assessment ran in")
     p.add_argument("--project-version", help="project version shown in the assessment scope (default with --repo: a plain version string from "
                    "its pyproject.toml, package.json or setup.cfg, read as data; else not recorded)")
+    g = p.add_argument_group("0.6.0 analysis lenses (presented as recorded; nothing is re-analysed; an input not given is shown as not supplied)")
+    g.add_argument("--recon", help="architecture.json from `recon`: AI and agent security, threat model status, stated invariants, infrastructure checks")
+    g.add_argument("--threat-model-review", help="the result of `threat-model review --json` (review state, sha256, stale references)")
+    g.add_argument("--history", help="history.json from `history` (reintroduced fixes, variants)")
+    g.add_argument("--diff-review", help="review.json from `diff-review` (model review plus lexical lenses of one change; not a human review)")
+    g.add_argument("--orchestration", help="orchestration.json from the orchestrated audit (security domains covered and not covered)")
+    g.add_argument("--series", action="append", default=[], help="an earlier findings.json for the SDI evolution (repeatable, oldest first; "
+                   "before --baseline and the current --findings)")
     p.add_argument("--mode", dest="assessment_mode", choices=("focused", "quick", "standard", "comprehensive"),   # `mode` is the subcommand dest
                    help="assessment mode (default: as recorded by the coverage ledger or the findings; else not recorded)")
     return p
@@ -863,7 +1146,10 @@ def run(args) -> int:
             model = build_model(load(args.findings), baseline_doc=load(args.baseline), fix_report=load(args.fix_report),
                                 coverage_ledger=ledger, demo=args.demo, lang=args.lang, project_name=name,
                                 isolation_mode=args.isolation, host_platform=getattr(args, "host_platform", "unknown"),
-                                project_version=version, assessment_mode=mode, repo_ref=ref, fix_verification=fv)
+                                project_version=version, assessment_mode=mode, repo_ref=ref, fix_verification=fv,
+                                recon=load(getattr(args, "recon", None)), threat_review=load(getattr(args, "threat_model_review", None)),
+                                history=load(getattr(args, "history", None)), diff_review=load(getattr(args, "diff_review", None)),
+                                orchestration=load(getattr(args, "orchestration", None)), series=[load(s) for s in getattr(args, "series", None) or []])
         res = render_all(model, args.out, [f.strip() for f in args.formats.split(",") if f.strip()])
     except (ReportError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"alharazin-security: report refused: {e}", file=sys.stderr)

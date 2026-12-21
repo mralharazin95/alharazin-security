@@ -193,10 +193,15 @@ Order is fixed so users can compare reports:
    assessment”, never “no vulnerabilities exist”.
 9. Coverage and limitations: units, scanners, checked/unchecked areas,
    isolation classification and named limitations.
-10. Security Drift Index: before, after, delta, new/persistent/absent-under-
-    scanner, comparability statement.
-11. Prioritized recommendations.
-12. Appendix: methodology, evidence index, glossary, redaction statement.
+10. Analysis lenses (0.6.0; written by the builder, absent only in an older
+    re-rendered model): change review, AI and agent security, infrastructure,
+    history lens, threat model, stated invariants, security domains,
+    dependency checks. Each lens says whether its input was supplied.
+11. Security Drift Index: before, after, delta, new/persistent/absent-under-
+    scanner, comparability statement; the SDI evolution when three or more
+    scans are given.
+12. Prioritized recommendations.
+13. Appendix: methodology, evidence index, glossary, redaction statement.
 
 Partial, failed, refused, or budget-exhausted assessments still produce a
 report when safe, with completion status prominent on the cover and summary.
@@ -544,6 +549,36 @@ than or differs from the text above:
   `report_id` is a random UUID unless one is given.
 - Estimator output is not included in reports.
 - Output file names are `alharazin-report[-demo].{html,pdf,md,json,sarif}`.
+
+### Analysis lenses and SDI evolution (0.6.0, WP-R)
+
+- `lenses` (top-level, schema-checked; `reportmodel.build_lenses`) presents existing outputs as recorded; nothing is re-analysed.
+  Inputs (`report` flags): `--recon` (`sdi-architecture/1` architecture.json: `ai_analysis`, `threat_model`, `stated_invariants`,
+  `infra_checks`), `--threat-model-review` (`threat-model review --json`: status valid/stale/refused, sha256, stale references,
+  unlisted entry points), `--history` (`alharazin-history/1`), `--diff-review` (`alharazin-diff-review/1` review.json),
+  `--orchestration` (`alharazin-orchestration/1`; domains via `unitreview.class_coverage`), and from `--findings` itself the
+  infrastructure findings of `alharazin-infra` and the dependency coverage gaps (`dependency_*` kinds or category `dependencies`)
+  with the dependency scanners' status. An input of the wrong schema, or of the other data class, is refused (exit 2, nothing written).
+- Eight lenses, each `status: provided` or `not_supplied` (the threat model also `valid | stale | refused | not_provided | rejected |
+  too_large`); a lens without input is listed as "Input not supplied (not checked in this report)", never as an empty clean section.
+  Infrastructure lists vulnerability candidates and hardening notes (no severity column) in separate tables. Stated invariants use
+  "No violation found (not a proof)", "Violated (candidate, needs validation)" and "Not checkable"; nothing is called proven. The change
+  review is labelled a model review plus lexical lenses, not a human review. Items are capped at 50 per list.
+- Engine and model text in a lens (rule titles, summaries, reasons, gaps) is quoted verbatim in an Arabic report (`verbatim`); the
+  Arabic AI titles come from the engine's `title_ar`. The claims lint judges a copy with that input text replaced (`lint_copy`).
+- Text is cut only at whitespace (`reportmodel._clip`, also used for finding titles) so redaction, which runs on the finished model,
+  never sees half a credential, path or host name.
+- `security_drift.evolution`: with `--series` (earlier findings documents, oldest first) the scans `series + baseline + current` (three
+  or more) are scored with `core.analyze`: per point the weighted score, counted findings, delta from the previous scan, new (with
+  reintroduced), reintroduced, absent under scanner and the reasons a step is not comparable (core reasons or a scan-scope change).
+  A non-comparable step has `delta: null` (`finalize` nulls it, `validate_model` refuses otherwise); the last point equals the current
+  score. HTML/PDF/Markdown show a table and a bar chart under the SDI section; JSON and SARIF carry the array in `security_drift`.
+- SARIF carries the lenses under run `properties.lenses`. HTML: section id `s-lens` between `s9` and `s10`; Markdown numbers it 10
+  and moves SDI, recommendations and appendix to 11-13 (an older model without lenses keeps 10-12).
+- Semantic consistency is tested by extracting the same facts (counts per severity and remediation state, finding ids and severities,
+  unchecked-area count, dependency gap kinds, SDI and evolution values, lens identifiers and statuses, threat-model sha256, uncovered
+  domains) from HTML, Markdown, JSON and SARIF and, on macOS, identifiers and evolution values from the PDF text
+  (`tests/test_v060_reports.py`); the English and Arabic models carry the same facts.
 
 ### Presentation and honesty invariants (owner review 2026-12-14, 0.5.0rc1)
 

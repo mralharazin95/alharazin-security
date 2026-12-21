@@ -36,7 +36,7 @@ from typing import Dict, List, Optional
 
 from .sandbox import Sandbox, resolve
 from . import execprofile as X
-from . import safegit
+from . import _io, safegit
 
 SCHEMA = "sdi-evidence/1"
 OUTCOME_PREFIX = "SDI-EVIDENCE-OUTCOME "
@@ -86,11 +86,10 @@ def sha256_bytes(b: bytes) -> str:
 
 
 def sha256_file(path: str) -> str:
-    """Raises OSError for anything but a regular file: a FIFO is opened non-blocking and never read (D-Q3: it would block forever)."""
+    """Raises OSError for anything but a regular file: a FIFO is never read (D-Q3: it would block forever) and, since WP-S2, a symlink
+    is never followed and a file swapped in after the check is refused (_io.open_regular)."""
     h = hashlib.sha256()
-    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-            raise OSError(f"not a regular file: {path}")
+    with _io.open_regular(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -244,16 +243,20 @@ def snapshot_tree(src: str, dst: str, readable_by_others: bool = False, exclude=
                     count += 1
                     if count > MAX_SNAPSHOT_FILES:
                         raise PermissionError(f"source has more than {MAX_SNAPSHOT_FILES} files; refusing an incomplete snapshot")
-                    fd = os.open(os.path.join(src, r), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-                    try:
-                        if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    try:      # WP-S2: O_NONBLOCK, so a FIFO swapped in after the scan cannot block the copy; identity = the scanned file
+                        i = _io.open_regular(os.path.join(src, r), "rb")
+                    except OSError as err:
+                        if err.errno is not None:       # a real read error still fails the snapshot
+                            raise
+                        excluded.append(r)              # not a regular file, or changed since the scan: never copied
+                        continue
+                    with i:
+                        if not _io.same_file(os.fstat(i.fileno()), st):
                             excluded.append(r)
                             continue
                         out = os.open(os.path.join(dst, r), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                        with os.fdopen(out, "wb") as o, os.fdopen(fd, "rb", closefd=False) as i:
+                        with os.fdopen(out, "wb") as o:
                             shutil.copyfileobj(i, o)
-                    finally:
-                        os.close(fd)
                     os.chmod(os.path.join(dst, r), f_mode)
                 else:
                     excluded.append(r)

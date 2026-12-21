@@ -64,8 +64,12 @@ def config_hash(cmd: str, src: str, config_files: List[str]) -> str:
     for rel in sorted(config_files):
         p = os.path.join(src, rel)
         h.update(rel.encode())
-        if os.path.isfile(p):
-            h.update(_io.oread(p, "rb"))
+        if _io.is_regular(p):
+            try:
+                with _io.open_regular(p, "rb") as fh:      # WP-S2: a target's config file, never through a symlink or a FIFO
+                    h.update(fh.read())
+            except OSError:
+                h.update(b"\0unreadable")
     return h.hexdigest()[:12]
 
 
@@ -224,6 +228,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
     fc.add_argument("--sandbox-image", default="python:3.12-slim")
     fc.add_argument("--sandbox-scope", choices=["tests", "all"], default="tests", help="'all' also boxes the scanner; the host agent is never boxed by this command")
     fc.add_argument("--scanner-image", default="")
+    fc.add_argument("--verifier", metavar="SOCKET", help="opt-in H-05 separation (needs --plan): send the plan branch's git objects to the verifier "
+                    "service on this Unix socket, which re-runs the gates under its own OS identity and signs the result; the result is labelled "
+                    "'verified by separate identity' only when `verifier doctor` proves separation, otherwise RESTRICTED (H-05)")
     f.add_argument("--pr-body", help="write a Markdown review bundle (evidence, residual risks, checklist) to this path; the tool never opens a PR")
     fp = sub.add_parser("fix-plan", help="freeze a repair plan BEFORE any patch: base commit, findings in scope, scanner/tests, strict gates; prints the fingerprint the user authorizes")
     fp.add_argument("--repo", default=".")
@@ -262,6 +269,19 @@ def _main(argv: Optional[List[str]] = None) -> int:
     vr.add_argument("--plan-sha256", help="the plan fingerprint the user authorized: the report and its ledger must carry it; required for a "
                     "report graded under a plan (without it the check fails)")
     vr.add_argument("--json", action="store_true")
+    vr.add_argument("--trusted", action="store_true", help="the report is a verifier-result.json from `fix-check --verifier`: ask the verifier (--verifier) "
+                    "whether it issued exactly this record and check it is bound to the branch tip and tree; 'verified by separate identity' only "
+                    "when `verifier doctor` proves separation, otherwise RESTRICTED (H-05) and exit 3")
+    vr.add_argument("--verifier", metavar="SOCKET", help="verifier socket, for --trusted")
+    vfy = sub.add_parser("verifier", description="Opt-in H-05 trust separation. Until the owner's setup is in effect and `doctor` passes, "
+                         "every repair result stays RESTRICTED (H-05: same-user check, not tamper-proof).", help="opt-in H-05 trust separation: `serve` runs the verification service (as the dedicated verifier user, "
+                         "started by launchd/systemd after the owner ran scripts/h05/setup-*.sh); `doctor` reports whether separation is actually "
+                         "in effect and fails closed (otherwise every repair result stays RESTRICTED, H-05)")
+    vfy.add_argument("action", choices=["serve", "doctor"])
+    vfy.add_argument("--config", help="serve: the owner-written service config (JSON, schema alharazin-verifier-config/1)")
+    vfy.add_argument("--socket", help="doctor: the verifier socket")
+    vfy.add_argument("--expect-user", help="doctor: the verifier user name the owner created")
+    vfy.add_argument("--json", action="store_true")
     sc = sub.add_parser("scan", help="run the installed scanners (Semgrep, Bandit, gitleaks, OSV-Scanner, pip-audit, npm audit) plus the built-in "
                         "lexical IaC checks (alharazin-infra) and merge into findings.json")
     sc.add_argument("src", nargs="?", default=".")
@@ -382,7 +402,10 @@ def _main(argv: Optional[List[str]] = None) -> int:
                         "(codex adapter) or hand packets to the host agent's own reviewers (dispatch/ingest), separate critic (model review), advanced passes, report. "
                         "Missing, failed or malformed reviewer output is never clean; agents never confirm")
     oc.add_argument("action", choices=["advise", "plan", "estimate", "authorize", "run", "dispatch", "ingest", "passes", "report", "drift", "gate"])
-    oc.add_argument("--invocations", type=int, help="authorize: hard cap on agent invocations for this orchestration (never exceeded without a new authorization)")
+    oc.add_argument("--invocations", type=int, help="authorize: hard cap on agent invocations for this orchestration (never exceeded without a new authorization); "
+                    "estimate: try a cap without authorizing it (mandatory critics are reserved first; what does not fit is listed as a gap)")
+    oc.add_argument("--text", action="store_true", help="estimate: plain text with P10/P50/P90, 'insufficient data' where too few runs were measured, "
+                    "and the calibration's leave-one-run-out error (experimental, not for budget authorization)")
     oc.add_argument("--second-limit", type=int, help="passes: at most this many ranked second-pass units")
     oc.add_argument("--dep-sources", action="append", default=[], help="passes: an approved `dep-source` output directory (repeatable); the "
                     "parser-misuse pass pairs call sites with the library functions found there (read as data, never executed or fetched)")
@@ -558,6 +581,38 @@ def _main(argv: Optional[List[str]] = None) -> int:
               f"ledger: {res['ledger']} (intact: {res['ledger_verified']})\nreport: {hp}")
         return 0 if res["remaining_targets"] == 0 else 1
 
+    if a.mode == "verifier":
+        from . import verifier as VF
+        try:
+            if a.action == "serve":
+                if not a.config:
+                    raise VF.VerifierError("serve needs --config")
+                svc = VF.Service(a.config)
+                print(f"alharazin-security verifier: serving {svc.path} as uid {svc.uid} for client uid {svc.client_uid}", file=sys.stderr)
+                svc.serve()
+                return 0
+            if not a.socket:
+                raise VF.VerifierError("doctor needs --socket")
+            doc = VF.doctor(a.socket, a.expect_user)
+        except (VF.VerifierError, OSError, PermissionError) as e:
+            print(f"alharazin-security: verifier refused: {e}", file=sys.stderr)
+            return 3 if a.action == "serve" else 2
+        sys.stdout.write(json.dumps(doc, indent=1) + "\n" if a.json else VF.render_doctor(doc))
+        return 0 if doc["separated"] else 1
+
+    if a.mode == "verify-repair" and (a.trusted or a.verifier):
+        from . import verifier as VF
+        if not (a.trusted and a.verifier):
+            print("alharazin-security: error: --trusted and --verifier go together", file=sys.stderr)
+            return 2
+        try:
+            res = VF.confirm(a.verifier, a.report, a.repo, a.plan_sha256 or "")
+        except (VF.VerifierError, OSError, ValueError) as e:
+            print(f"alharazin-security: error: {e}", file=sys.stderr)
+            return 2
+        sys.stdout.write(json.dumps(res, indent=1) + "\n" if a.json else VF.render_confirm(res))
+        return 0 if res["separated"] else 3 if res["ok"] else 1
+
     if a.mode == "verify-repair":
         from .repairverify import verify as verify_repair, render_text as vr_text
         try:
@@ -617,6 +672,21 @@ def _main(argv: Optional[List[str]] = None) -> int:
         if relaxed:
             print("alharazin-security: error: with --plan every gate setting comes from the authorized plan; remove: " + ", ".join(relaxed), file=sys.stderr)
             return 2
+        if a.verifier:
+            from . import verifier as VF
+            try:
+                from .fixplan import load_plan as _lp
+                out = a.out if a.out != "sdi-drift-out" else (_lp(a.plan, a.plan_sha256)[0].get("out_dir") or a.out)
+                res = VF.submit(a.verifier, a.repo, a.plan, a.plan_sha256, out)
+            except (VF.VerifierError, RuntimeError, ValueError, OSError, KeyError) as e:
+                print(f"alharazin-security: error: {e}", file=sys.stderr)
+                return 2
+            rec = res["record"]
+            print(f"verifier verdict: {'REPAIR GATE ACCEPTED' if rec['accepted'] else 'REPAIR GATE REJECTED'} for commit {rec['commit']} "
+                  f"(tree {rec['tree'][:12]}, plan {rec['plan_sha256'][:16]}); gates re-run by uid {rec['verifier']['uid']} from git objects\n"
+                  f"trust: {res['label']}\nrecord: {res['path']} (check it before merging: verify-repair --trusted --verifier {a.verifier} "
+                  f"--plan-sha256 <authorized> {res['path']})")
+            return (0 if res["trust"]["level"] == "separated" else 3) if rec["accepted"] else 1
         try:
             plan, psha = load_plan(a.plan, a.plan_sha256)
             if a.base and a.base != plan["base"]:
@@ -646,6 +716,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
 
     if a.mode == "fix-check":
         from .repair import FixConfig, fix_check
+        if a.verifier:
+            print("alharazin-security: error: --verifier needs an authorized plan (--plan and --plan-sha256)", file=sys.stderr)
+            return 2
         missing = [n for n, v in (("--base", a.base), ("--branch", a.branch), ("--scan-cmd", a.scan_cmd), ("--test-cmd", a.test_cmd)) if not v]
         if missing:
             print("alharazin-security: error: without --plan these are required: " + ", ".join(missing), file=sys.stderr)
@@ -890,7 +963,9 @@ def _orchestrate(a, UR) -> int:
             # codex-ver1 H-06: both sides must be complete; an incomplete baseline makes "nothing introduced" meaningless
             return 3 if "complete" != d["coverage"]["after"] or "complete" != d["coverage"]["before"] else (1 if d["introduced"] else 0)
         if a.action == "estimate":
-            print(json.dumps(UR.estimate(st, a.parallel, usd_per_mtok_in=a.usd_per_mtok_in, usd_per_mtok_out=a.usd_per_mtok_out), indent=1))
+            from . import budget as B
+            est = UR.estimate(st, a.parallel, usd_per_mtok_in=a.usd_per_mtok_in, usd_per_mtok_out=a.usd_per_mtok_out, cap=a.invocations)
+            print(B.text(est) if a.text else json.dumps(est, indent=1))
             return 0
         if a.action == "run":
             ad = UR.preset_adapter(a.adapter, a.model, a.agent_bin, a.isolation)

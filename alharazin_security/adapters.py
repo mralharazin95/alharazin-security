@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import stat
 import re
 import shutil
 import subprocess
@@ -341,18 +340,11 @@ _CARGO_ATTRS = {"version", "package", "features", "default-features", "optional"
 
 def _read_manifest(p: str):
     """A manifest's text, or None: never through a symlink (O_NOFOLLOW) and never more than 1 MiB."""
+    from . import _io
     try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        return _io.read_regular(p, _MANIFEST_MAX).decode("utf-8", "replace")   # WP-S2: no symlink, FIFO or device; swap refused
     except OSError:
         return None
-    try:
-        with os.fdopen(fd, "rb") as fh:
-            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-                return None                            # a FIFO or device named like a manifest: never read (it could block)
-            data = fh.read(_MANIFEST_MAX + 1)
-    except OSError:
-        return None
-    return None if len(data) > _MANIFEST_MAX else data.decode("utf-8", "replace")
 
 
 def manifest_pins(src: str) -> dict:

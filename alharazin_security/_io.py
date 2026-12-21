@@ -14,19 +14,56 @@ def is_regular(path) -> bool:
         return False
 
 
-def open_regular(path, mode="r", *, encoding=None, errors=None):
-    """Open a file of an untrusted tree for reading: O_NOFOLLOW (no final symlink) and O_NONBLOCK (a FIFO swapped in after a walker's
-    lstat does not block the open), then fstat on the opened descriptor; anything but a regular file raises OSError (D-Q2/D-Q3)."""
+def same_file(a, b) -> bool:
+    """Whether two stat results name the same file (identity rule of upstream security-audit-skill safe-open.cjs `sameFile`, d6b2b07):
+    a file ID (st_ino) of 0 names no file, so it never matches; a device ID of 0 is unknown (some Windows builds report it from lstat
+    only), so dev must match only when both are known; a birth time, where both results carry one, must match."""
+    if not a.st_ino or a.st_ino != b.st_ino:
+        return False
+    if a.st_dev and b.st_dev and a.st_dev != b.st_dev:
+        return False
+    ba, bb = getattr(a, "st_birthtime", None), getattr(b, "st_birthtime", None)
+    return ba is None or bb is None or ba == bb
+
+
+def open_regular(path, mode="r", *, encoding=None, errors=None, dir_fd=None):
+    """Open a file of an untrusted tree for reading (D-Q2/D-Q3, WP-S2). lstat first: anything but a regular file (symlink, FIFO,
+    device, socket, directory) is refused before any open, and so is a file whose file system reports no file ID (st_ino 0: a swap
+    could not be detected, upstream 23adadf). Then open with O_NOFOLLOW (no final symlink) and O_NONBLOCK (a FIFO swapped in after the
+    lstat does not block), fstat the descriptor, and require a regular file with the identity the lstat saw (`same_file`): a file
+    swapped in between the two raises OSError ("changed while it was opened") instead of being read. `dir_fd` opens relative to a
+    directory descriptor."""
     import os
     import stat
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    before = os.lstat(path, dir_fd=dir_fd)
+    if not stat.S_ISREG(before.st_mode):
+        raise OSError(f"not a regular file: {path}")
+    if not before.st_ino:
+        raise OSError(f"on a file system that reports no file ID, so a swap cannot be detected; refused: {path}")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dir_fd)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        after = os.fstat(fd)
+        if not stat.S_ISREG(after.st_mode):
             raise OSError(f"not a regular file: {path}")
+        if not same_file(after, before):
+            raise OSError(f"changed while it was opened: {path}")
         return os.fdopen(fd, mode, encoding=encoding, errors=errors)
     except BaseException:
         os.close(fd)
         raise
+
+
+def read_regular(path, cap, *, dir_fd=None):
+    """Bytes of a regular file of an untrusted tree (open_regular), at most `cap`; a larger file raises OSError (EFBIG) instead of
+    being read in part. The size is the opened descriptor's, so a file grown after a walker's check is still refused."""
+    import errno
+    import os
+    with open_regular(path, "rb", dir_fd=dir_fd) as fh:
+        size = os.fstat(fh.fileno()).st_size
+        data = fh.read(cap + 1) if size <= cap else b""
+        if size > cap or len(data) > cap:
+            raise OSError(errno.EFBIG, f"{max(size, len(data))} bytes exceeds the {cap} byte limit", path)
+        return data
 
 
 def package_json(name: str):

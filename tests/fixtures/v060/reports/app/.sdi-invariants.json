@@ -1,0 +1,3 @@
+{"schema": "alharazin-invariants-spec/2",
+ "invariants": [{"id": "INV-no-shell", "kind": "forbidden_call", "calls": ["subprocess.run"], "paths": ["app/*.py"],
+                 "description": "model output never reaches a shell", "source": "SECURITY.md:4"}]}

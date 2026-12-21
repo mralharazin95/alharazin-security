@@ -59,6 +59,27 @@ class HistoryLens(unittest.TestCase):
         self.assertEqual(c[0]["evidence"]["revert_commit"], res["fixes"][0]["reverted_by"])
         AIO.validate_candidates(res["submission"])                            # audit-submit accepts it
 
+    def test_reverted_fix_without_a_lexical_rule_is_still_a_lead(self):
+        # found in the 0.6.0 integration: a multi-line parameterized fix matched no diff rule, and its full revert raised nothing
+        vuln = "def find(conn, owner):\n    return conn.execute(f\"SELECT id FROM t WHERE owner = '{owner}'\").fetchall()\n"
+        fixed = ("def find(conn, owner):\n    return conn.execute(\n        \"SELECT id FROM t WHERE owner = ?\",\n"
+                 "        (owner,),\n    ).fetchall()\n")
+        self.r.commit("add finder", **{"db.py": vuln})
+        fix = self.r.commit("fix: SQL injection in find (bind parameters)", **{"db.py": fixed})
+        self.r.git("revert", "--no-edit", "HEAD")
+        res = H.analyze(self.r.d)
+        c = [c for c in res["candidates"] if c["evidence"]["fix_commit"] == fix]
+        self.assertEqual(len(c), 1, res["candidates"])
+        self.assertEqual((c[0]["file"], c[0]["severity"], c[0]["cwe"], c[0]["verifier"]["verdict"]), ("db.py", "HIGH", "CWE-89", "needs_validation"))
+        self.assertEqual(c[0]["evidence"]["revert_commit"], res["fixes"][0]["reverted_by"])
+        AIO.validate_candidates(res["submission"])
+
+    def test_intact_fix_without_a_rule_raises_nothing(self):
+        fixed = "def find(conn, owner):\n    return conn.execute(\n        \"SELECT id FROM t WHERE owner = ?\",\n        (owner,),\n    ).fetchall()\n"
+        self.r.commit("add finder", **{"db.py": "x = 1\n"})
+        self.r.commit("fix: SQL injection in find (bind parameters)", **{"db.py": fixed})
+        self.assertEqual(H.analyze(self.r.d)["candidates"], [])
+
     def test_variant_still_elsewhere(self):
         self.r.commit("add lookups", **{"app.py": VULN, "reports.py": OTHER_VULN})
         fix = self.r.commit("Prevent SQL injection (CVE-2026-12345)", **{"app.py": FIXED})

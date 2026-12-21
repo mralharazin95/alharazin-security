@@ -1,0 +1,410 @@
+{
+ "created": "2026-01-02T00:00:00Z",
+ "criticism": {},
+ "log": [
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0000",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-0"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 3.0,
+   "invocation_id": "inv-0001",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": false,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 14.0,
+   "invocation_id": "inv-0002",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-2"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 15.0,
+   "invocation_id": "inv-0003",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-3"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 16.0,
+   "invocation_id": "inv-0004",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-4"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 17.0,
+   "invocation_id": "inv-0005",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-5"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0006",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0007",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-0"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 7.0,
+   "invocation_id": "inv-0008",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 8.0,
+   "invocation_id": "inv-0009",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-2"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 9.0,
+   "invocation_id": "inv-0010",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-3"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 10.0,
+   "invocation_id": "inv-0011",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-4"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 11.0,
+   "invocation_id": "inv-0012",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:U-5"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0013",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-0"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0014",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0015",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-2"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0016",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-3"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0017",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-4"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0018",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:CH-5"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0019",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-0"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0020",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0021",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-2"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0022",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-3"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0023",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-4"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 6.0,
+   "invocation_id": "inv-0024",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "critic:CH-5"
+  }
+ ],
+ "packets": {
+  "CH-0": {},
+  "CH-1": {},
+  "CH-2": {},
+  "CH-3": {},
+  "CH-4": {},
+  "CH-5": {},
+  "U-0": {},
+  "U-1": {},
+  "U-2": {},
+  "U-3": {},
+  "U-4": {},
+  "U-5": {}
+ },
+ "passes_built": [
+  "chain",
+  "entry-inconsistency",
+  "lifecycle"
+ ],
+ "profile": "standard",
+ "results": {},
+ "runs": [
+  {
+   "items": 6,
+   "parallel": 3,
+   "role": "reviewer",
+   "wall_s": 30.0
+  },
+  {
+   "items": 1,
+   "parallel": 1,
+   "role": "reviewer",
+   "wall_s": 12.5
+  },
+  {
+   "items": 6,
+   "parallel": 3,
+   "role": "critic",
+   "wall_s": 20.0
+  },
+  {
+   "items": 6,
+   "parallel": 3,
+   "role": "reviewer",
+   "wall_s": 26.0
+  },
+  {
+   "items": 6,
+   "parallel": 3,
+   "role": "critic",
+   "wall_s": 14.0
+  }
+ ],
+ "schema": "alharazin-orchestration/1",
+ "source_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+ "units": [
+  {
+   "attack_class": "authentication-authorization",
+   "id": "U-0",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "authentication-authorization",
+   "id": "U-1",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "authentication-authorization",
+   "id": "U-2",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "ssrf",
+   "id": "U-3",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "ssrf",
+   "id": "U-4",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "ssrf",
+   "id": "U-5",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-0",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-1",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-2",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-3",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-4",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-5",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  }
+ ]
+}

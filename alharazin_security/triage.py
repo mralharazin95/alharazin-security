@@ -89,23 +89,17 @@ def _read_at(dfd: int, name: str) -> Optional[str]:
 
 
 def _read(p: str) -> Optional[str]:
+    from . import _io
     try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with _io.open_regular(p, "rb") as fh:          # WP-S2: no symlink/FIFO/device, swap refused
+            chunks, n = [], 0
+            while n <= _MAX_PY:                        # os.read may return fewer bytes than asked: read to the end
+                c = os.read(fh.fileno(), 1 << 16)
+                if not c:
+                    break
+                chunks.append(c); n += len(c)
     except OSError:
-        return None
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return None
-        chunks, n = [], 0
-        while n <= _MAX_PY:
-            c = os.read(fd, 1 << 16)
-            if not c:
-                break
-            chunks.append(c); n += len(c)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
+        return None                                    # unreadable (MR2: an EIO never aborts triage)
     return None if n > _MAX_PY else b"".join(chunks).decode("utf-8", "replace")
 
 

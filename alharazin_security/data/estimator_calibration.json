@@ -1,0 +1,881 @@
+{
+ "invocation_s": {
+  "critic": {
+   "max": 71.0,
+   "min": 9.3,
+   "n": 52,
+   "p10": 7.2139,
+   "p50": 16.95,
+   "p90": 40.7061,
+   "status": "measured"
+  },
+  "reviewer": {
+   "max": 159.6,
+   "min": 11.1,
+   "n": 70,
+   "p10": 10.8431,
+   "p50": 25.35,
+   "p90": 46.1469,
+   "status": "measured"
+  }
+ },
+ "invocation_s_by_isolation": {
+  "os-sandbox": {
+   "max": 159.6,
+   "min": 9.3,
+   "n": 78,
+   "p10": 8.015,
+   "p50": 19.6,
+   "p90": 42.055,
+   "status": "measured"
+  },
+  "trusted-host": {
+   "max": 62.8,
+   "min": 14.9,
+   "n": 44,
+   "p10": 12.2994,
+   "p50": 25.6,
+   "p90": 46.4806,
+   "status": "measured"
+  }
+ },
+ "label": "experimental, unverified (measured error up to +75%); not for budget authorization",
+ "measured_error": {
+  "invocations": {
+   "max_abs": 0.985,
+   "mean_abs": 0.635,
+   "n": 3,
+   "target": 0.25,
+   "within_target": 1
+  },
+  "invocations_where_p50": {
+   "max_abs": 0.0,
+   "mean_abs": 0.0,
+   "n": 1,
+   "target": 0.25,
+   "within_target": 1
+  },
+  "method": "leave-one-run-out over the recorded runs (not an independent evaluation)",
+  "per_phase": [
+   {
+    "actual_s": 58.6,
+    "error": -0.141,
+    "items": 6,
+    "parallel": 4,
+    "predicted_s": 50.4,
+    "role": "reviewer",
+    "run": "acceptance/orchestrator/lang1"
+   },
+   {
+    "actual_s": 303.1,
+    "error": 0.023,
+    "items": 46,
+    "parallel": 4,
+    "predicted_s": 310.0,
+    "role": "critic",
+    "run": "acceptance/verification/accept/claude/repo/sdi-drift-out/orch"
+   },
+   {
+    "actual_s": 50.2,
+    "error": 0.059,
+    "items": 6,
+    "parallel": 4,
+    "predicted_s": 53.1,
+    "role": "reviewer",
+    "run": "acceptance/verification/ver2/est-lang/orch"
+   },
+   {
+    "actual_s": 39.4,
+    "error": 0.349,
+    "items": 6,
+    "parallel": 4,
+    "predicted_s": 53.1,
+    "role": "critic",
+    "run": "acceptance/verification/ver2/est-lang/orch"
+   }
+  ],
+  "per_run": [
+   {
+    "actual": 74,
+    "basis": "planning figure (insufficient data for chain, variant, pass-critics)",
+    "error": 0.919,
+    "predicted": 142,
+    "run": "acceptance/orchestrator/run1"
+   },
+   {
+    "actual": 135,
+    "basis": "planning figure (insufficient data for chain, variant, cross-unit, pass-critics, second-pass, second-pass-critics)",
+    "error": 0.985,
+    "predicted": 268,
+    "run": "acceptance/verification/accept/claude/repo/sdi-drift-out/orch"
+   },
+   {
+    "actual": 12,
+    "basis": "P50",
+    "error": 0.0,
+    "predicted": 12.0,
+    "run": "acceptance/verification/ver2/est-lang/orch"
+   }
+  ],
+  "wall_clock": {
+   "max_abs": 0.349,
+   "mean_abs": 0.143,
+   "n": 4,
+   "target": 0.25,
+   "within_target": 3
+  }
+ },
+ "min_runs": 2,
+ "min_samples": 5,
+ "ratios": {
+  "chain_units_per_enabler_unit": {
+   "max": 1.5,
+   "min": 0.5455,
+   "n": 2,
+   "p10": 0.0,
+   "p50": 1.0227,
+   "p90": 2.1253,
+   "status": "measured"
+  },
+  "critic_share_candidates": {
+   "n": 0,
+   "status": "insufficient data (n=0, need 2)"
+  },
+  "cross_units_per_unit": {
+   "n": 1,
+   "status": "insufficient data (n=1, need 2)"
+  },
+  "retry_rate": {
+   "max": 0.1638,
+   "min": 0.0,
+   "n": 4,
+   "p10": 0.0,
+   "p50": 0.0,
+   "p90": 0.172,
+   "status": "measured"
+  },
+  "second_pass_share_of_limit": {
+   "n": 1,
+   "status": "insufficient data (n=1, need 2)"
+  },
+  "variant_units_per_unit": {
+   "max": 0.375,
+   "min": 0.1935,
+   "n": 2,
+   "p10": 0.0588,
+   "p50": 0.2843,
+   "p90": 0.5098,
+   "status": "measured"
+  }
+ },
+ "runs": [
+  {
+   "critic_scope": "all",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 0,
+    "impact_units": 6,
+    "units": 6
+   },
+   "invocation_s": {
+    "reviewer": [
+     25.4,
+     26.2,
+     26.9,
+     28.9,
+     29.5,
+     32.4
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "trusted-host": [
+     25.4,
+     26.2,
+     26.9,
+     28.9,
+     29.5,
+     32.4
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": true,
+     "isolation_class": [
+      "trusted-host"
+     ],
+     "items": 6,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 58.6
+    }
+   ],
+   "profile": "standard",
+   "run": "acceptance/orchestrator/lang1",
+   "stages": {
+    "reviewers": 6
+   },
+   "started": 6,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "all",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 8,
+    "impact_units": 8,
+    "units": 16
+   },
+   "invocation_s": {
+    "reviewer": [
+     14.9,
+     15.9,
+     16.4,
+     16.7,
+     16.7,
+     17.7,
+     17.9,
+     18.8,
+     19.1,
+     19.2,
+     19.9,
+     20.5,
+     20.8,
+     21.4,
+     21.7,
+     21.8,
+     23.1,
+     23.2,
+     24.7,
+     25.2,
+     25.8,
+     25.9,
+     27.9,
+     28.1,
+     28.2,
+     29.5,
+     30.2,
+     33.0,
+     35.2,
+     35.9,
+     38.6,
+     41.5,
+     41.9,
+     44.2,
+     45.0,
+     53.1,
+     62.8
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "trusted-host": [
+     14.9,
+     15.9,
+     16.4,
+     16.7,
+     16.7,
+     17.7,
+     17.9,
+     18.8,
+     19.1,
+     19.2,
+     19.9,
+     20.5,
+     20.8,
+     21.4,
+     21.7,
+     21.8,
+     23.1,
+     23.2,
+     24.7,
+     25.2,
+     25.8,
+     25.9,
+     27.9,
+     28.1,
+     28.2,
+     29.5,
+     30.2,
+     33.0,
+     35.2,
+     35.9,
+     38.6,
+     41.5,
+     41.9,
+     44.2,
+     45.0,
+     53.1,
+     62.8
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra",
+    "host-dispatch: not recorded"
+   ],
+   "passes_built": [
+    "chain",
+    "entry-inconsistency",
+    "lifecycle",
+    "variant"
+   ],
+   "phases": [
+    {
+     "clean": true,
+     "isolation_class": [
+      "trusted-host"
+     ],
+     "items": 16,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 151.2
+    },
+    {
+     "clean": true,
+     "isolation_class": [
+      "trusted-host"
+     ],
+     "items": 15,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 106.3
+    },
+    {
+     "clean": true,
+     "isolation_class": [
+      "trusted-host"
+     ],
+     "items": 6,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 41.9
+    }
+   ],
+   "profile": "standard",
+   "run": "acceptance/orchestrator/run1",
+   "stages": {
+    "chain": 12,
+    "critics": 16,
+    "entry-inconsistency": 1,
+    "lifecycle": 2,
+    "pass-critics": 21,
+    "reviewers": 16,
+    "variant": 6
+   },
+   "started": 74,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "candidates",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 1,
+    "impact_units": 8,
+    "units": 9
+   },
+   "invocation_s": {
+    "reviewer": [
+     20.4
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "trusted-host": [
+     20.4
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "trusted-host"
+     ],
+     "items": 9,
+     "parallel": 1,
+     "role": "reviewer",
+     "wall_s": 20.4
+    }
+   ],
+   "profile": "quick",
+   "run": "acceptance/orchestrator/trial",
+   "stages": {
+    "reviewers": 1
+   },
+   "started": 1,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "all",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 22,
+    "impact_units": 21,
+    "units": 31
+   },
+   "invocation_s": {
+    "critic": [
+     9.3,
+     9.6,
+     10.3,
+     11.0,
+     11.3,
+     11.7,
+     11.8,
+     13.0,
+     13.1,
+     13.2,
+     13.6,
+     13.7,
+     13.9,
+     14.2,
+     15.1,
+     15.6,
+     15.9,
+     16.0,
+     16.1,
+     16.7,
+     16.8,
+     16.9,
+     17.0,
+     19.0,
+     19.0,
+     19.0,
+     19.4,
+     19.8,
+     20.4,
+     20.9,
+     21.3,
+     22.3,
+     23.8,
+     25.1,
+     26.2,
+     26.3,
+     26.5,
+     27.8,
+     29.5,
+     31.3,
+     37.2,
+     41.4,
+     41.7,
+     62.9,
+     64.9,
+     71.0
+    ],
+    "reviewer": [
+     11.1,
+     12.0,
+     12.0,
+     12.2,
+     14.5,
+     15.0,
+     21.8,
+     25.3,
+     26.9,
+     27.9,
+     28.3,
+     33.9
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     9.3,
+     9.6,
+     10.3,
+     11.0,
+     11.1,
+     11.3,
+     11.7,
+     11.8,
+     12.0,
+     12.0,
+     12.2,
+     13.0,
+     13.1,
+     13.2,
+     13.6,
+     13.7,
+     13.9,
+     14.2,
+     14.5,
+     15.0,
+     15.1,
+     15.6,
+     15.9,
+     16.0,
+     16.1,
+     16.7,
+     16.8,
+     16.9,
+     17.0,
+     19.0,
+     19.0,
+     19.0,
+     19.4,
+     19.8,
+     20.4,
+     20.9,
+     21.3,
+     21.8,
+     22.3,
+     23.8,
+     25.1,
+     25.3,
+     26.2,
+     26.3,
+     26.5,
+     26.9,
+     27.8,
+     27.9,
+     28.3,
+     29.5,
+     31.3,
+     33.9,
+     37.2,
+     41.4,
+     41.7,
+     62.9,
+     64.9,
+     71.0
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra",
+    "host-dispatch: not recorded"
+   ],
+   "passes_built": [
+    "chain",
+    "cross-unit",
+    "entry-inconsistency",
+    "lifecycle",
+    "parser-misuse",
+    "second-pass",
+    "variant"
+   ],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 31,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 84.5
+    },
+    {
+     "clean": true,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 46,
+     "parallel": 4,
+     "role": "critic",
+     "wall_s": 303.1
+    }
+   ],
+   "profile": "comprehensive",
+   "run": "acceptance/verification/accept/claude/repo/sdi-drift-out/orch",
+   "stages": {
+    "chain": 12,
+    "critics": 31,
+    "cross-unit": 1,
+    "entry-inconsistency": 1,
+    "lifecycle": 2,
+    "parser-misuse": 1,
+    "pass-critics": 23,
+    "retries": 19,
+    "reviewers": 31,
+    "second-pass": 4,
+    "second-pass-critics": 4,
+    "variant": 6
+   },
+   "started": 135,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "candidates",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 1,
+    "impact_units": 8,
+    "units": 9
+   },
+   "invocation_s": {
+    "reviewer": [
+     12.5,
+     26.5,
+     29.4
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     12.5,
+     26.5,
+     29.4
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 9,
+     "parallel": 3,
+     "role": "reviewer",
+     "wall_s": 29.4
+    }
+   ],
+   "profile": "quick",
+   "run": "acceptance/verification/orch1-iso/run",
+   "stages": {
+    "reviewers": 3
+   },
+   "started": 3,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "candidates",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 1,
+    "impact_units": 8,
+    "units": 9
+   },
+   "invocation_s": {
+    "reviewer": [
+     60.0,
+     159.6
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     60.0,
+     159.6
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 9,
+     "parallel": 2,
+     "role": "reviewer",
+     "wall_s": 159.6
+    }
+   ],
+   "profile": "quick",
+   "run": "acceptance/verification/orch1-iso/run-attempt1-malformed",
+   "stages": {
+    "reviewers": 2
+   },
+   "started": 2,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "candidates",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 1,
+    "impact_units": 8,
+    "units": 9
+   },
+   "invocation_s": {
+    "reviewer": [
+     135.9
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     135.9
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 9,
+     "parallel": 1,
+     "role": "reviewer",
+     "wall_s": 135.9
+    }
+   ],
+   "profile": "quick",
+   "run": "acceptance/verification/orch1-iso/run-attempt2-blocked-reads",
+   "stages": {
+    "reviewers": 1
+   },
+   "started": 1,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "all",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 0,
+    "impact_units": 6,
+    "units": 6
+   },
+   "invocation_s": {
+    "critic": [
+     10.5,
+     11.4,
+     13.9,
+     14.6,
+     28.0,
+     31.2
+    ],
+    "reviewer": [
+     20.6,
+     22.9,
+     23.4,
+     23.5,
+     26.1,
+     26.7
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     10.5,
+     11.4,
+     13.9,
+     14.6,
+     20.6,
+     22.9,
+     23.4,
+     23.5,
+     26.1,
+     26.7,
+     28.0,
+     31.2
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [
+    "chain",
+    "entry-inconsistency",
+    "lifecycle"
+   ],
+   "phases": [
+    {
+     "clean": true,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 6,
+     "parallel": 4,
+     "role": "reviewer",
+     "wall_s": 50.2
+    },
+    {
+     "clean": true,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 6,
+     "parallel": 4,
+     "role": "critic",
+     "wall_s": 39.4
+    }
+   ],
+   "profile": "standard",
+   "run": "acceptance/verification/ver2/est-lang/orch",
+   "stages": {
+    "critics": 6,
+    "reviewers": 6
+   },
+   "started": 12,
+   "tokens": "not recorded"
+  },
+  {
+   "critic_scope": "candidates",
+   "date": "2026-12-13",
+   "effort": "not recorded",
+   "inputs": {
+    "enabler_units": 1,
+    "impact_units": 8,
+    "units": 9
+   },
+   "invocation_s": {
+    "reviewer": [
+     11.7,
+     30.0
+    ]
+   },
+   "invocation_s_by_isolation": {
+    "os-sandbox": [
+     11.7,
+     30.0
+    ]
+   },
+   "models": [
+    "codex: gpt-6.3-astra"
+   ],
+   "passes_built": [],
+   "phases": [
+    {
+     "clean": false,
+     "isolation_class": [
+      "os-sandbox"
+     ],
+     "items": 9,
+     "parallel": 2,
+     "role": "reviewer",
+     "wall_s": 30.0
+    }
+   ],
+   "profile": "quick",
+   "run": "acceptance/verification/ver2/iso-deny-default/orch",
+   "stages": {
+    "reviewers": 2
+   },
+   "started": 2,
+   "tokens": "not recorded"
+  }
+ ],
+ "schema": "alharazin-estimator-calibration/1",
+ "tokens": {
+  "n": 0,
+  "status": "insufficient data (n=0): the orchestrator log records no token counts"
+ },
+ "wave_s": {
+  "max": 37.8,
+  "min": 19.7,
+  "n": 7,
+  "p10": 13.4332,
+  "p50": 25.2583,
+  "p90": 39.7168,
+  "status": "measured"
+ }
+}

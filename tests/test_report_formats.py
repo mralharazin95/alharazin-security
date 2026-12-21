@@ -180,6 +180,90 @@ def fixture_model(lang="en", demo=False, iso="os-sandbox", **kw):
                           report_id=RID, generated_at=GEN, **kw)
 
 
+def lens_docs(demo=False):
+    """0.6.0 inputs in the shapes the engine writes (recon architecture.json, `threat-model review --json`, history.json, diff-review
+    review.json, orchestration.json) plus extra findings for the infrastructure and dependency lenses and two earlier scans (SDI series)."""
+    dc = {"data_class": "demonstration"} if demo else {}
+    ai = {"schema": "alharazin-ai-analysis/1", "sdks": {"app/assistant.py": ["anthropic"]}, "surfaces": [{"kind": "tool-definition", "file": "app/assistant.py", "line": 20}],
+          "tools": [{"file": "app/assistant.py", "line": 22, "name": "refund_order"}], "prompt_sites": [], "output_flows": [],
+          "candidates": [{"id": "AI-7f3a1c2e", "rule_id": "ai-output-command", "kind": "vulnerability", "file": "app/assistant.py", "line": 41, "cwe": "CWE-78",
+                          "owasp_llm": ["LLM05", "LLM06"], "severity": "HIGH", "title": "Model-controlled text reaches a shell or process command",
+                          "title_ar": "نص يتحكم فيه النموذج يصل إلى أمر نظام أو عملية", "message": "tool argument reaches subprocess.run"},
+                         {"id": "AI-0b9d44aa", "rule_id": "ai-prompt-logging", "kind": "hardening", "file": "app/assistant.py", "line": 12, "cwe": "CWE-532",
+                          "owasp_llm": ["LLM02"], "severity": "LOW", "title": "Prompt text is written to the application log",
+                          "title_ar": "نص الطلب يُكتب في سجل التطبيق", "message": "logger.info(prompt)"}],
+          "limitations": ["AI analysis is single-file and heuristic: data passed between files is not followed"]}
+    si = {"schema": "alharazin-stated-coverage/1",
+          "coverage": {"documents": 2, "statements": 5, "structured": 2, "for_review": 2, "instruction_like": 1, "assertions": 3,
+                       "no_violation_found": 1, "violated": 1, "not_checkable": 1, "gaps": 2},
+          "assertions": {"results": [
+              {"id": "INV-orders-auth", "kind": "route_requires_guard", "status": "violated",
+               "summary": "violated at 1 site(s) according to route guard search; a candidate that needs validation, not a confirmed finding"},
+              {"id": "INV-no-eval", "kind": "forbidden_call", "status": "no_violation_found",
+               "summary": "no violation found by forbidden call search (4 evidence item(s)); this is not a proof that the invariant holds"},
+              {"id": "INV-csp", "kind": "header_required", "status": "not_checkable", "summary": "not checkable by header presence search: no readable file in the assertion's paths"}]},
+          "gaps": [{"statement": "SI-1a2b3c4d5e6f", "source": "SECURITY.md:14", "why": "text addresses a reviewer or model: kept as content, not followed"},
+                   {"assertion": "INV-csp", "source": "SECURITY.md:20", "why": "not checkable by header presence search"}]}
+    tm = {"status": "provided", "path": ".alharazin/threat-model.json", "sha256": "5e" * 32, "review_state": "draft", "label": "draft, not reviewed"}
+    infra = {"level": "lexical", "files_checked": {"dockerfile": 1, "github-actions": 1}, "kinds": {"vulnerability": 1, "hardening": 1},
+             "findings": [{"rule_id": "gha-pull-request-target-checkout", "family": "github-actions", "cwe": "CWE-829", "severity": "HIGH", "kind": "vulnerability",
+                           "file": ".github/workflows/ci.yml", "line": 9, "message": "pull_request_target checks out the pull request head"},
+                          {"rule_id": "docker-user-root", "family": "dockerfile", "cwe": "CWE-250", "severity": "LOW", "kind": "hardening",
+                           "file": "deploy/Dockerfile", "line": 1, "message": "Container runs as root (no USER instruction)"}]}
+    recon = dict({"schema": "sdi-architecture/1", "root": "bakery", "ai_analysis": ai, "stated_invariants": si, "threat_model": tm, "infra_checks": infra}, **dc)
+    review = dict({"status": "stale", "path": ".alharazin/threat-model.json", "sha256": "5e" * 32, "review_state": "draft", "format": "json", "errors": [], "warnings": [],
+                   "stale": [{"section": "entry_points", "id": "EP3", "ref": "app/legacy_orders.py:88", "why": "file missing, unreadable, a link or a secret file"}],
+                   "unlisted_entry_points": ["app/views.py:120 refund"]}, **dc)
+    ev = lambda c: {"fix_commit": c, "fix_subject": "fix: bind order id", "rule": "sql-string-build", "basis": "message"}
+    history = dict({"schema": "alharazin-history/1", "range": "HEAD~200..HEAD", "fixes": [{"commit": "c0ffee12" * 5}, {"commit": "badc0de1" * 5}],
+                    "candidates": [{"file": "app/db.py", "line": 12, "cwe": "CWE-89", "severity": "HIGH", "rule_id": "history-reintroduced-cwe-89",
+                                    "title": "CWE-89 pattern removed by security-fix commit c0ffee12c0ff is back", "evidence": ev("c0ffee12" * 5)},
+                                   {"file": "app/reports.py", "line": 30, "cwe": "CWE-89", "severity": "MEDIUM", "rule_id": "history-variant-cwe-89",
+                                    "title": "Same pattern as the one security-fix commit c0ffee12c0ff removed", "evidence": ev("c0ffee12" * 5)}],
+                    "gaps": ["diff-only commits older than the newest 100 were not read"]}, **dc)
+    diff = dict({"schema": "alharazin-diff-review/1", "base": "fedcba987654" + "0" * 28, "head": "0123abcd4567" + "89ab" * 7, "status": "incomplete", "exit": 1,
+                 "reviewer": {"state": "replied", "simulated": False},
+                 "findings": [{"id": "DR-001", "title": "Refund amount taken from the request body", "severity": "high", "confidence": "medium", "kind": "vulnerability",
+                               "cwe": "CWE-639", "file": "app/views.py", "line": 131, "blocking": True},
+                              {"id": "DR-002", "title": "Debug flag enabled in the new settings file", "severity": "low", "confidence": "high", "kind": "hardening",
+                               "cwe": "CWE-489", "file": "config/settings_dev.py", "line": 3, "blocking": False}],
+                 "blocking": ["DR-001"], "gaps": ["2 changed line range(s) over the diff budget were not reviewed"]}, **dc)
+    orch = dict({"schema": "alharazin-orchestration/1", "units": [{"id": "U-001", "state": "reviewed"}],
+                 "packets": {"U-001": {"attack_class_guidance": [{"domain": "web-app"}, {"domain": "llm-app"}],
+                                       "attack_class_guidance_basis": {"coverage_limits": {"stack": "known"}}}}}, **dc)
+    infra_f = [fnd("i1gha00007", sev="HIGH", cwe="CWE-829", file=".github/workflows/ci.yml", line=9, rule="gha-pull-request-target-checkout",
+                   msg="pull_request_target checks out the pull request head", category="iac", tool="alharazin-infra",
+                   evidence={"kind": "vulnerability", "family": "github-actions"}),
+               fnd("i2dock0008", sev="LOW", cwe="CWE-250", file="deploy/Dockerfile", line=1, rule="docker-user-root", msg="Container runs as root (no USER instruction)",
+                   category="iac", tool="alharazin-infra", evidence={"kind": "hardening", "family": "dockerfile"})]
+    dep_gaps = [{"kind": "dependency_not_checked_private", "category": "dependencies", "tool": "osv-scanner",
+                 "reason": "3 package(s) from a private registry were not sent to a public vulnerability database"},
+                {"kind": "dependency_check_partial", "category": "dependencies", "tool": "osv-scanner", "reason": "osv-scanner reported an error for poetry.lock"}]
+    dcl = "demonstration" if demo else None
+    series = [fdoc([fnd("f1sqli0001"), fnd("f6path0006", sev="HIGH", cwe="CWE-22", file="app/files.py", line=40, rule="py.path-traversal",
+                        msg="File path built from request data.")], data_class=dcl, run={"source_ref": "aaaa1111bbbb", "started_at": "2026-11-01T10:00:00+00:00"}),
+              fdoc([fnd("f6path0006", sev="HIGH", cwe="CWE-22", file="app/files.py", line=40, rule="py.path-traversal", msg="File path built from request data.")],
+                   data_class=dcl, run={"source_ref": "cccc2222dddd", "started_at": "2026-11-15T10:00:00+00:00"})]
+    return {"recon": recon, "threat_review": review, "history": history, "diff_review": diff, "orchestration": orch, "series": series}, infra_f, dep_gaps
+
+
+def rich_model(lang="en", demo=False, iso="os-sandbox", **kw):
+    """The fixture model with every 0.6.0 section filled: lenses, infrastructure findings, dependency gaps and three-plus scans for the SDI evolution."""
+    cur, base, fix, ledger = docs(demo)
+    lk, infra_f, dep_gaps = lens_docs(demo)
+    cur["findings"] += infra_f
+    cur["tools"].append({"tool": "alharazin-infra", "category": "iac", "status": "ok", "version": "0.6.0", "ruleset_hash": "i1", "config_hash": "c1"})
+    cur["coverage_gaps"] += dep_gaps
+    base["tools"].append(dict(cur["tools"][-1]))
+    for s in lk["series"]:
+        s["tools"].append(dict(cur["tools"][-1]))
+    kw.setdefault("fix_verification", VERIFIED_FIX)
+    cur["findings"][1].update(verdict="confirmed", evidence={"evidence_status": "verified", "evidence_id": "EV-0001-fixture"})
+    return RM.build_model(verified(cur), baseline_doc=base, fix_report=fix, coverage_ledger=ledger, demo=demo, lang=lang,
+                          project_name="Orchard Lane Bakery (fictional)" if demo else "Fixture project", isolation_mode=iso,
+                          report_id=RID, generated_at=GEN, **dict(lk, **kw))
+
+
 def browser():
     return RR.find_browser()
 
@@ -329,7 +413,8 @@ class ModelAndFormats(unittest.TestCase):
         for word in ("Critical", "High", "Medium", "Low"):
             self.assertIn(f"</span> {word}</span>", h)  # colour is never the only signal
         self.assertNotRegex(h.lower(), r"gold|#ffd700|#d4af37")
-        self.assertEqual(re.findall(r"<h2>([^<]+)</h2>", h), [RR.H["en"][f"s{i}"] for i in range(2, 13)])
+        order = [f"s{i}" for i in range(2, 10)] + ["s_lens"] + [f"s{i}" for i in range(10, 13)]     # 0.6.0: analysis lenses after coverage
+        self.assertEqual(re.findall(r"<h2>([^<]+)</h2>", h), [RR.H["en"][k] for k in order])
 
     def test_injection_fixture_inert(self):
         cur, *_ = docs()
@@ -1013,7 +1098,7 @@ def E_(s):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--write-demo":
-        r = RR.render_all(fixture_model(demo=True), sys.argv[2], RR.FORMATS if browser() else TEXT_FORMATS)
+        r = RR.render_all(rich_model(demo=True), sys.argv[2], RR.FORMATS if browser() else TEXT_FORMATS)   # 0.6.0: every section filled
         print(json.dumps(r, indent=2))
         sys.exit(0 if r["ok"] else 4)
     unittest.main()

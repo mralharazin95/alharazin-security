@@ -99,6 +99,7 @@ T = {
         "ov_comparable": "Comparable: SDI delta {d}",
         "ov_not_comparable": "Not comparable: {r}",
         "ov_no_baseline": "No baseline: no before/after comparison was made.",
+        "point": "Scan {n}",
     },
     "ar": {
         "title": "تقرير التقييم الأمني والمعالجة",
@@ -177,13 +178,17 @@ T = {
         "ov_comparable": "قابل للمقارنة: فرق SDI يساوي {d}",
         "ov_not_comparable": "غير قابل للمقارنة — {r}",
         "ov_no_baseline": "لا يوجد خط أساس: لم تُجرَ مقارنة قبل/بعد.",
-        "restrictions": ("بيانات المسارات الوصفية (الوجود والحجم والأوقات) مرئية في كل مكان؛ أما المحتويات وقوائم الملفات فليست مرئية.",
+        "point": "الفحص {n}",
+        "restrictions": ("بيانات المسارات الوصفية (الوجود والحجم والأوقات) مرئية خارج مجلد المستخدمين والأقراص المركّبة ومجلد المستخدم (مواقع النظام والمواقع "
+                         "المؤقتة)؛ وداخلها للجذور المسموح بها ومجلداتها الأم فقط؛ أما المحتويات وقوائم الملفات فليست مرئية.",
                          "الشبكة مقيّدة بالمنفذ (TCP 443 وDNS) وليس بالجهة المقصودة.",
-                         "مجلد إعدادات وبيانات اعتماد أداة سطر الأوامر نفسها (`CODEX_HOME`) قابل للقراءة والكتابة: رمز الدخول فيه مكشوف لعملية المراجِع.",
+                         "مجلد إعدادات وبيانات اعتماد أداة سطر الأوامر نفسها (`CODEX_HOME`) قابل للقراءة والكتابة: رمز الدخول فيه مكشوف لعملية المراجِع "
+                         "(أما ملفات الإعدادات والتعليمات والقواعد والأوامر الجاهزة والمهارات والخطافات فغير قابلة للكتابة).",
                          "يُقدَّم محتوى المستودع داخل الطلب كبيانات غير موثوقة؛ ويُخفَّف حقن التعليمات بالتسييج واستبعاد ملفات التعليمات فقط.",
-                         "حدود الموارد: زمن المعالج وحجم الملفات وعدد الملفات المفتوحة فقط؛ لا حد للذاكرة ولا لعدد العمليات.",
+                         "حدود الموارد: زمن المعالج وحجم الملفات وعدد الملفات المفتوحة وعدد العمليات (عمليات المستخدم عند البدء مع هامش ثابت، "
+                         "ويحسبها macOS لكل مستخدم)؛ لا حد للذاكرة (يرفض macOS حد مساحة العناوين وحد البيانات).",
                          "الإلغاء: العملية الفرعية التي تستدعي `setsid()` تبقى بعد انتهاء المهلة (لا توجد عملية `subreaper` على macOS)؛ عندها يُسجَّل التشغيل "
-                         "فاشلاً ويُبلَّغ عنه، لكن العملية قد تستمر في العمل."),
+                         "فاشلاً ويُبلَّغ عنه، لكن العملية قد تستمر في العمل، ولا تزال خاضعة لملف تعريف العزل نفسه وحدوده."),
     },
 }
 ENUM = {
@@ -200,7 +205,16 @@ ENUM = {
            "focused": "focused", "quick": "quick", "standard": "standard", "comprehensive": "comprehensive", "not_recorded": "not recorded",
            "claude-code": "Claude Code", "codex": "Codex", "gemini-cli": "Gemini CLI", "antigravity": "Antigravity", "other": "other", "small": "Small", "large": "Large",
            "match_id": "same id", "match_location": "same file, line within 3, same CWE or rule", "match_file_cwe": "same file and CWE",
-           "evidence-record": "Evidence record", "conf_informational": "Not rated"},
+           "evidence-record": "Evidence record", "conf_informational": "Not rated",
+           # 0.6.0 analysis lenses
+           "provided": "Provided", "not_supplied": "Input not supplied (not checked in this report)", "not_provided": "No threat model file found",
+           "rejected": "Rejected (malformed or holds a secret-like value)", "too_large": "Too large (not used)", "valid": "References hold",
+           "stale": "Stale references", "draft": "Draft, not reviewed", "reviewed": "Reviewed by an owner",
+           "no_violation_found": "No violation found (not a proof)", "violated": "Violated (candidate, needs validation)",
+           "not_checkable": "Not checkable", "vulnerability": "Vulnerability candidate", "hardening": "Hardening note",
+           "reintroduced": "Reintroduced pattern", "guard_missing": "Guard missing", "variant": "Variant", "incomplete": "Incomplete",
+           "start": "First point", "rc_high": "Reviewer confidence high", "rc_medium": "Reviewer confidence medium",
+           "rc_low": "Reviewer confidence low"},
     "ar": {"critical": "حرج", "high": "مرتفع", "medium": "متوسط", "low": "منخفض", "informational": "معلوماتي",
            "confirmed": "مؤكَّد", "probable": "محتمل", "needs_validation": "يحتاج إلى تحقق",
            "documented": "موثَّق", "partial": "جزئي", "missing": "غير متوفر", "not_applicable": "لا ينطبق",
@@ -216,7 +230,14 @@ ENUM = {
            "match_id": "المعرّف نفسه", "match_location": "الملف نفسه، وسطر ضمن 3، وCWE أو القاعدة نفسها", "match_file_cwe": "الملف نفسه وCWE نفسه",
            "evidence-record": "سجل دليل", "manual": "مراجعة يدوية", "sast": "تحليل ثابت للشيفرة", "secrets": "أسرار وبيانات اعتماد",
            "dependencies": "التبعيات", "iac": "البنية التحتية كشيفرة", "hardening": "تحصين",
-           "tool_failed": "فاشل", "tool_not_installed": "غير مثبَّت", "tool_skipped": "متخطّى", "conf_informational": "غير مُقدَّر"},
+           "tool_failed": "فاشل", "tool_not_installed": "غير مثبَّت", "tool_skipped": "متخطّى", "conf_informational": "غير مُقدَّر",
+           "provided": "مُقدَّم", "not_supplied": "لم يُقدَّم المُدخل (لم يُفحص في هذا التقرير)", "not_provided": "لم يوجد ملف نموذج تهديد",
+           "rejected": "مرفوض (تالف أو يحمل قيمة تشبه سراً)", "too_large": "كبير جداً (لم يُستخدم)", "valid": "المراجع سارية",
+           "stale": "مراجع قديمة", "draft": "مسودة، لم تُراجَع", "reviewed": "راجعها مالك المشروع",
+           "no_violation_found": "لم يجد الفحص مخالفة (ليس إثباتاً)", "violated": "مخالفة (مرشّحة، تحتاج إلى تحقق)",
+           "not_checkable": "غير قابل للفحص", "vulnerability": "مرشّح ثغرة", "reintroduced": "نمط أُعيد إدخاله", "guard_missing": "حارس مفقود",
+           "variant": "نمط مماثل", "incomplete": "غير مكتمل", "start": "النقطة الأولى", "rc_high": "ثقة المراجِع مرتفعة",
+           "rc_medium": "ثقة المراجِع متوسطة", "rc_low": "ثقة المراجِع منخفضة"},
 }
 
 
@@ -354,6 +375,43 @@ def _host_identifiers(host: str) -> set:
     return {host} | ({first} if re.search(r"[A-Za-z]", first) else set())
 
 
+def _in_context(name: str) -> str:
+    """`name` where it identifies a person or machine: a path segment (/name, \\name, ~name), name@ or @name."""
+    n = re.escape(name)
+    return r"(?:(?<=[/\\~])" + n + r"(?![A-Za-z0-9])|(?<![A-Za-z0-9])" + n + r"(?=@)|(?<=@)" + n + r"(?![A-Za-z0-9]))"
+
+
+_VOCAB = None
+
+
+def _product_vocabulary() -> set:
+    """Lower-case words of the report's own static text (all languages, both modules) and fixed product names."""
+    global _VOCAB
+    if _VOCAB is None:
+        words = set()
+
+        def walk(o):
+            if isinstance(o, str):
+                words.update(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9_\-]*", o))
+            elif isinstance(o, dict):
+                for k, v in o.items():
+                    walk(k)
+                    walk(v)
+            elif isinstance(o, (list, tuple)):
+                for x in o:
+                    walk(x)
+        walk(T)
+        walk(ENUM)
+        try:
+            from . import reportrender as _rr
+            walk(_rr.H)
+        except ImportError:
+            pass
+        walk(["Alharazin Security", "alharazin-report/1", "sdi-findings/1", "sarif", "runner", "agent"])
+        _VOCAB = words
+    return _VOCAB
+
+
 class Redactor:
     """Scrubs credential values, absolute local paths, the local username and hostname, e-mail addresses and international phone numbers
     from every string. `identifiers` adds names to treat like the username (tests use synthetic ones). `leaks` re-checks rendered output."""
@@ -365,7 +423,12 @@ class Redactor:
         except (KeyError, OSError):  # no passwd entry (containers): nothing to add
             pass
         ids |= _host_identifiers(socket.gethostname())
-        self.ids = sorted((i for i in ids if len(i) >= 3), key=len, reverse=True)
+        ids = sorted((i for i in ids if len(i) >= 3), key=len, reverse=True)
+        vocab = _product_vocabulary()
+        # A name that is also a word of the report's own text ("agent", "report", "runner"): matched only where it identifies someone (a
+        # path segment, after "~", next to "@"), so the product's own wording is not taken for a leak. Other names: everywhere, as before.
+        self.ids = [i for i in ids if i.lower() not in vocab]
+        self.ambiguous = [i for i in ids if i.lower() in vocab]
         self.homes = sorted({p for p in (os.path.expanduser("~"), os.path.realpath(os.path.expanduser("~"))) if len(p) > 1}, key=len, reverse=True)
         self.secrets = _secret_patterns()
         self.count = 0
@@ -381,6 +444,8 @@ class Redactor:
         out = re.sub(r"(?<![\w+])\+\d[\d \-]{7,}\d", "[REDACTED:phone]", out)
         for i in self.ids:
             out = re.sub(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![A-Za-z0-9])", "[REDACTED:identifier]", out, flags=re.I)
+        for i in self.ambiguous:
+            out = re.sub(_in_context(i), "[REDACTED:identifier]", out, flags=re.I)
         return out
 
     def walk(self, o):
@@ -403,10 +468,9 @@ class Redactor:
                 break
         if any(h in text for h in self.homes) or re.search(_HOMEISH, text):
             found.append("absolute path")
-        for i in self.ids:
-            if re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![A-Za-z0-9])", text, flags=re.I):
-                found.append("local identifier")
-                break
+        if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![A-Za-z0-9])", text, flags=re.I) for i in self.ids) or \
+                any(re.search(_in_context(i), text, flags=re.I) for i in self.ambiguous):
+            found.append("local identifier")
         return found
 
 
@@ -455,6 +519,20 @@ def lint_copy(model: dict) -> dict:
         f["remediation"]["notes"] = "note" if f["remediation"]["notes"] else None
     for r in m["recommendations"]:
         r["title"] = "recommendation"
+    ln = m.get("lenses") or {}             # 0.6.0 lenses: input text (rule titles, model titles, summaries, reasons, gaps) is quoted data
+    for v in ln.values():
+        for k in ("title", "summary", "why", "reason", "range", "reviewer"):
+            for it in [v] + [x for key in ("findings", "candidates", "vulnerabilities", "hardening", "items", "stale", "results") for x in v.get(key) or []]:
+                if isinstance(it, dict) and it.get(k):
+                    it[k] = "input text"
+        for key in ("gaps", "limitations"):
+            if isinstance(v.get(key), list):
+                v[key] = [g if isinstance(g, dict) else "input text" for g in v[key]]
+                for g in v[key]:
+                    if isinstance(g, dict):
+                        g["text"] = "input text"
+    for p_ in (m.get("security_drift") or {}).get("evolution") or []:
+        p_["notes"] = ["input text" for _ in p_["notes"]]
     return m
 
 
@@ -542,6 +620,13 @@ def validate_model(m) -> List[str]:
         errs.append("completion_status is complete but a scanner did not complete or no coverage ledger was supplied; refusing to render")
     if m["security_drift"]["delta"] is not None and m["security_drift"]["comparability"] != "comparable":
         errs.append("security_drift.delta is set for a non-comparable SDI; refusing to render")
+    evo = m["security_drift"].get("evolution")
+    if evo and (evo[-1]["value"] != m["security_drift"]["current"]["value"]
+                or any(p["delta"] is not None for p in evo if p["comparability"] != "comparable")):
+        errs.append("security_drift.evolution does not end at the current score or carries a delta for a non-comparable step; refusing to render")
+    dr = (m.get("lenses") or {}).get("diff_review") or {}
+    if set(dr.get("blocking") or []) - {x.get("id") for x in dr.get("findings") or []}:
+        errs.append("lenses.diff_review.blocking references unknown candidate ids")
     if m["summary"].get("overview") != executive_overview(m):
         errs.append("summary.overview does not match the counts, completion status and SDI block; refusing to render")
     known = set(ids)
@@ -556,10 +641,20 @@ def _data_class(doc: Optional[dict]) -> str:
     return str((doc or {}).get("data_class") or ((doc or {}).get("run") or {}).get("data_class") or "actual")
 
 
+def _clip(s: str, n: int) -> str:
+    """At most n characters, cut at whitespace only: redaction (finalize) runs after the model is built and matches whole tokens, so a
+    credential, path or host name is kept whole or dropped, never cut into a fragment the patterns no longer recognise."""
+    s = str(s)
+    if len(s) <= n:
+        return s
+    head = s[:n - 3]
+    return (head.rsplit(None, 1)[0] if re.search(r"\s", head) else "") + "..."
+
+
 def _title(msg: str, rule: str) -> str:
     t = (msg or rule or "Finding").strip().split("\n")[0]
     t = re.split(r"(?<=[.!?])\s", t, maxsplit=1)[0]
-    return (t[:117] + "...") if len(t) > 120 else t
+    return _clip(t, 120)
 
 
 MATCH_BASIS = ("id", "location", "file_cwe")
@@ -621,17 +716,11 @@ def mode_from(*docs) -> Optional[str]:
 
 def read_data_file(path: str, cap: int) -> Optional[bytes]:
     """Bytes of a regular file read as data, or None when it is missing, a symlink (final component), not a regular file or over `cap` bytes."""
-    import stat as _st
+    from . import _io
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        return _io.read_regular(path, cap)            # WP-S2: identity-checked open, size from the open file
     except OSError:
         return None
-    with os.fdopen(fd, "rb") as fh:
-        st = os.fstat(fh.fileno())
-        if not _st.S_ISREG(st.st_mode) or st.st_size > cap:
-            return None
-        data = fh.read(cap + 1)
-    return data if len(data) <= cap else None
 
 
 _VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+!_-]{0,63}")
@@ -716,14 +805,189 @@ def _fix_not_applicable(doc: dict, fx: dict, L: dict, q) -> Optional[str]:
     return None
 
 
+# ------------------------------------------------------------------ 0.6.0 analysis lenses: presented from existing outputs, never re-analysed
+LENS_KEYS = ("diff_review", "ai_security", "infrastructure", "history", "threat_model", "invariants", "domains", "dependencies")
+LENS_INPUTS = {"recon": "sdi-architecture/1", "history": "alharazin-history/1", "diff_review": "alharazin-diff-review/1",
+               "orchestration": "alharazin-orchestration/1"}
+LENS_CAP = 50
+_HEX = re.compile(r"[0-9a-f]{7,64}")
+
+
+def _sev_any(v) -> str:
+    s = str(v or "").strip()
+    return s.lower() if s.lower() in SEVERITIES else _SEV.get(s.upper(), "medium")
+
+
+def _line(v) -> Optional[int]:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else None
+
+
+def _short(v) -> Optional[str]:
+    v = str(v or "")
+    return v[:12] if _HEX.fullmatch(v) else (_clip(v, 80) or None)
+
+
+def _texts(xs, q, cap=30) -> List[str]:
+    return [q(str(x)) for x in (xs or [])[:cap] if isinstance(x, (str, int, float)) and str(x).strip()]
+
+
+def _dicts(xs) -> List[dict]:
+    return [x for x in (xs if isinstance(xs, list) else []) if isinstance(x, dict)]
+
+
+def _cwe(v) -> str:
+    v = str(v or "")
+    return v if re.fullmatch(r"CWE-\d+", v) else ""
+
+
+def build_lenses(lang: str, doc: dict, *, recon: Optional[dict] = None, threat_review: Optional[dict] = None, history: Optional[dict] = None,
+                 diff_review: Optional[dict] = None, orchestration: Optional[dict] = None) -> dict:
+    """Facts of the 0.6.0 outputs for the report (no new analysis): AI and agent security, the threat model, stated invariants, security
+    domains, dependency-check gaps, infrastructure (hardening apart from vulnerabilities), the history lens and a change review. A lens whose
+    input was not given is `not_supplied`, never empty-and-clean. Engine and model text is quoted verbatim in Arabic (D13)."""
+    q = verbatim if lang == "ar" else str
+    sid = lambda i: re.sub(r"[^A-Za-z0-9._:-]", "-", str(i))[:80] or "?"
+    out = {k: {"status": "not_supplied"} for k in LENS_KEYS}
+    recon = recon or {}
+
+    if isinstance(diff_review, dict):
+        d = diff_review
+        recs = []
+        for r in _dicts(d.get("findings")):
+            # Blocking results must never disappear due to a UI presentation cap.
+            rc = str(r.get("confidence") or "")
+            recs.append({"id": sid(r.get("id")), "title": q(_clip(r.get("title") or r.get("cwe") or "", 200)), "severity": _sev_any(r.get("severity")),
+                         "confidence": "rc_" + rc if rc in ("high", "medium", "low") else "unknown", "kind": "hardening" if r.get("kind") == "hardening" else "vulnerability",
+                         "cwe": _cwe(r.get("cwe")), "file": str(r.get("file") or ""), "line": _line(r.get("line")), "blocking": bool(r.get("blocking"))})
+        rv = d.get("reviewer") if isinstance(d.get("reviewer"), dict) else {}
+        out["diff_review"] = {"status": "provided", "base": _short(d.get("base")), "head": _short(d.get("head")),
+                              "review_status": "complete" if d.get("status") == "complete" else "incomplete",
+                              "reviewer": q(_clip(rv.get("state") or "not recorded", 80)), "simulated": bool(rv.get("simulated")),
+                              "findings": recs, "blocking": [x["id"] for x in recs if x["blocking"]], "gaps": _texts(d.get("gaps"), q)}
+
+    ai = recon.get("ai_analysis")
+    if isinstance(ai, dict):
+        cands = _dicts(ai.get("candidates"))
+        sdk = ai.get("sdks") if isinstance(ai.get("sdks"), dict) else {}
+        out["ai_security"] = {
+            "status": "provided",
+            "counts": {"files": len(sdk), "surfaces": len(_dicts(ai.get("surfaces"))), "tools": len(_dicts(ai.get("tools"))),
+                       "candidates": sum(c.get("kind") != "hardening" for c in cands), "hardening": sum(c.get("kind") == "hardening" for c in cands)},
+            "candidates": [{"id": sid(c.get("id")), "rule_id": str(c.get("rule_id") or ""), "kind": "hardening" if c.get("kind") == "hardening" else "vulnerability",
+                            "severity": _sev_any(c.get("severity")), "cwe": _cwe(c.get("cwe")),
+                            "owasp_llm": [_clip(o, 10) for o in (c.get("owasp_llm") or []) if isinstance(o, str)][:6],
+                            "file": str(c.get("file") or ""), "line": _line(c.get("line")),
+                            "title": str(c["title_ar"]) if lang == "ar" and _ARABIC.search(str(c.get("title_ar") or "")) else q(str(c.get("title") or c.get("rule_id") or ""))}
+                           for c in cands[:LENS_CAP]],
+            "limitations": _texts(ai.get("limitations"), q, 10)}
+
+    tools = doc.get("tools") or []
+    infra = [f for f in doc.get("findings") or [] if f.get("tool") == "alharazin-infra" and f.get("verdict") != "rejected"]
+    ic = recon.get("infra_checks") if isinstance(recon.get("infra_checks"), dict) else None
+    if any(t.get("tool") == "alharazin-infra" for t in tools) or infra or ic:
+        rows = [(sid(f["id"]), f.get("rule_id"), f.get("severity"), f.get("cwe"), f.get("file"), f.get("line"), _title(f.get("message", ""), f.get("rule_id", "")),
+                 (f.get("evidence") or {}).get("kind")) for f in infra]
+        if not rows and ic:                                     # recon only (no scan merged): the recon's own infra candidates
+            rows = [(sid(f"{f.get('rule_id')}:{f.get('file')}:{f.get('line')}"), f.get("rule_id"), f.get("severity"), f.get("cwe"), f.get("file"), f.get("line"),
+                     _title(f.get("message", ""), f.get("rule_id", "")), f.get("kind")) for f in _dicts(ic.get("findings"))]
+        item = lambda r: {"id": r[0], "rule_id": str(r[1] or ""), "severity": _sev_any(r[2]), "cwe": _cwe(r[3]), "file": str(r[4] or ""),
+                          "line": _line(r[5]), "title": q(str(r[6]))}
+        out["infrastructure"] = {"status": "provided", "vulnerabilities": [item(r) for r in rows if r[7] != "hardening"][:LENS_CAP],
+                                 "hardening": [item(r) for r in rows if r[7] == "hardening"][:LENS_CAP]}
+
+    if isinstance(history, dict):
+        items = []
+        for c in _dicts(history.get("candidates")):
+            k = next((k for k in ("reintroduced", "reverted", "guard-missing", "variant") if str(c.get("rule_id") or "").startswith(f"history-{k}-")), None)
+            k = "reintroduced" if k == "reverted" else k     # a reverted security fix is shown as a reintroduced weakness (its title says "reverted")
+            if k:
+                ev = c.get("evidence") if isinstance(c.get("evidence"), dict) else {}
+                items.append({"kind": k.replace("-", "_"), "severity": _sev_any(c.get("severity")), "cwe": _cwe(c.get("cwe")), "file": str(c.get("file") or ""),
+                              "line": _line(c.get("line")), "fix_commit": _short(ev.get("fix_commit")), "title": q(_clip(c.get("title") or "", 200))})
+        out["history"] = {"status": "provided", "range": q(_clip(history.get("range") or "", 120)), "fixes": len(_dicts(history.get("fixes"))),
+                          "counts": {k: sum(i["kind"] == k for i in items) for k in ("reintroduced", "guard_missing", "variant")},
+                          "items": items[:LENS_CAP], "gaps": _texts(history.get("gaps"), q)}
+
+    tm = threat_review if isinstance(threat_review, dict) else next(
+        (x for x in (recon.get("threat_model"), (diff_review or {}).get("threat_model"), (history or {}).get("threat_model")) if isinstance(x, dict) and x), None)
+    if tm:
+        st = str(tm.get("status") or "").replace(" ", "_")
+        rs = str(tm.get("review_state") or "not recorded").replace(" ", "_")
+        sha = str(tm.get("sha256") or "")
+        stale = [{"section": str(x.get("section") or ""), "id": str(x.get("id") or ""), "ref": str(x.get("ref") or ""), "why": q(str(x.get("why") or ""))}
+                 for x in _dicts(tm.get("stale"))]
+        why = tm.get("reason") or "; ".join(map(str, tm.get("errors") or []))
+        out["threat_model"] = {"status": st if st in ("valid", "stale", "refused", "provided", "not_provided", "rejected", "too_large") else "refused",
+                               "path": str(tm.get("path") or "") or None, "sha256": sha if re.fullmatch(r"[0-9a-f]{64}", sha) else None,
+                               "review_state": rs if rs in ("draft", "reviewed") else "not_recorded", "stale_count": len(stale), "stale": stale[:LENS_CAP],
+                               "unlisted_entry_points": len(tm["unlisted_entry_points"]) if isinstance(tm.get("unlisted_entry_points"), list) else None,
+                               "reason": q(_clip(why, 400)) if why else None}
+
+    si = recon.get("stated_invariants")
+    if isinstance(si, dict):
+        cov = si.get("coverage") if isinstance(si.get("coverage"), dict) else {}
+        res = _dicts((si.get("assertions") or {}).get("results") if isinstance(si.get("assertions"), dict) else [])
+        res = [r for r in res if r.get("status") in ("no_violation_found", "violated", "not_checkable")]
+        gaps = _dicts(si.get("gaps"))
+        out["invariants"] = {"status": "provided",
+                             "counts": {**{k: int(cov.get(k) or 0) for k in ("documents", "statements", "structured", "for_review")}, "gaps": len(gaps),
+                                        **{s: sum(r["status"] == s for r in res) for s in ("violated", "no_violation_found", "not_checkable")}},
+                             "results": [{"id": sid(r.get("id")), "kind": str(r.get("kind") or ""), "status": r["status"], "summary": q(_clip(r.get("summary") or "", 300))}
+                                         for r in res[:LENS_CAP]],
+                             "gaps": [q(_clip(f"{g.get('source') or g.get('statement') or g.get('assertion') or ''}: {g.get('why') or ''}".strip(": "), 300)) for g in gaps[:30]]}
+
+    if isinstance(orchestration, dict):
+        from .unitreview import class_coverage
+        cc = class_coverage(orchestration)
+        out["domains"] = {"status": "provided", "total": cc["total"], "covered": list(cc["covered"]), "not_covered": list(cc["not_covered"]),
+                          "stack_unknown_units": int(cc["stack_unknown_units"])}
+
+    dgaps = [g for g in doc.get("coverage_gaps") or [] if str(g.get("kind") or "").startswith("dependency_") or g.get("category") == "dependencies"]
+    dtools = [t for t in tools if t.get("category") == "dependencies"]
+    if dgaps or dtools:
+        out["dependencies"] = {"status": "provided", "scanners": [{"name": str(t.get("tool")), "status": _tool_status(t.get("status"))} for t in dtools],
+                               "gaps": [{"kind": str(g.get("kind") or ""), "tool": str(g.get("tool") or "") or None, "text": gap_text(lang, g)} for g in dgaps[:LENS_CAP]]}
+    return out
+
+
+def sdi_evolution(docs: List[dict], lang: str) -> List[dict]:
+    """SDI over three or more scans (oldest first, the current scan last) with the same drift engine as the before/after block: one point per
+    scan; a step whose scans are not comparable (core reasons or a scan-scope change) carries no delta."""
+    from .findings import to_snapshot
+    from .core import analyze, Weights
+    q = verbatim if lang == "ar" else str
+    snaps = [to_snapshot(d, f"p{i}") for i, d in enumerate(docs)]
+    rep = analyze(snaps, Weights())
+    pts = []
+    for i, (d, s) in enumerate(zip(docs, snaps)):
+        st = rep.steps[i - 1] if i else None
+        notes = [T[lang]["engine_note"].format(x=verbatim(x)) if lang == "ar" else x for x in (st.incomparable_reasons if st else [])]
+        if st:
+            a, b = (docs[i - 1].get("run") or {}).get("scan_root", "."), (d.get("run") or {}).get("scan_root", ".")
+            if a != b:
+                notes.append(T[lang]["scope_changed"].format(a=q(a), b=q(b)))
+        pts.append({"label": T[lang]["point"].format(n=i + 1), "ref": _ref(d), "value": round(rep.scores[i], 4), "finding_count": len(s.findings),
+                    "delta": round(st.sdi, 4) if st and not notes else None,
+                    "comparability": "start" if not st else "not_comparable" if notes else "comparable",
+                    "new": len(st.new) + len(st.reintroduced) if st else None, "reintroduced": len(st.reintroduced) if st else None,
+                    "absent_under_scanner": len(st.disappeared) if st else None, "notes": notes})
+    return pts
+
+
 def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] = None, coverage_ledger: Optional[dict] = None,
                 demo: bool = False, lang: str = "en", project_name: Optional[str] = None, isolation_mode: Optional[str] = None,
                 completion: Optional[str] = None, completion_note: Optional[str] = None, assessment_mode: Optional[str] = None,
                 host_platform: str = "unknown", report_id: Optional[str] = None, generated_at: Optional[str] = None,
                 identifiers: Iterable[str] = (), project_version: Optional[str] = None, repo_ref: Optional[dict] = None,
-                fix_verification: Optional[dict] = None) -> dict:
+                fix_verification: Optional[dict] = None, recon: Optional[dict] = None, threat_review: Optional[dict] = None,
+                history: Optional[dict] = None, diff_review: Optional[dict] = None, orchestration: Optional[dict] = None,
+                series: Iterable[dict] = ()) -> dict:
     """`fix_verification` is the repairverify.verify result for `fix_report`, checked by the caller in this process (G3); without an
-    accepting one, an accepted repair is an unverified repair claim, never corrected / passed (scoped)."""
+    accepting one, an accepted repair is an unverified repair claim, never corrected / passed (scoped).
+    0.6.0 inputs, presented as they are (build_lenses): `recon` (architecture.json: AI analysis, threat model, stated invariants, infra
+    checks), `threat_review` (`threat-model review --json`), `history` (history.json), `diff_review` (diff-review review.json),
+    `orchestration` (orchestration.json: security domains). `series`: earlier findings documents, oldest first, before the baseline (if
+    any) and the current scan, for the SDI evolution (three or more points)."""
     from .findings import validate as validate_findings, trusted_view, to_snapshot
     from .core import analyze, score, Weights
     if lang not in T:
@@ -731,10 +995,18 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
     L = T[lang]
     q = verbatim if lang == "ar" else str          # engine text inside an Arabic sentence is quoted verbatim (D13)
     want = "demonstration" if demo else "actual"
-    for name, d in (("findings", findings_doc), ("baseline", baseline_doc)):
+    series = list(series or [])
+    lens_in = {"recon": recon, "threat_review": threat_review, "history": history, "diff_review": diff_review, "orchestration": orchestration}
+    for name, d in [("findings", findings_doc), ("baseline", baseline_doc)] + [(f"series[{i}]", d) for i, d in enumerate(series)] + list(lens_in.items()):
         if d is not None and _data_class(d) != want:
             raise ReportError(f"refusing to mix data classes: {name} input is '{_data_class(d)}', report is '{want}'")
-    for name, d in (("findings", findings_doc), ("baseline", baseline_doc)):
+    for name, d in lens_in.items():                 # fail closed: a lens input of the wrong kind is refused, never partly read
+        if d is None:
+            continue
+        ok = isinstance(d, dict) and (d.get("status") in ("valid", "stale", "refused") if name == "threat_review" else d.get("schema") == LENS_INPUTS[name])
+        if not ok:
+            raise ReportError(f"invalid {name} input: expected " + ("a `threat-model review --json` result" if name == "threat_review" else LENS_INPUTS[name]))
+    for name, d in [("findings", findings_doc), ("baseline", baseline_doc)] + [(f"series[{i}]", d) for i, d in enumerate(series)]:
         if d is not None:
             errs = validate_findings(dict(d))
             if errs:
@@ -962,6 +1234,9 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
         "unknown_cwe_weight": unknown_w, "loc_unit": w.loc_unit,
         "components": {"before": component(b_snap) if base is not None else None, "after": component(cur_snap)}}
 
+    evo = [trusted_view(d) for d in series] + ([base] if base is not None else []) + [doc]
+    if len(evo) >= 3:                   # two points are the before/after block above
+        sd["evolution"] = sdi_evolution(evo, lang)
     n_rej = sum(f["verdict"] == "rejected" for f in doc["findings"])
     if n_rej:
         sd["comparability_notes"].insert(-1, L["sdi_rejected"].format(n=n_rej))
@@ -1019,6 +1294,7 @@ def build_model(findings_doc, *, baseline_doc=None, fix_report: Optional[dict] =
                                             "status": _tool_status(t.get("status"))} for t in tools],
                      "checked_areas": checked, "unchecked_areas": unchecked, "limitations": limitations, "isolation": iso},
         "security_drift": sd, "repair_gates": repair_gates, "recommendations": recs,
+        "lenses": build_lenses(lang, doc, **lens_in),
         "appendix": {"methodology": L["method"],
                      "evidence_index": [{"id": r, "kind": "evidence-record", "redacted_ref": r} for f in findings for r in f["evidence_refs"]],
                      "glossary": [{"term": a, "definition": b} for a, b in (glossary_ar if lang == "ar" else glossary_en)]},
@@ -1091,6 +1367,9 @@ def finalize(model: dict, identifiers: Iterable[str] = ()) -> dict:
     sd = out.get("security_drift")
     if isinstance(sd, dict) and sd.get("comparability") != "comparable":
         sd["delta"] = None              # a non-comparable or baseline-less SDI is never presented as a delta, in any format
+    for p in (sd.get("evolution") if isinstance(sd, dict) and isinstance(sd.get("evolution"), list) else []):
+        if isinstance(p, dict) and p.get("comparability") != "comparable":
+            p["delta"] = None
     out["redaction"] = {"applied": True, "rules_version": RULES_VERSION, "redacted_field_count": r.count + int((model.get("redaction") or {}).get("redacted_field_count") or 0)}
     for f in out.get("findings", []):
         for loc in f.get("locations", []):

@@ -1,0 +1,113 @@
+{
+ "created": "2026-01-01T00:00:00Z",
+ "criticism": {},
+ "log": [
+  {
+   "adapter": "fake",
+   "duration_s": 10.0,
+   "invocation_id": "inv-0000",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-0"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 11.0,
+   "invocation_id": "inv-0001",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-1"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 12.0,
+   "invocation_id": "inv-0002",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-2"
+  },
+  {
+   "adapter": "fake",
+   "duration_s": 13.0,
+   "invocation_id": "inv-0003",
+   "isolation_class": "trusted-host",
+   "model": "synthetic-model",
+   "ok": true,
+   "provenance": "orchestrator-launched",
+   "provider": "test",
+   "role": "reviewer:U-3"
+  }
+ ],
+ "packets": {
+  "CH-0": {},
+  "CH-1": {},
+  "U-0": {},
+  "U-1": {},
+  "U-2": {},
+  "U-3": {}
+ },
+ "passes_built": [
+  "chain",
+  "entry-inconsistency",
+  "lifecycle"
+ ],
+ "profile": "standard",
+ "results": {},
+ "runs": [
+  {
+   "items": 4,
+   "parallel": 2,
+   "role": "reviewer",
+   "wall_s": 24.0
+  }
+ ],
+ "schema": "alharazin-orchestration/1",
+ "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "units": [
+  {
+   "attack_class": "authentication-authorization",
+   "id": "U-0",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "authentication-authorization",
+   "id": "U-1",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "sql-injection",
+   "id": "U-2",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "sql-injection",
+   "id": "U-3",
+   "pass": "unit",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-0",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  },
+  {
+   "attack_class": "chain",
+   "id": "CH-1",
+   "pass": "chain",
+   "state": "reviewed_candidate"
+  }
+ ]
+}

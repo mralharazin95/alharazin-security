@@ -13,7 +13,7 @@ import os
 import subprocess
 from typing import Optional, Tuple
 
-from . import safegit
+from . import _io, safegit
 
 UNKNOWN_REF = "unknown (not a git repository)"
 
@@ -68,7 +68,7 @@ def source_hash(root: str, max_files: int = 5000) -> str:
         b = rel.encode()
         h.update(len(b).to_bytes(4, "big") + b)  # framed: path boundaries can never be confused with content
         try:
-            with open(os.path.join(root, rel), "rb") as fh:
+            with _io.open_regular(os.path.join(root, rel), "rb") as fh:     # WP-S2: no symlink/FIFO swapped in after _walk
                 h.update(hashlib.sha256(fh.read()).digest())
         except OSError:
             h.update(b"unreadable")

@@ -29,25 +29,25 @@
     "completion_detail": "Areas with no successful scanner: dependencies. 1 coverage unit(s) were planned, in progress, blocked or deferred and were not reviewed; they are not presented as clean."
   },
   "summary": {
-    "headline": "6 finding(s) reported within the stated scope, 4 unresolved; assessment status: Partial.",
-    "executive_summary": "This report covers the authorized scope listed under Assessment scope. 6 finding(s) were reported: 1 critical, 2 high, 1 medium, 1 low, 1 informational. 1 confirmed with a documented evidence record (trusted verification restricted, H-05); 4 need validation. 4 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
+    "headline": "8 finding(s) reported within the stated scope, 6 unresolved; assessment status: Partial.",
+    "executive_summary": "This report covers the authorized scope listed under Assessment scope. 8 finding(s) were reported: 1 critical, 3 high, 1 medium, 2 low, 1 informational. 1 confirmed with a documented evidence record (trusted verification restricted, H-05); 5 need validation. 6 remain unresolved. Absence of a finding is not evidence that none exists; see Coverage and limitations.",
     "counts": {
-      "total": 6,
+      "total": 8,
       "by_severity": {
         "critical": 1,
-        "high": 2,
+        "high": 3,
         "medium": 1,
-        "low": 1,
+        "low": 2,
         "informational": 1
       },
       "by_confidence": {
         "confirmed": 1,
         "probable": 0,
-        "needs_validation": 4,
-        "informational": 1
+        "needs_validation": 5,
+        "informational": 2
       },
       "by_remediation": {
-        "open": 4,
+        "open": 6,
         "approved": 0,
         "unverified_repair": 0,
         "corrected": 1,
@@ -56,18 +56,19 @@
         "duplicate": 0,
         "not_applicable": 0
       },
-      "unresolved": 4
+      "unresolved": 6
     },
     "top_priorities": [
       "f2cred0002",
       "f1sqli0001",
+      "i1gha00007",
       "f3xss00003",
       "f4rand0004"
     ],
     "overview": {
-      "total_findings": 6,
+      "total_findings": 8,
       "corrected_scoped": 1,
-      "unresolved": 4,
+      "unresolved": 6,
       "false_positives": 1,
       "confirmed_with_evidence": 1,
       "assessment_completeness": {
@@ -76,7 +77,7 @@
       },
       "sdi_comparison": {
         "status": "comparable",
-        "delta": -0.75,
+        "delta": 1.25,
         "reason": null
       }
     }
@@ -163,6 +164,46 @@
       "first_seen": null,
       "last_seen": "2026-12-01",
       "drift_state": "persistent"
+    },
+    {
+      "id": "i1gha00007",
+      "title": "pull_request_target checks out the pull request head",
+      "title_label": null,
+      "category": "iac",
+      "cwe": [
+        "CWE-829"
+      ],
+      "severity": "high",
+      "confidence": "needs_validation",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "pull_request_target checks out the pull request head",
+      "locations": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "start_line": 9,
+          "end_line": 9,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "open",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": null
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "new"
     },
     {
       "id": "f6path0006",
@@ -302,6 +343,46 @@
       "drift_state": "new"
     },
     {
+      "id": "i2dock0008",
+      "title": "Container runs as root (no USER instruction)",
+      "title_label": null,
+      "category": "iac",
+      "cwe": [
+        "CWE-250"
+      ],
+      "severity": "low",
+      "confidence": "informational",
+      "evidence_status": "missing",
+      "evidence_refs": [],
+      "description": "Container runs as root (no USER instruction)",
+      "locations": [
+        {
+          "path": "deploy/Dockerfile",
+          "start_line": 1,
+          "end_line": 1,
+          "component": null
+        }
+      ],
+      "impact": "If exploitable, this weakness could affect confidentiality, integrity or availability within the affected component. Impact is unconfirmed until validated.",
+      "recommended_correction": "Review the reported location, apply the correction recommended by the rule, and add a regression test.",
+      "remediation": {
+        "status": "open",
+        "approval_scope": null,
+        "changed_locations": [],
+        "notes": null
+      },
+      "verification": {
+        "status": "not_run",
+        "scope": "",
+        "scanners": [],
+        "tests": [],
+        "human_review_required": true
+      },
+      "first_seen": null,
+      "last_seen": "2026-12-01",
+      "drift_state": "new"
+    },
+    {
       "id": "f5info0005",
       "title": "Unpinned dependency.",
       "title_label": null,
@@ -353,13 +434,22 @@
         "version": "1.99.0",
         "scope": ".",
         "status": "complete"
+      },
+      {
+        "name": "alharazin-infra",
+        "version": "0.6.0",
+        "scope": ".",
+        "status": "complete"
       }
     ],
     "checked_areas": [
+      "iac",
       "sast"
     ],
     "unchecked_areas": [
-      "no dependencies scanner ran successfully"
+      "no dependencies scanner ran successfully",
+      "3 package(s) from a private registry were not sent to a public vulnerability database",
+      "osv-scanner reported an error for poetry.lock"
     ],
     "limitations": [
       "Authorization, business-logic and design flaws (for example IDOR, missing access checks) are not detected by these scanners; they need human review or a dedicated audit.",
@@ -368,24 +458,24 @@
       "Trusted verification (H-05) is restricted: the H-05 prototype is not an integrated production solution. Repair-gate results are scoped checks, not tamper-proof verification against a hostile agent running as the same user. Human review is required.",
       "Host agent: the coding agent ran with the host's own permissions, not isolated by Alharazin Security.",
       "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.",
-      "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+      "path metadata (existence, size, times) is visible outside the users folder, the mounted volumes and the home directory (system and temporary locations); inside them only for the allowed roots and their parent folders; contents and listings are not visible",
       "network is limited by port (TCP 443, DNS), not by destination host",
-      "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+      "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process (its configuration, instruction, rules, prompts, skills and hooks files are not writable)",
       "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
-      "resource limits: CPU time, file size and open files only; no memory or process-count limit",
-      "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running"
+      "resource limits: CPU time, file size, open files and process count (the user's processes at start plus a fixed margin, counted per user by macOS); no memory limit (macOS refuses an address-space or data limit)",
+      "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running, still under the same sandbox profile and limits"
     ],
     "isolation": {
       "mode": "os-sandbox",
       "classification": "restricted",
       "limitations": [
         "macOS os-sandbox isolation is RESTRICTED (not complete isolation) because of the named limitations below; use the container workflow where they matter.",
-        "path metadata (existence, size, times) is visible everywhere; contents and listings are not",
+        "path metadata (existence, size, times) is visible outside the users folder, the mounted volumes and the home directory (system and temporary locations); inside them only for the allowed roots and their parent folders; contents and listings are not visible",
         "network is limited by port (TCP 443, DNS), not by destination host",
-        "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process",
+        "the CLI's own config/credential directory (CODEX_HOME) is readable and writable: its login token is exposed to the reviewer process (its configuration, instruction, rules, prompts, skills and hooks files are not writable)",
         "repository content is given inline as untrusted data; prompt injection is mitigated by fencing and instruction-file exclusion only",
-        "resource limits: CPU time, file size and open files only; no memory or process-count limit",
-        "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running"
+        "resource limits: CPU time, file size, open files and process count (the user's processes at start plus a fixed margin, counted per user by macOS); no memory limit (macOS refuses an address-space or data limit)",
+        "cancellation: a descendant that calls setsid() survives the timeout (no subreaper on macOS); the run is then failed and reported, but the process may keep running, still under the same sandbox profile and limits"
       ]
     }
   },
@@ -398,11 +488,11 @@
     },
     "current": {
       "label": "after",
-      "value": 15.5,
-      "finding_count": 4
+      "value": 17.5,
+      "finding_count": 6
     },
-    "delta": -0.75,
-    "new": 2,
+    "delta": 1.25,
+    "new": 4,
     "persistent": 2,
     "absent_under_scanner": 1,
     "comparability": "comparable",
@@ -421,9 +511,11 @@
       },
       "cwe_weights": {
         "CWE-22": 2.5,
+        "CWE-250": 1.0,
         "CWE-330": 1.0,
         "CWE-79": 2.5,
         "CWE-798": 4.0,
+        "CWE-829": 1.0,
         "CWE-89": 3.0
       },
       "unknown_cwe_weight": 1.0,
@@ -441,18 +533,68 @@
           "loc_normalized": false
         },
         "after": {
-          "finding_count": 4,
+          "finding_count": 6,
           "by_severity": {
             "critical": 1,
-            "high": 1,
+            "high": 2,
             "medium": 1,
-            "low": 1,
+            "low": 2,
             "informational": 0
           },
           "loc_normalized": false
         }
       }
-    }
+    },
+    "evolution": [
+      {
+        "label": "Scan 1",
+        "ref": "aaaa1111bbbb",
+        "value": 8.25,
+        "finding_count": 2,
+        "delta": null,
+        "comparability": "start",
+        "new": null,
+        "reintroduced": null,
+        "absent_under_scanner": null,
+        "notes": []
+      },
+      {
+        "label": "Scan 2",
+        "ref": "cccc2222dddd",
+        "value": 3.75,
+        "finding_count": 1,
+        "delta": -4.5,
+        "comparability": "comparable",
+        "new": 0,
+        "reintroduced": 0,
+        "absent_under_scanner": 1,
+        "notes": []
+      },
+      {
+        "label": "Scan 3",
+        "ref": "fedcba987654",
+        "value": 16.25,
+        "finding_count": 3,
+        "delta": 12.5,
+        "comparability": "comparable",
+        "new": 2,
+        "reintroduced": 1,
+        "absent_under_scanner": 0,
+        "notes": []
+      },
+      {
+        "label": "Scan 4",
+        "ref": "0123abcd4567",
+        "value": 17.5,
+        "finding_count": 6,
+        "delta": 1.25,
+        "comparability": "comparable",
+        "new": 4,
+        "reintroduced": 0,
+        "absent_under_scanner": 1,
+        "notes": []
+      }
+    ]
   },
   "repair_gates": [
     {
@@ -482,6 +624,15 @@
     },
     {
       "priority": 2,
+      "title": "Address 1 iac finding(s) (CWE-829)",
+      "rationale": "Highest severity High; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
+      "finding_ids": [
+        "i1gha00007"
+      ],
+      "effort": "unknown"
+    },
+    {
+      "priority": 3,
       "title": "Address 1 sast finding(s) (CWE-89)",
       "rationale": "Highest severity High; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
       "finding_ids": [
@@ -490,7 +641,7 @@
       "effort": "unknown"
     },
     {
-      "priority": 3,
+      "priority": 4,
       "title": "Address 1 sast finding(s) (CWE-79)",
       "rationale": "Highest severity Medium; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
       "finding_ids": [
@@ -499,7 +650,16 @@
       "effort": "unknown"
     },
     {
-      "priority": 4,
+      "priority": 5,
+      "title": "Address 1 iac finding(s) (CWE-250)",
+      "rationale": "Highest severity Low; confidence Not rated. Apply the recommended correction, then re-run the scoped checks; human review required.",
+      "finding_ids": [
+        "i2dock0008"
+      ],
+      "effort": "unknown"
+    },
+    {
+      "priority": 6,
       "title": "Address 1 sast finding(s) (CWE-330)",
       "rationale": "Highest severity Low; confidence Needs validation. Apply the recommended correction, then re-run the scoped checks; human review required.",
       "finding_ids": [
@@ -508,6 +668,253 @@
       "effort": "unknown"
     }
   ],
+  "lenses": {
+    "diff_review": {
+      "status": "provided",
+      "base": "fedcba987654",
+      "head": "0123abcd4567",
+      "review_status": "incomplete",
+      "reviewer": "replied",
+      "simulated": false,
+      "findings": [
+        {
+          "id": "DR-001",
+          "title": "Refund amount taken from the request body",
+          "severity": "high",
+          "confidence": "rc_medium",
+          "kind": "vulnerability",
+          "cwe": "CWE-639",
+          "file": "app/views.py",
+          "line": 131,
+          "blocking": true
+        },
+        {
+          "id": "DR-002",
+          "title": "Debug flag enabled in the new settings file",
+          "severity": "low",
+          "confidence": "rc_high",
+          "kind": "hardening",
+          "cwe": "CWE-489",
+          "file": "config/settings_dev.py",
+          "line": 3,
+          "blocking": false
+        }
+      ],
+      "blocking": [
+        "DR-001"
+      ],
+      "gaps": [
+        "2 changed line range(s) over the diff budget were not reviewed"
+      ]
+    },
+    "ai_security": {
+      "status": "provided",
+      "counts": {
+        "files": 1,
+        "surfaces": 1,
+        "tools": 1,
+        "candidates": 1,
+        "hardening": 1
+      },
+      "candidates": [
+        {
+          "id": "AI-7f3a1c2e",
+          "rule_id": "ai-output-command",
+          "kind": "vulnerability",
+          "severity": "high",
+          "cwe": "CWE-78",
+          "owasp_llm": [
+            "LLM05",
+            "LLM06"
+          ],
+          "file": "app/assistant.py",
+          "line": 41,
+          "title": "Model-controlled text reaches a shell or process command"
+        },
+        {
+          "id": "AI-0b9d44aa",
+          "rule_id": "ai-prompt-logging",
+          "kind": "hardening",
+          "severity": "low",
+          "cwe": "CWE-532",
+          "owasp_llm": [
+            "LLM02"
+          ],
+          "file": "app/assistant.py",
+          "line": 12,
+          "title": "Prompt text is written to the application log"
+        }
+      ],
+      "limitations": [
+        "AI analysis is single-file and heuristic: data passed between files is not followed"
+      ]
+    },
+    "infrastructure": {
+      "status": "provided",
+      "vulnerabilities": [
+        {
+          "id": "i1gha00007",
+          "rule_id": "gha-pull-request-target-checkout",
+          "severity": "high",
+          "cwe": "CWE-829",
+          "file": ".github/workflows/ci.yml",
+          "line": 9,
+          "title": "pull_request_target checks out the pull request head"
+        }
+      ],
+      "hardening": [
+        {
+          "id": "i2dock0008",
+          "rule_id": "docker-user-root",
+          "severity": "low",
+          "cwe": "CWE-250",
+          "file": "deploy/Dockerfile",
+          "line": 1,
+          "title": "Container runs as root (no USER instruction)"
+        }
+      ]
+    },
+    "history": {
+      "status": "provided",
+      "range": "HEAD~200..HEAD",
+      "fixes": 2,
+      "counts": {
+        "reintroduced": 1,
+        "guard_missing": 0,
+        "variant": 1
+      },
+      "items": [
+        {
+          "kind": "reintroduced",
+          "severity": "high",
+          "cwe": "CWE-89",
+          "file": "app/db.py",
+          "line": 12,
+          "fix_commit": "c0ffee12c0ff",
+          "title": "CWE-89 pattern removed by security-fix commit c0ffee12c0ff is back"
+        },
+        {
+          "kind": "variant",
+          "severity": "medium",
+          "cwe": "CWE-89",
+          "file": "app/reports.py",
+          "line": 30,
+          "fix_commit": "c0ffee12c0ff",
+          "title": "Same pattern as the one security-fix commit c0ffee12c0ff removed"
+        }
+      ],
+      "gaps": [
+        "diff-only commits older than the newest 100 were not read"
+      ]
+    },
+    "threat_model": {
+      "status": "stale",
+      "path": ".alharazin/threat-model.json",
+      "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+      "review_state": "draft",
+      "stale_count": 1,
+      "stale": [
+        {
+          "section": "entry_points",
+          "id": "EP3",
+          "ref": "app/legacy_orders.py:88",
+          "why": "file missing, unreadable, a link or a secret file"
+        }
+      ],
+      "unlisted_entry_points": 1,
+      "reason": null
+    },
+    "invariants": {
+      "status": "provided",
+      "counts": {
+        "documents": 2,
+        "statements": 5,
+        "structured": 2,
+        "for_review": 2,
+        "gaps": 2,
+        "violated": 1,
+        "no_violation_found": 1,
+        "not_checkable": 1
+      },
+      "results": [
+        {
+          "id": "INV-orders-auth",
+          "kind": "route_requires_guard",
+          "status": "violated",
+          "summary": "violated at 1 site(s) according to route guard search; a candidate that needs validation, not a confirmed finding"
+        },
+        {
+          "id": "INV-no-eval",
+          "kind": "forbidden_call",
+          "status": "no_violation_found",
+          "summary": "no violation found by forbidden call search (4 evidence item(s)); this is not a proof that the invariant holds"
+        },
+        {
+          "id": "INV-csp",
+          "kind": "header_required",
+          "status": "not_checkable",
+          "summary": "not checkable by header presence search: no readable file in the assertion's paths"
+        }
+      ],
+      "gaps": [
+        "SECURITY.md:14: text addresses a reviewer or model: kept as content, not followed",
+        "SECURITY.md:20: not checkable by header presence search"
+      ]
+    },
+    "domains": {
+      "status": "provided",
+      "total": 23,
+      "covered": [
+        "web-app",
+        "llm-app"
+      ],
+      "not_covered": [
+        "api",
+        "authn-session",
+        "client-side",
+        "cloud-iam",
+        "containers-k8s",
+        "multi-tenant",
+        "data-lifecycle",
+        "desktop-mobile",
+        "agent-tools",
+        "memory-safety",
+        "rpc-messaging",
+        "availability",
+        "supply-chain",
+        "authz",
+        "business-logic",
+        "crypto",
+        "dependencies",
+        "financial",
+        "iac",
+        "network-protocol",
+        "secrets"
+      ],
+      "stack_unknown_units": 0
+    },
+    "dependencies": {
+      "status": "provided",
+      "scanners": [],
+      "gaps": [
+        {
+          "kind": "category_not_covered",
+          "tool": null,
+          "text": "no dependencies scanner ran successfully"
+        },
+        {
+          "kind": "dependency_not_checked_private",
+          "tool": "osv-scanner",
+          "text": "3 package(s) from a private registry were not sent to a public vulnerability database"
+        },
+        {
+          "kind": "dependency_check_partial",
+          "tool": "osv-scanner",
+          "text": "osv-scanner reported an error for poetry.lock"
+        }
+      ]
+    }
+  },
   "appendix": {
     "methodology": "Findings come from the scanners and reviews listed under Coverage. Scanner output alone never makes a finding confirmed; confirmed requires a documented evidence record. Remediation results are scoped repair-gate checks. The Security Drift Index compares heuristic weighted scores of two scans and is only comparable when scanner, version, rules and scope match.",
     "evidence_index": [

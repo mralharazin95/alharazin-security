@@ -324,6 +324,11 @@ def body_policy(provider, doc):
             for b in c:
                 if not isinstance(b, dict) or b.get("type") not in TEXT_BLOCKS:
                     return "only text-like content blocks are allowed"
+                inner = b.get("content") if b.get("type") == "tool_result" else None   # v0.6.0 WP-S2: an image/document nested in a tool result
+                if isinstance(inner, list) and any(not isinstance(x, dict) or x.get("type") != "text" for x in inner):
+                    return "only text-like content blocks are allowed"
+                if inner is not None and not isinstance(inner, (str, list)):
+                    return "bad content"
         elif c is not None and not isinstance(c, str):
             return "bad content"
     th = doc.get("thinking")

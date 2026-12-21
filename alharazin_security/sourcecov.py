@@ -4,8 +4,11 @@ Stdlib only."""
 from __future__ import annotations
 
 import ast
+import errno
 import os
 from typing import Dict, List, Tuple
+
+from . import _io
 
 MAX_SOURCE_BYTES = 400_000
 CODE_EXT = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript", ".tsx": "typescript", ".java": "java",
@@ -18,15 +21,10 @@ def read_source(root: str, rel: str) -> Tuple[str, str, str]:
     """Returns (text, status, detail). `text` is "" unless the whole file was read and decoded."""
     p = os.path.join(root, rel)
     try:
-        size = os.path.getsize(p)
+        raw = _io.read_regular(p, MAX_SOURCE_BYTES)     # WP-S2: no symlink, FIFO or device, no swap after the walk, size from the open file
     except OSError as e:
-        return "", "unreadable", type(e).__name__
-    if size > MAX_SOURCE_BYTES:
-        return "", "oversized", f"{size} bytes exceeds the {MAX_SOURCE_BYTES} byte analysis limit; file was NOT analysed"
-    try:
-        with open(p, "rb") as fh:
-            raw = fh.read(MAX_SOURCE_BYTES + 1)
-    except OSError as e:
+        if e.errno == errno.EFBIG:
+            return "", "oversized", f"{e.strerror} (analysis limit); file was NOT analysed"
         return "", "unreadable", type(e).__name__
     try:
         return raw.decode("utf-8"), "ok", ""

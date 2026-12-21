@@ -231,10 +231,11 @@ def _variant_hits(repo: str, rel: str, vrx, sinks: set, state: Dict) -> List[Tup
 
 
 def _cand(kind: str, fix: Dict, r: Dict, rel: str, line: int, text: str, extra: str) -> Dict:
-    sev = {"reintroduced": "HIGH", "guard-missing": "MEDIUM", "variant": "MEDIUM"}[kind]
+    sev = {"reintroduced": "HIGH", "reverted": "HIGH", "guard-missing": "MEDIUM", "variant": "MEDIUM"}[kind]
     title = {"reintroduced": f"{r['cwe']} pattern removed by security-fix commit {fix['commit'][:12]} is back",
              "guard-missing": f"The guard added by security fix {fix['commit'][:12]} is no longer in this file",
-             "variant": f"Same pattern as the one security-fix commit {fix['commit'][:12]} removed"}[kind]
+             "variant": f"Same pattern as the one security-fix commit {fix['commit'][:12]} removed",
+             "reverted": f"Security-fix commit {fix['commit'][:12]} was reverted ({r['cwe']})"}[kind]
     ev = {"fix_commit": fix["commit"], "fix_subject": fix["subject"], "fix_date": fix["date"], "fix_file": r["file"], "rule": r["rule"],
           "basis": f"history lens ({fix['basis']} signal); {r['rule']} lexical rule",
           "removed_pattern": " | ".join(x["text"] for x in r["removed"][:3]) or "(the fix only added a check)",
@@ -414,6 +415,16 @@ def _check_tree(repo: str, head: str, rng: str, fixes: List[Dict], gaps: List[st
                     fix["candidates"].append(cid)
                     nv += 1
     for fix in fixes:
+        # A security fix that a later commit reverted is a lead even when no lexical rule recognised its diff (e.g. a multi-line
+        # parameterized query): the revert itself is the evidence. Only when no candidate was raised for this fix already.
+        if fix.get("reverted_by") and not fix["candidates"] and fix.get("files"):
+            r0 = {"file": fix["files"][0], "cwe": fix.get("cwe") or "CWE-693", "rule": "revert-of-security-fix", "removed": [], "added": []}
+            cid = add(_cand("reverted", fix, r0, r0["file"], 1, "",
+                            f"Security fix {fix['commit'][:12]} ({fix['subject'][:80]}) was reverted by commit {fix['reverted_by'][:12]}; "
+                            "no lexical rule compared the code, so the reviewer must check whether the weakness is back."))
+            if cid:
+                fix["candidates"].append(cid)
+                fix["status"].append(f"{r0['file']}: the fix commit was reverted later")
         for r in fix["rules"]:
             r.pop("_g", None); r.pop("_v", None)
         if not fix["rules"]:

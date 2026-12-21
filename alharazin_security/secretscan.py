@@ -15,6 +15,8 @@ import os
 import re
 from typing import Dict, List, Optional
 
+from . import _io
+
 FORMATS = [  # id, regex (group 1 = the secret), what the structure is
     ("aws-access-key-id", r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b", "AWS access key id: AKIA/ASIA + 16 upper-case alphanumerics"),
     ("github-token", r"\b(gh[pousr]_[A-Za-z0-9]{36})\b", "GitHub token: gh[pousr]_ + 36 alphanumerics"),
@@ -122,8 +124,7 @@ def _tree_raw(root: str, max_files: int = 5000) -> List[Dict]:
             if n > max_files:
                 return out
             try:
-                with open(p, "rb") as fh:
-                    data = fh.read(MAX_FILE)
+                data = _io.read_regular(p, MAX_FILE)   # WP-S2: a symlink or FIFO swapped in after the checks above is refused, never read
             except OSError:
                 continue
             if b"\0" in data[:4096]:

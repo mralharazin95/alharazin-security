@@ -602,9 +602,13 @@ def review_gate(review_path: Optional[str], cwd: str, tests: List[str], files: L
     fails = []
     for rel, want in sorted(pins.items()):
         p = os.path.join(cwd, rel)
-        if os.path.islink(p) or not os.path.isfile(p):
+        try:
+            with _io.open_regular(p, "rb") as fh:      # WP-S2: no symlink/FIFO swapped in after a check
+                data = fh.read()
+        except OSError:
             fails.append(f"reviewed security test missing or not a regular file: {rel}")
-        elif hashlib.sha256(_io.oread(p, "rb")).hexdigest() != want:
+            continue
+        if hashlib.sha256(data).hexdigest() != want:
             fails.append(f"security test changed since it was reviewed: {rel}")
     return fails
 
@@ -925,8 +929,8 @@ def _untracked(wt: str) -> List[str]:
 def _read_nofollow(p: str) -> Optional[str]:
     """Text of a regular file, never through a symlink (the symlink gate rejects those) and never blocking on a FIFO."""
     try:
-        with os.fdopen(os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as fh:
-            return fh.read().decode("utf-8", "ignore") if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else None
+        with _io.open_regular(p, "rb") as fh:          # WP-S2: identity-checked (no swap after a check)
+            return fh.read().decode("utf-8", "ignore")
     except OSError:
         return None
 
