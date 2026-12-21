@@ -17,8 +17,10 @@ the reviewer cannot switch off, enforced by the operating system, and classifies
                 capabilities, non-root, network none or an operator-approved internal network).
   trusted-host  everything else, including host-dispatch (the host agent's own permission system decides; not enforced here).
 `require_isolation` makes execute() and dispatch() refuse any reviewer that is not os-sandbox or container (fail closed).
-Repository instruction files (AGENTS.md, CLAUDE.md, .cursorrules, .github/copilot-instructions.md, .codex/, .claude/) never enter a
-packet, so a reviewed repository cannot instruct its reviewer.
+Repository instruction files (AGENTS.md, CLAUDE.md, .cursorrules, .github/copilot-instructions.md, .codex/, .claude/) and agent CLI
+configuration (opencode.json, .opencode/, .mcp.json, .gemini/, .agent/) never enter a packet or a reviewer workspace (unit packets,
+diff-review, orchestrate.make_workspace), so a reviewed repository cannot instruct its reviewer or make the reviewer CLI start its own MCP
+server or hook on the host (architecture review A1). A change to such a file still reaches the reviewer as fenced diff data.
 """
 import os
 import shutil
@@ -26,8 +28,9 @@ import sys
 from typing import Dict, List, Optional
 
 ENFORCED = ("os-sandbox", "container")
-INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", "copilot-instructions.md")
-INSTRUCTION_DIRS = (".codex", ".claude", ".cursor", ".agents", ".gemini")
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", "copilot-instructions.md",
+                     "AGENTS.override.md", "CLAUDE.local.md", "opencode.json", "opencode.jsonc", ".mcp.json")
+INSTRUCTION_DIRS = (".codex", ".claude", ".cursor", ".agents", ".gemini", ".opencode", ".agent")
 SYSTEM_READ = ("/usr", "/bin", "/sbin", "/System", "/Library", "/private/etc", "/private/var/db", "/private/var/run", "/dev", "/etc",
                "/opt/homebrew", "/Applications", "/private/var/select", "/var/select")
 LIMITS = {"cpu_s": 1800, "fsize_bytes": 256 << 20, "nofile": 1024, "nproc_extra": 128}
@@ -35,7 +38,7 @@ LIMITS = {"cpu_s": 1800, "fsize_bytes": 256 << 20, "nofile": 1024, "nproc_extra"
 HIDDEN_METADATA = ("/Users", "/Volumes")
 # WP-S2: names the reviewer may never write, even where writes are allowed: a file that would steer a later session of the CLI on the host
 # (instructions, configuration, rules, prompts, skills, hooks) is a persistence path for an injected reviewer
-PERSISTENT_NAMES = INSTRUCTION_FILES + ("AGENTS.override.md", "config.toml", "config.json", "settings.json", "settings.local.json")
+PERSISTENT_NAMES = INSTRUCTION_FILES + ("config.toml", "config.json", "settings.json", "settings.local.json")
 PERSISTENT_DIRS = ("rules", "prompts", "skills", "hooks", "agents", "commands")
 # What the macOS os-sandbox class does NOT enforce (owner decision 2026-12-14 item 7). It is therefore "os-sandbox (restricted)", never a
 # complete-isolation claim; use the container class where these matter.
@@ -54,8 +57,9 @@ RESTRICTIONS = (
 
 
 def is_instruction_file(rel: str) -> bool:
+    """An agent instruction or agent CLI configuration path (a file of INSTRUCTION_FILES, or anything in or named as INSTRUCTION_DIRS)."""
     parts = rel.replace("\\", "/").split("/")
-    return parts[-1] in INSTRUCTION_FILES or any(p in INSTRUCTION_DIRS for p in parts[:-1])
+    return parts[-1] in INSTRUCTION_FILES or any(p in INSTRUCTION_DIRS for p in parts)
 
 
 def _q(p: str) -> str:

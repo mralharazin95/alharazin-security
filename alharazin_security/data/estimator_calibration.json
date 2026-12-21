@@ -39,7 +39,7 @@
    "status": "measured"
   }
  },
- "label": "experimental, unverified (measured error up to +75%); not for budget authorization",
+ "label": "experimental, unverified (leave-one-run-out error on 3 recorded runs: invocations up to 98%, wall time up to 35%); not for budget authorization",
  "measured_error": {
   "invocations": {
    "max_abs": 0.985,

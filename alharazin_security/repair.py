@@ -72,6 +72,7 @@ def no_repo_hooks() -> None:
     diff.ignoreSubmodules=none (submodule pointer changes stay visible); GIT_NO_REPLACE_OBJECTS=1 makes git ignore replacement refs, which
     could otherwise substitute a commit's parent and contents locally (independent review, round 6)."""
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    os.environ["GIT_GRAFT_FILE"] = os.devnull          # info/grafts substitutes parents the same way (architecture review A5)
     os.environ.pop("GIT_EXTERNAL_DIFF", None)          # an inherited external diff program is never used either
     n = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
     have = {os.environ.get(f"GIT_CONFIG_KEY_{i}") for i in range(n)}
@@ -136,7 +137,7 @@ def _check_git_version(env: Dict[str, str]) -> None:
 
 def _trusted_env() -> Dict[str, str]:
     env = {k: os.environ[k] for k in _GIT_ENV_KEEP if k in os.environ}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0",
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull, GIT_TERMINAL_PROMPT="0",
                GIT_ATTR_NOSYSTEM="1", GIT_CONFIG_COUNT=str(len(_TRUSTED_GIT_CONFIG)))
     for i, (k, v) in enumerate(_TRUSTED_GIT_CONFIG):
         env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = k, v

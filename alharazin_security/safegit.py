@@ -27,8 +27,12 @@ from typing import Dict, List, Mapping, Optional
 
 FIXED = (("core.fsmonitor", "false"), ("core.hooksPath", os.devnull), ("core.untrackedCache", "false"), ("log.showSignature", "false"),
          ("commit.gpgSign", "false"), ("tag.gpgSign", "false"), ("submodule.recurse", "false"), ("protocol.ext.allow", "never"),
-         ("credential.helper", ""), ("core.pager", "cat"))
-FIXED_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat"}
+         ("credential.helper", ""), ("core.pager", "cat"), ("advice.graftFileDeprecated", "false"))
+# A5 (architecture review 0.6.0): refs/replace/* and info/grafts swap the content git reads for an object id, so a review could record one
+# commit and read another's tree. Neither is followed: GIT_NO_REPLACE_OBJECTS (replace refs) and GIT_GRAFT_FILE pointing at the empty
+# device (git >= 2.31 still reads info/grafts with replace refs off; a shallow clone's boundary comes from .git/shallow and is kept).
+FIXED_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat", "GIT_NO_REPLACE_OBJECTS": "1",
+             "GIT_GRAFT_FILE": os.devnull}
 _DROP_ENV = ("GIT_EXTERNAL_DIFF",)
 _DRIVER = re.compile(r"(filter|diff|merge|hook)\.(.*)\.(clean|smudge|process|required|textconv|command|driver|event|enabled)", re.S)
 _OFF = {"filter": (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")), "diff": (("textconv", ""), ("command", "")),

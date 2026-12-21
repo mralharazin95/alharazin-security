@@ -93,6 +93,11 @@ def language_levels(langs) -> Dict[str, Dict[str, str]]:
 # only text is cloudflare/security-audit-skill ff8913c delegate/run-agents.cjs (commit 8c9881c for Copilot) it is said so. A wrong flag
 # makes the CLI exit nonzero, which is a failed unit, never a clean one. Read-only is enforced by the CLI's own settings where it has them
 # and, for every preset, by the workspace copy and the post-run tree hash check (orchestrate.CommandAdapter).
+# Project-level agent configuration (architecture review A1): no preset may load the reviewed repository's own instructions, MCP servers or
+# hooks. Every workspace leaves those files out (reviewiso.is_instruction_file); where a disable switch is cited, the preset also sets it:
+# opencode OPENCODE_DISABLE_PROJECT_CONFIG=1 (ARCHITECTURE_REVIEW_0.6.0 A1, checked with `opencode debug config` 1.14.20), claude
+# `--setting-sources user` (bench/compare/METHODOLOGY.md) plus `--strict-mcp-config`. codex, copilot, agy and gemini have no project-config
+# switch cited here: for them the file exclusion is the only control (PROJECT_CONFIG_RESIDUAL).
 _CLAUDE_DENY = "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
 _AGY_SETTINGS = ('{"toolPermission":"proceed-in-sandbox","enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"trustedWorkspaces":[],'
                  '"permissions":{"allow":["read_file({workdir_json})"],"ask":[],"deny":["write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}')
@@ -101,7 +106,7 @@ PRESETS = {
               "reply": "text", "flags": "accepted with a real CLI (rc5): codex exec -s read-only"},
     "claude": {"argv": ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "Read,Grep,Glob", "--disable-slash-commands",
                         "--permission-mode", "dontAsk", "--allowedTools", "Read(/{workdir}/**)", "--disallowedTools", _CLAUDE_DENY,
-                        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'],
+                        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "user"],
                "model": ["--model"], "reply": "claude",
                "flags": "unverified flags: names present in the installed Claude Code 2.1.353 binary (read-only byte scan) and in run-agents.cjs "
                         "ff8913c; prompt on stdin with -p not run against the real CLI"},
@@ -119,9 +124,13 @@ PRESETS = {
                "flags": "unverified flags: plan (read-only) approval mode is cited in acceptance/hardening/08-platforms (geminicli.com policy "
                         "engine); the --approval-mode spelling and stdin prompt are not confirmed; Gemini CLI is not installed here"},
     "opencode": {"argv": ["opencode", "run", "--format", "json", "--agent", "alharazin-reader"], "model": ["-m"], "reply": "opencode",
+                 "env": {"OPENCODE_DISABLE_PROJECT_CONFIG": "1"},
                  "flags": "unverified flags: from run-agents.cjs ff8913c (opencode 1.x form); permissions schema per opencode.ai/docs/permissions "
                           "(cited in 08-platforms); prompt on stdin not confirmed"},
 }
+PROJECT_CONFIG_RESIDUAL = ("codex, copilot, agy and gemini: no documented switch that stops project-level configuration is cited in this "
+                           "repository; the reviewer workspace leaves agent instruction and configuration files out (reviewiso."
+                           "is_instruction_file), but a location that list does not name would still be read by the CLI")
 # Oh My Pi (omp) has no headless preset: no documented read-only command line is known here, and upstream (DELEGATION.md ff8913c) also runs
 # OMP reviewers natively. Use host-dispatch (the host agent's own reviewers; replies ingested and validated here).
 HOST_DISPATCH_ONLY = {"omp": "Oh My Pi (omp): no documented read-only headless command line; use host-dispatch with the native OMP reviewers"}
@@ -179,7 +188,8 @@ def preset_adapter(name: str, model: str = "", codex_bin: str = "", isolation: s
         ad.parse_reply = lambda out: reply_text(out, fmt)
     ad.isolation = ("TRUSTED-HOST mode, not OS isolation: host process as the controller's user with the user's real HOME and login state; "
                     "the CLI's own read-only settings; workspace is a read-only copy of the packet context whose tree hash is checked after the "
-                    "run (the original repository is not re-verified)")
+                    "run (the original repository is not re-verified); agent instruction and configuration files are left out of the workspace"
+                    + ("" if name in ("claude", "opencode") else "; " + PROJECT_CONFIG_RESIDUAL))
     if isolation == "os-sandbox":                  # ORCH-1: kernel-enforced Seatbelt profile around the CLI (reviewiso.py)
         if name != "codex":                        # the profile allows exactly one CLI config directory; only Codex's is known
             raise ValueError("os-sandbox is available for the codex preset only; other presets run in trusted-host mode")
@@ -481,7 +491,9 @@ def plan(repo: str, out: str, profile: str = "standard", focus_classes=(), focus
     org = OC.load(repo, _read_beneath)
     from . import frameworks as FW
     fws = FW.scan(repo)
+    from . import __version__
     state = {"schema": SCHEMA, "repo": repo, "source_revision": git_head(repo) or tree_hash(repo) or "unknown", "profile": profile,
+             "engine_version": __version__,
              "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "unit_basis": basis, "selection": sel,
              "inventory": {"languages": arch.get("languages"), "file_count": arch.get("file_count"), "frameworks": frameworks(arch, fws),
                            "framework_controls": fws, "language_levels": language_levels(arch.get("languages")),
@@ -1173,7 +1185,9 @@ def execute(state: Dict, role: str, adapter, parallel: int = 4, max_invocations:
 
 
 UNKNOWN_MODELS = ("", "cli-default", "none", "?", "unknown", "test-double")
-VENDOR_FAMILIES = {"openai": ("gpt", "chatgpt", "codex", "davinci", "o"),          # "o": o1, o3, o4-mini (split at the digit) "anthropic": ("claude",), "google": ("gemini", "gemma", "palm"),
+# "o": o1, o3, o4-mini (split at the digit). The anthropic and google entries were inside the comment before 0.6.0rc1 archfix, so gemini and
+# gemma counted as two vendors (a false "independent").
+VENDOR_FAMILIES = {"openai": ("gpt", "chatgpt", "codex", "davinci", "o"), "anthropic": ("claude",), "google": ("gemini", "gemma", "palm"),
                    "meta": ("llama",), "mistral": ("mistral", "mixtral", "codestral"), "deepseek": ("deepseek",), "qwen": ("qwen",)}
 
 
@@ -1888,6 +1902,28 @@ def advice_text(state: Dict) -> str:
     lines += ["Nothing has run. To go ahead I need your yes and a limit on agent runs (I will never go past it without asking again).",
               "Needed: an agent (the Codex CLI, or this assistant's own helpers). Docker is only needed later, to confirm a finding."]
     return "\n".join(lines)
+
+
+def comparability(before: Dict, after: Dict) -> List[str]:
+    """Why two orchestrated runs do not measure the same thing (architecture review A6; core.comparability does this for SDI): profile,
+    unit set definition (focus, differential selection, passes built), reviewer model identities or engine version differ. A value a run
+    did not record (a state from before 0.6.0rc1 archfix) is a difference: equality cannot be shown. Empty when comparable."""
+    def unit_def(st):
+        sel = st.get("selection") or {}
+        return {"focus_classes": sorted(sel.get("focus_classes") or []), "focus_paths": sorted(sel.get("focus_paths") or []),
+                "differential": sel.get("differential") is not None, "passes_built": sorted(st.get("passes_built") or [])}
+
+    def models(st):
+        return sorted({"/".join(r["model_identity"]) if r.get("model_identity") else "unknown" for r in (st.get("results") or {}).values()}
+                      | {"/".join(c["model_identity"]) if c.get("model_identity") else "unknown" for c in (st.get("criticism") or {}).values()
+                         if isinstance(c, dict) and "model_identity" in c})
+    why = []
+    for name, get in (("profile", lambda st: st.get("profile")), ("unit set definition", unit_def), ("reviewer model identity", models),
+                      ("engine version", lambda st: st.get("engine_version") or "not recorded")):
+        a, b = get(before), get(after)
+        if a != b or a == "not recorded":
+            why.append(f"{name} differs ({json.dumps(a, sort_keys=True)[:200]} -> {json.dumps(b, sort_keys=True)[:200]})")
+    return why
 
 
 def drift(before: Dict, after: Dict, window: int = 3) -> Dict:

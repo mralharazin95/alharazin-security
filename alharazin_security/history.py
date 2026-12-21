@@ -56,10 +56,17 @@ MSG_CWE = ((r"sql", "CWE-89"), (r"xss|cross.?site.?script|escap", "CWE-79"), (r"
            (r"csrf", "CWE-352"), (r"ssrf", "CWE-918"), (r"deserializ|pickle|yaml", "CWE-502"), (r"auth|permission|access|idor|privilege", "CWE-862"))
 
 # (cwe, rule name, vulnerable pattern a fix removes (None: the fix only adds a check), guard pattern a fix adds). Lexical, any language.
+# Linear on hostile lines (architecture review A4): a `HEAD.*TAIL` pattern backtracks quadratically when a line repeats HEAD, so the gap
+# between HEAD and TAIL may not contain another HEAD (`(?:(?!HEAD)[^\n])*`, a match from the last HEAD before TAIL is the same match);
+# a string body is matched once through a lookahead capture (`(?=([^'"`]*))\2`, an atomic group in Python 3.9 regex).
+_SQL_CALL = r"\b(?:execute|executemany|query|raw|exec)\s*\("
+_FILE_CALL = r"\b(?:send_file|sendFile|send_from_directory|readFile(?:Sync)?|createReadStream)\s*\("
+_OPEN_CALL = r"\bopen\s*\("
+_YAML_LOAD = r"\byaml\.load\s*\("
 RULES = (
     ("CWE-89", "sql-bound-parameters",
-     r"\b(execute|executemany|query|raw|exec)\s*\(.*(['\"`]\s*(\+|%\s*[\w(])|\bf['\"]|\.format\s*\(|\$\{)",
-     r"\b(execute|executemany|query|raw)\s*\(\s*['\"`][^'\"`]*(\?|%s|:\w+|\$\d)[^'\"`]*['\"`]\s*,"),
+     _SQL_CALL + r"(?:(?!" + _SQL_CALL + r")[^\n])*(['\"`]\s*(\+|%\s*[\w(])|\bf['\"]|\.format\s*\(|\$\{)",
+     r"\b(execute|executemany|query|raw)\s*\(\s*['\"`](?=[^'\"`]*(?:\?|%s|:\w+|\$\d))(?=([^'\"`]*))\2['\"`]\s*,"),
     ("CWE-78", "command-argument-list",
      r"shell\s*=\s*True|\bos\.(system|popen)\s*\(|\bchild_process\.exec\s*\(|\bexecSync\s*\(",
      r"shell\s*=\s*False|\bshlex\.quote\s*\(|\bexecFile(Sync)?\s*\(|\bsubprocess\.(run|call|check_call|check_output|Popen)\s*\(\s*\["),
@@ -67,11 +74,12 @@ RULES = (
      r"\.innerHTML\s*=|dangerouslySetInnerHTML|\|\s*safe\b|\bmark_safe\s*\(|\bMarkup\s*\(|document\.write\s*\(|\becho\s+\$_(GET|POST|REQUEST)",
      r"\bescape(Html|HTML)?\s*\(|\bhtml\.escape\s*\(|\bsanitize\w*\s*\(|DOMPurify|\.textContent\s*=|htmlspecialchars\s*\(|\bbleach\.clean\s*\("),
     ("CWE-22", "path-containment",
-     r"\b(send_file|sendFile|send_from_directory|readFile(Sync)?|createReadStream)\s*\(.*(\+|\bpath\.join|\$\{)|"
-     r"\bopen\s*\(\s*[^,)]*(['\"]\s*\+\s*\w|\bf['\"][^'\"]*\{)",
+     _FILE_CALL + r"(?:(?!" + _FILE_CALL + r")[^\n])*(\+|\bpath\.join|\$\{)|"
+     + _OPEN_CALL + r"(?:(?!" + _OPEN_CALL + r")[^,)\n])*(['\"]\s*\+\s*\w|\bf['\"][^'\"]*\{)",
      r"\b(realpath|commonpath|secure_filename|safe_join)\s*\(|\bpath\.normalize\s*\("),
-    ("CWE-502", "safe-deserialization",
-     r"\bpickle\.loads?\s*\(|\byaml\.load\s*\((?!.*SafeLoader)|\bunserialize\s*\(|\bmarshal\.loads\s*\(",
+    ("CWE-502", "safe-deserialization",   # yaml.load( with no SafeLoader after it: only the last yaml.load( of a line can qualify
+     r"\bpickle\.loads?\s*\(|" + _YAML_LOAD + r"(?!(?:(?!" + _YAML_LOAD + r")[^\n])*(?:SafeLoader|" + _YAML_LOAD + r"))|"
+     r"\bunserialize\s*\(|\bmarshal\.loads\s*\(",
      r"\byaml\.safe_load\s*\(|SafeLoader|\bjson\.loads?\s*\("),
     ("CWE-862", "authorization-check", None,
      r"@(login_required|permission_required|requires_auth|PreAuthorize|Secured)\b|\b(has_perm|has_permission|is_authorized|authorize|"

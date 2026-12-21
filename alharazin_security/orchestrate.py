@@ -48,12 +48,15 @@ def is_secret_path(rel: str) -> bool:
 
 def make_workspace(repo: str, world_readable: bool = False):
     """A fresh, private, read-only copy of the source for ONE invocation: no symlinks, hard links or special files, no credential-like
-    files, owner-only modes, directories and files made read-only so the agent cannot rewrite the source it reviews.
+    files, no agent instruction or agent CLI configuration files (reviewiso.is_instruction_file: a CLI started in this directory would load
+    them as its own instructions, MCP servers or hooks; architecture review A1), owner-only modes, directories and files made read-only so
+    the agent cannot rewrite the source it reviews.
     Returns (root, src, excluded). Read-only is an OS permission, not a sandbox: a process running as the same user can chmod it
     back, which is why the post-run hash check stays as the second layer."""
     root = tempfile.mkdtemp(prefix="sdi-agent-ws-")
     src = os.path.join(root, "src")
-    excluded = snapshot_tree(repo, src, readable_by_others=world_readable, exclude=is_secret_path)
+    from .reviewiso import is_instruction_file
+    excluded = snapshot_tree(repo, src, readable_by_others=world_readable, exclude=lambda r: is_secret_path(r) or is_instruction_file(r))
     # world_readable is for a container agent running as another uid: the kernel's read-only bind mount (not these modes) is then the
     # protection against modification
     fm, dm = (0o444, 0o555) if world_readable else (0o400, 0o500)

@@ -14,7 +14,9 @@
 4. ONE review packet for the change, and a reviewer prompt with the DATA and SECRET rules. The reviewer is an agent CLI preset (`adapter`)
    or a reply produced elsewhere (`--reply`). A reply that does not match the review record contract exactly is malformed.
 5. Second check: a separate invocation (`--verify-adapter` or `--verdicts`) gives each candidate supported, refuted or unclear. It can
-   only remove a block. Unclear stays unclear and keeps blocking; a missing or malformed reply removes nothing.
+   only remove a block, and only when its model family is known to differ from the reviewer's (unitreview.independent); a `--verdicts`
+   file is bound to the verify packet its --out recorded and is recorded, never applied. Unclear stays unclear and keeps blocking; a
+   missing or malformed reply removes nothing.
 6. Variant search (upstream 2808c7c): each reviewer candidate that is high/critical and not refuted, or medium and supported, gets
    variants.variant_leads on the head tree; a needed search that could not run is a gap.
 7. Gate. Exit 0 pass; 1 blocking findings; 3 incomplete (reviewer not run, failed, timed out, refused or malformed; changed lines not in
@@ -60,7 +62,6 @@ TREE_FILES, TREE_BYTES = 5000, 40 << 20
 LINK_MAX = 4096
 MAX_FINDINGS = 30
 FIELD_MAX = 4000
-TM_MAX = 60_000
 REV = re.compile(r"[0-9A-Za-z._/@^~-]{1,200}")
 DATA_EXT = {".json", ".yaml", ".yml", ".xml", ".csv", ".tsv", ".toml", ".ini", ".sql", ".graphql", ".proto", ".plist"}
 DOC_EXT = {".md", ".rst", ".txt", ".adoc", ".markdown"}
@@ -378,9 +379,11 @@ def lens_entries(baseroot: str, headroot: str, base_files: List[str], head_files
                   "limit": "only the changed files are compared; a guard applied in an unchanged file is not seen on either side"}
 
 
-def lens_history(g: H._Git, repo: str, mb: str, h: str, ch: Dict[str, Dict], headroot: str) -> Tuple[List[Dict], Dict]:
-    """The change against the past security fixes reachable from its base (history.collect)."""
-    _tip, _rng, fixes, gaps, stats = H.collect(repo, upto=mb, max_commits=500)
+def lens_history(g: H._Git, repo: str, mb: str, h: str, ch: Dict[str, Dict], headroot: str, max_commits: int = 500,
+                 allow_limits: bool = False) -> Tuple[List[Dict], Dict, List[str]]:
+    """The change against the past security fixes reachable from its base (history.collect). What history.collect could not read (shallow
+    clone, commit cap, truncated log) is a gap of the review unless the operator declared that limit allowed (L1)."""
+    _tip, _rng, fixes, gaps, stats = H.collect(repo, upto=mb, max_commits=max_commits)
     recs = []
     for fix in fixes:
         for r in fix["rules"]:
@@ -419,7 +422,11 @@ def lens_history(g: H._Git, repo: str, mb: str, h: str, ch: Dict[str, Dict], hea
         if (r["file"], r["line"], r["cwe"]) not in seen:
             seen.add((r["file"], r["line"], r["cwe"]))
             out.append(r)
-    return out, {"fixes_before_base": len(fixes), "commits_read": stats.get("commits_read"), "limitations": gaps}
+    info = {"fixes_before_base": len(fixes), "commits_read": stats.get("commits_read"), "limitations": gaps, "limits_allowed": allow_limits}
+    # every limit that left history unread is a gap; the depth of diff-only fix detection (commits without a message signal) is a fixed
+    # heuristic bound, not missing history, and stays a limitation
+    missing = [x for x in gaps if not x.startswith("diff-only detection")]
+    return out, info, ([] if allow_limits else [f"history lens: {x} (allow a declared limit with --allow-history-limits)" for x in missing])
 
 
 def lens_deps(baseroot: str, headroot: str) -> Tuple[List[Dict], Dict, List[str]]:
@@ -570,19 +577,27 @@ def _invoke(adapter, role: str, prompt: str, root: str, timeout: int, log: List[
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- run
+def _refuted(r: Dict) -> bool:
+    """A refuted verdict that may remove a block: only from an independent second reviewer (architecture review A2)."""
+    return r.get("verification") == "refuted" and r.get("verification_applied") is True
+
+
 def _sev_ok(sev: str, fail_on: str) -> bool:
     return fail_on != "never" and SEVERITIES.index(sev) <= SEVERITIES.index(fail_on)
 
 
 def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional[str] = None, verifier=None, verdicts: Optional[str] = None,
         fail_on: str = "high", min_confidence: str = "medium", scope=(), context: int = 3, max_diff_bytes: int = MAX_DIFF_BYTES,
-        allow_partial: bool = False, timeout: int = 900, merge_base: bool = True) -> Dict:
+        allow_partial: bool = False, timeout: int = 900, merge_base: bool = True, history_max_commits: int = 500,
+        allow_history_limits: bool = False) -> Dict:
     if fail_on not in FAIL_ON or min_confidence not in CONFIDENCES:
         raise ValueError("bad --fail-on or --min-confidence")
     if not isinstance(context, int) or not 0 <= context <= MAX_CONTEXT:
         raise ValueError(f"--context must be 0..{MAX_CONTEXT}")
     if not isinstance(max_diff_bytes, int) or not 1000 <= max_diff_bytes <= 4_000_000:
         raise ValueError("--max-diff-bytes must be 1000..4000000")
+    if not isinstance(history_max_commits, int) or not 1 <= history_max_commits <= 100_000:
+        raise ValueError("--history-max-commits must be 1..100000")
     scope = [s.strip("/") for s in scope if s.strip("/")]
     repo = os.path.realpath(repo)
     t0 = time.time()
@@ -712,7 +727,8 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
         code_h = [p for p in changed_head if os.path.isfile(os.path.join(headroot, p))]
         code_b = [p for p in changed_base if os.path.isfile(os.path.join(baseroot, p))]
         lens("entries", lens_entries, baseroot, headroot, code_b, code_h)
-        lens("history", lens_history, g, repo, mb, h_sha, {p: c for p, c in ch.items() if p in htree}, headroot)
+        lens("history", lens_history, g, repo, mb, h_sha, {p: c for p, c in ch.items() if p in htree}, headroot, history_max_commits,
+             allow_history_limits)
         if any(_is_deps(p.rsplit("/", 1)[-1], dnames) for p in ch):
             db, dh = os.path.join(work, "dep-base"), os.path.join(work, "dep-head")
             os.mkdir(db, 0o700)
@@ -723,7 +739,7 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
         lens("infra", lens_infra, baseroot, headroot, code_b, code_h, added)
         lens("ai", lens_ai, baseroot, headroot, code_b, code_h, added)
 
-        tm = _threat_model(g, mb, h_sha, btree, htree)
+        tm = _threat_model(g, btree, htree)
         pk_files = [{k: v for k, v in f.items() if k != "_all" and (v or k in ("path", "status", "reviewed"))} for f in files]
         packet = {"schema": PACKET_SCHEMA, "base": b_sha, "head": h_sha, "merge_base": mb, "files": pk_files, "threat_model": tm,
                   "lens_results": [{k: r[k] for k in ("source", "title", "severity", "cwe", "file", "line", "kind", "path")} for r in lens_recs][:60],
@@ -765,19 +781,27 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
                              else "hunk" if r["line"] in (ch.get(r["file"]) or {}).get("hunk_lines", ()) else
                              "file" if r["file"] in ch else "outside-diff")
 
-        # second check: one separate invocation for every candidate; it can only remove a block
+        # second check: one separate invocation for every candidate; it can only remove a block, and only when it is independent (A2)
         ver = {"status": "not_run", "independent_of_reviewer": None}
-        if recs and (verifier is not None or verdicts is not None):
+        vpk_sha = None
+        if recs:
             vpk = {"schema": PACKET_SCHEMA + "+verify", "head": h_sha, "candidates": [{k: r[k] for k in ("id",) + FINDING_KEYS} for r in recs],
                    "threat_model": tm, "changes": [f for f in pk_files if f["path"] in {r["file"] for r in recs}]}
+            vpk_sha = hashlib.sha256(json.dumps(vpk, sort_keys=True).encode()).hexdigest()
             vprompt = O.PRE + DATA_RULE + " " + SECRET_RULE + "\n" + VERIFY_METHOD + "\n" + O._fence("verify_packet", json.dumps(vpk, indent=1)) + \
                 "\n" + O._contract(VERIFY_CONTRACT)
-            _io.nofollow_write(vprompt, os.path.join(out, "verify-prompt.txt"))
+            _io.nofollow_write(vprompt, os.path.join(out, "verify-prompt.txt"))   # written on every run with candidates: --verdicts answers it
+        if recs and (verifier is not None or verdicts is not None):
             vdoc, ventry = (None, None)
             vraw: List[str] = []
             if verdicts is None:
                 vdoc, ventry = _invoke(verifier, "diff-verifier", vprompt, headroot, timeout, log, vraw)
             vstate, vd, vwhy = _reply_doc(vdoc, verdicts, ventry, vraw)
+            if verdicts is not None and _recorded_packet(out, "verify_packet_sha256") != vpk_sha:
+                # bound like --reply: the run that wrote verify-prompt.txt recorded the verify packet's hash in <out>/review.json
+                vstate, vd, vwhy = "failed", None, ("the --verdicts file is not bound to this verify packet: run diff-review with the same "
+                                                    "--base, --head, options, --reply and --out first, give that verify-prompt.txt to the second "
+                                                    "reviewer, then pass its reply")
             if vraw:
                 _io.nofollow_write(vraw[-1], os.path.join(out, "verify-reply.txt"))
             got: Dict[str, Dict] = {}
@@ -785,17 +809,25 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
                 verr, got = validate_verdicts(vd, {r["id"] for r in recs})
                 if verr:
                     vstate, vwhy = "malformed", "; ".join(verr)[:600]
-            ver = {"status": vstate, "why": H.clean(vwhy, 400), "verdicts": len(got)}
+            ver = {"status": vstate, "why": H.clean(vwhy, 400), "verdicts": len(got), "independent_of_reviewer": None}
             if entry and ventry:
                 from . import unitreview as U
                 ver["independent_of_reviewer"] = U.independent(U.model_identity(entry.get("model"), entry.get("provider")),
                                                                U.model_identity(ventry.get("model"), ventry.get("provider")))
+            # only a second reviewer of a KNOWN, different model family may remove or lower a block; a verdicts file (its model cannot be
+            # established here), the same family or an unknown model is recorded, never applied (unitreview.account, passes.py: same rule)
+            applies = ver["independent_of_reviewer"] is True
+            if not applies:
+                ver["not_applied"] = ("verdicts are recorded but cannot remove or lower a block: " +
+                                      ("a verdicts file does not establish the second reviewer's model" if verdicts is not None else
+                                       "the second reviewer's model family is the same as the reviewer's" if ver["independent_of_reviewer"] is False
+                                       else "the model family of the reviewer or of the second reviewer is not known"))
             for r in recs:
                 v = got.get(r["id"])
                 r["verification"] = v["verdict"] if v else ("no verdict" if vstate == "reviewed" else "not completed")
                 if v:
-                    r["verification_reason"], r["verification_evidence"] = v["reason"], v["evidence"]
-                    if SEVERITIES.index(v["severity"]) > SEVERITIES.index(r["severity"]):
+                    r["verification_reason"], r["verification_evidence"], r["verification_applied"] = v["reason"], v["evidence"], applies
+                    if applies and SEVERITIES.index(v["severity"]) > SEVERITIES.index(r["severity"]):
                         r["severity_checked"] = v["severity"]          # only ever lowers: no verdict makes a finding block more
         else:
             for r in recs:
@@ -805,7 +837,7 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
         from . import variants as VA
         for r in recs:
             sev = r.get("severity_checked", r["severity"])
-            need = r["source"] == "reviewer" and r["kind"] == "vulnerability" and r["location"] != "invalid" and r["verification"] != "refuted" \
+            need = r["source"] == "reviewer" and r["kind"] == "vulnerability" and r["location"] != "invalid" and not _refuted(r) \
                 and (sev in ("critical", "high") or (sev == "medium" and r["verification"] == "supported"))
             if not need:
                 continue
@@ -817,7 +849,7 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
     finally:
         O.drop_workspace(work)
 
-    blocking = [r for r in recs if r["kind"] == "vulnerability" and r["location"] != "invalid" and r["verification"] != "refuted"
+    blocking = [r for r in recs if r["kind"] == "vulnerability" and r["location"] != "invalid" and not _refuted(r)
                 and _sev_ok(r.get("severity_checked", r["severity"]), fail_on) and CONFIDENCES.index(r["confidence"]) <= CONFIDENCES.index(min_confidence)]
     for r in recs:
         r["blocking"] = r in blocking
@@ -827,14 +859,15 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
     head_ar = {PASS: "لا نتيجة مانعة", FINDINGS: f"{len(blocking)} نتيجة مانعة", INCOMPLETE: "المراجعة غير مكتملة"}[code]
     res = {"schema": SCHEMA, "tool": TOOL, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "base": b_sha, "head": h_sha,
            "merge_base": mb, "partial_clone": bool(pc and pc.strip()), "policy": {"fail_on": fail_on, "min_confidence": min_confidence,
-           "scope": scope, "context": context, "max_diff_bytes": max_diff_bytes, "allow_partial": allow_partial},
+           "scope": scope, "context": context, "max_diff_bytes": max_diff_bytes, "allow_partial": allow_partial,
+           "history_max_commits": history_max_commits, "allow_history_limits": allow_history_limits},
            "exit": code, "status": status, "reviewer": {"state": state, "why": H.clean(why, 400), "adapter": getattr(adapter, "name", "reply-file" if reply else None),
                                                        "simulated": bool(getattr(adapter, "simulated", False))},
            "verification": ver, "files": [{k: v for k, v in f.items() if k not in ("_all", "hunks")} for f in files],
            "missing_lines": missing, "lenses": lenses, "findings": recs, "blocking": [r["id"] for r in blocking], "gaps": gaps,
            "limitations": limits[:30] + ["a model review and lexical lenses: a pass is not proof that the change is safe; nothing here is confirmed",
-                                         "the reviewer reads the head tree from git objects (secret-like and agent instruction files left out)"],
-           "packet_sha256": packet["sha256"], "invocations": log, "duration_s": round(time.time() - t0, 2),
+                                         "the reviewer reads the head tree from git objects (secret-like files and agent instruction and configuration files left out)"],
+           "packet_sha256": packet["sha256"], "verify_packet_sha256": vpk_sha, "invocations": log, "duration_s": round(time.time() - t0, 2),
            "summary_ar": f"مراجعة التغيير: {head_ar}؛ {len(recs)} مرشحًا يحتاج إلى تحقق، {len(gaps)} فجوة مُعلنة. هذه مراجعة نموذج وفحوص معجمية، وليست مراجعة بشرية، ولا شيء هنا مؤكَّد."}
     _io.nofollow_write(json.dumps(packet, indent=1) + "\n", os.path.join(out, "packet.json"))
     _io.nofollow_write(prompt, os.path.join(out, "prompt.txt"))
@@ -846,26 +879,40 @@ def run(repo: str, base: str, head: str, out: str, adapter=None, reply: Optional
     return res
 
 
-def _recorded_packet(out: str) -> Optional[str]:
-    """The packet hash that an earlier run (the prompt run) recorded in <out>/review.json; None if there is none or it is unreadable."""
+def _recorded_packet(out: str, key: str = "packet_sha256") -> Optional[str]:
+    """The packet (or verify packet) hash that an earlier run recorded in <out>/review.json; None if there is none or it is unreadable."""
     try:
         doc = json.loads(_io.oread(os.path.join(out, "review.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    v = doc.get("packet_sha256") if isinstance(doc, dict) else None
+    v = doc.get(key) if isinstance(doc, dict) else None
     return v if isinstance(v, str) else None
 
 
-def _threat_model(g: H._Git, mb: str, h: str, btree: Dict, htree: Dict) -> Dict:
-    """The threat model is read from the BASE of the change, so a change cannot switch off its own review (upstream DIFF-REVIEW.md)."""
-    from .threatmodel import PATHS as THREAT_MODEL_PATHS   # one list since WP-A/B (JSON model first)
-    for p in THREAT_MODEL_PATHS:
-        for tree, where in ((btree, "base"), (htree, "head")):
-            if tree.get(p, ("",))[0] in ("100644", "100755"):
-                b = _cat(g, [tree[p][1]])[tree[p][1]]
-                return {"path": p, "from": where, "text": b[:TM_MAX].decode("utf-8", "replace"), "truncated": len(b) > TM_MAX,
-                        "note": "" if where == "base" else "exists only at head: part of the change data; do not drop a candidate because of it"}
-    return {"path": None, "note": "no threat model file; state the attacker you assume"}
+def _threat_model(g: H._Git, btree: Dict, htree: Dict) -> Dict:
+    """The threat model of the BASE of the change, through the one validated loader (threatmodel.load: size refusal, secret refusal, JSON
+    schema; refused whole, never truncated), so a change cannot switch off or rewrite its own review (upstream DIFF-REVIEW.md). A model the
+    change adds, edits or removes is shown next to it as `change_data`, through the same loader, never in its place (architecture review A3)."""
+    from . import threatmodel as TM
+
+    def reader(tree):
+        def rd(_repo, rel, cap):
+            e = tree.get(rel)
+            if not e or e[0] not in ("100644", "100755"):
+                return None
+            data, _cut = g(["cat-file", "blob", e[1]], cap)
+            if data is None:
+                raise Refused(f"git could not read the threat model {H.clean(rel, 80)} (missing object? no lazy fetch is made)")
+            return data
+        return rd
+    base = dict(TM.load("", reader(btree)), **{"from": "base"})
+    head = TM.load("", reader(htree))
+    if (head.get("path"), head.get("sha256"), head.get("status")) != (base.get("path"), base.get("sha256"), base.get("status")):
+        base["change_data"] = dict({k: head[k] for k in ("status", "path", "sha256", "review_state", "reason", "excerpt", "excerpt_truncated")
+                                    if k in head}, note="the threat model as this change leaves it: data of the change under review, not the "
+                                                        "owners' standing guidance; it never replaces the base model and no candidate is dropped "
+                                                        "because of it")
+    return base
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- reports
@@ -884,13 +931,15 @@ def report(res: Dict) -> str:
     out = [f"# Alharazin Security diff review: {head}", "", res["summary_ar"], "",
            f"Base `{res['base'][:12]}` (merge base `{res['merge_base'][:12]}`), head `{res['head'][:12]}`. Policy: fail on "
            f"{res['policy']['fail_on']}, minimum confidence {res['policy']['min_confidence']}. Reviewer: {res['reviewer']['state']}"
-           f"{' (SIMULATED test double)' if res['reviewer']['simulated'] else ''}; second check: {res['verification']['status']}.",
+           f"{' (SIMULATED test double)' if res['reviewer']['simulated'] else ''}; second check: {res['verification']['status']}."
+           + (f" {_md(res['verification']['not_applied'], 300)}." if res["verification"].get("not_applied") else ""),
            "", "Every item is a model review or a lexical lead (needs_validation), not a human review and not confirmed.", ""]
     if res["findings"]:
         out += ["| id | block | severity | confidence | where | title | source | second check |", "|---|---|---|---|---|---|---|---|"]
         for r in sorted(res["findings"], key=lambda r: (not r["blocking"], SEVERITIES.index(r["severity"])))[:30]:
             out.append(f"| {r['id']} | {'yes' if r['blocking'] else 'no'} | {r['severity']} | {r['confidence']} | {_md(r['file'], 120)}:{r['line']} "
-                       f"({r['location']}) | {_md(r['title'], 160)} | {r['source']} | {r['verification']} |")
+                       f"({r['location']}) | {_md(r['title'], 160)} | {r['source']} | {r['verification']}"
+                       f"{' (not applied)' if r.get('verification_applied') is False else ''} |")
         if len(res["findings"]) > 30:
             out.append(f"\n{len(res['findings']) - 30} more in review.json.")
     if res["gaps"]:

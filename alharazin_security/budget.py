@@ -24,10 +24,10 @@ import math
 from functools import lru_cache
 from typing import Dict, List, Optional, Sequence
 
-# Release gate G7: measured error up to +75% and no independent validation. Every estimate carries this label (JSON and text); a budget is
+# Release gate G7: measured error (0.6.0 calibration, leave-one-run-out: invocations up to 98%) and no independent validation. Every estimate carries this label (JSON and text); a budget is
 # authorized only as an explicit invocation cap the user chooses (authorize), never from an estimate. The label stays until an independent
 # evaluation shows the stated error bound; the calibration's own leave-one-run-out error is printed next to it (calibration.measured_error).
-EXPERIMENTAL_LABEL = "experimental, unverified (measured error up to +75%); not for budget authorization"
+EXPERIMENTAL_LABEL = "experimental, unverified (leave-one-run-out error on 3 recorded runs: invocations up to 98%, wall time up to 35%); not for budget authorization"
 CALIBRATION_FILE = "estimator_calibration.json"
 CALIBRATION_SCHEMA = "alharazin-estimator-calibration/1"
 MIN_RUNS = 2              # a ratio measured on fewer runs is "insufficient data" (one run gives no spread at all)

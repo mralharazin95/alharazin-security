@@ -428,6 +428,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     oc.add_argument("--timeout", type=int, default=900)
     oc.add_argument("--pass", dest="passes", action="append", default=[], help="advanced pass to build (repeatable); default: the profile's passes")
     oc.add_argument("--against", help="drift: another orchestration state directory (the earlier revision)")
+    oc.add_argument("--accept-mismatch", default="", help="gate: the reason two runs with a different profile, unit selection, passes, reviewer "
+                    "model or engine version are compared anyway; the output still says NOT COMPARABLE")
     oc.add_argument("--usd-per-mtok-in", type=float)
     oc.add_argument("--usd-per-mtok-out", type=float)
     dsp = sub.add_parser("dep-source", allow_abbrev=False, help="dependency source review: verify ONE exact package version against a pinned sha256 and extract it safely for reading; offline by default, never executes, installs or imports anything; writes an alharazin-depsource/1 evidence record (exit 0 ok, 2 refused, 3 sha256 mismatch)")
@@ -455,9 +457,11 @@ def _main(argv: Optional[List[str]] = None) -> int:
     dr.add_argument("--model", default="")
     dr.add_argument("--agent-bin", default="")
     dr.add_argument("--reply", help="the reviewer's raw reply, produced elsewhere from prompt.txt (instead of --adapter)")
-    dr.add_argument("--verify-adapter", default="", help="second-check agent preset (a separate invocation; it can only remove a block)")
+    dr.add_argument("--verify-adapter", default="", help="second-check agent preset (a separate invocation; it can only remove a block, and only "
+                    "when --model and --verify-model name different model families)")
     dr.add_argument("--verify-model", default="")
-    dr.add_argument("--verdicts", help="the second check's raw reply, produced elsewhere from verify-prompt.txt")
+    dr.add_argument("--verdicts", help="the second check's raw reply, produced elsewhere from the verify-prompt.txt that the same --out recorded "
+                    "(bound to it like --reply); recorded only: a verdicts file never removes or lowers a block")
     dr.add_argument("--fail-on", default="high", choices=["critical", "high", "medium", "low", "never"])
     dr.add_argument("--min-confidence", default="medium", choices=["high", "medium", "low"])
     dr.add_argument("--scope", action="append", default=[], help="review only these paths (repeatable); a data file named exactly is reviewed even when large")
@@ -465,6 +469,9 @@ def _main(argv: Optional[List[str]] = None) -> int:
     dr.add_argument("--max-diff-bytes", type=int, default=160000)
     dr.add_argument("--allow-partial", action="store_true", help="changed lines left out of the packet by the diff budget do not make the review incomplete")
     dr.add_argument("--no-merge-base", action="store_true", help="compare base and head directly")
+    dr.add_argument("--history-max-commits", type=int, default=500, help="history lens: commits read before the base (1..100000)")
+    dr.add_argument("--allow-history-limits", action="store_true", help="a history lens limit (shallow clone, commit cap, truncated log) is a "
+                    "declared limitation instead of a gap that makes the review incomplete")
     dr.add_argument("--timeout", type=int, default=900)
     dr.add_argument("--github-annotations", action="store_true", help="print GitHub workflow annotations")
     hy = sub.add_parser("history", help="history lens: past security-fix commits (read through the hardened git context, no hooks, filters or external diff) "
@@ -789,7 +796,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
             ver = UR.preset_adapter(a.verify_adapter, a.verify_model, a.agent_bin) if a.verify_adapter else None
             res = DRV.run(a.repo, a.base, a.head, a.out, adapter=ad, reply=a.reply, verifier=ver, verdicts=a.verdicts, fail_on=a.fail_on,
                           min_confidence=a.min_confidence, scope=a.scope, context=a.context, max_diff_bytes=a.max_diff_bytes,
-                          allow_partial=a.allow_partial, timeout=a.timeout, merge_base=not a.no_merge_base)
+                          allow_partial=a.allow_partial, timeout=a.timeout, merge_base=not a.no_merge_base,
+                          history_max_commits=a.history_max_commits, allow_history_limits=a.allow_history_limits)
         except ValueError as e:
             print(f"alharazin-security: diff-review: {e}", file=sys.stderr)
             return 2
@@ -958,8 +966,19 @@ def _orchestrate(a, UR) -> int:
             print(json.dumps(st["budget"], indent=1))
             return 0
         if a.action == "gate":                       # diff/PR gate (matrix row 28): 0 pass, 1 introduced findings, 3 incomplete coverage
-            d = UR.drift(UR.load(a.against), st)
-            print(json.dumps({"introduced": len(d["introduced"]), "coverage": d["coverage"]}, indent=1))
+            before = UR.load(a.against)
+            why = UR.comparability(before, st)       # A6: a different measure is never "nothing introduced"
+            if why and not a.accept_mismatch.strip():
+                print(json.dumps({"comparable": False, "mismatch": why}, indent=1))
+                print("refused: the two runs are not comparable (" + "; ".join(why)[:600] + "); rerun both sides with the same profile, "
+                      "selection, passes, reviewer model and engine, or state the mismatch with --accept-mismatch REASON", file=sys.stderr)
+                return 3
+            d = UR.drift(before, st)
+            res = {"introduced": len(d["introduced"]), "coverage": d["coverage"], "comparable": not why}
+            if why:
+                res.update(mismatch=why, accepted_mismatch=a.accept_mismatch[:500],
+                           note="NOT COMPARABLE: the runs measure different things; the result below is not a like-for-like comparison")
+            print(json.dumps(res, indent=1))
             # codex-ver1 H-06: both sides must be complete; an incomplete baseline makes "nothing introduced" meaningless
             return 3 if "complete" != d["coverage"]["after"] or "complete" != d["coverage"]["before"] else (1 if d["introduced"] else 0)
         if a.action == "estimate":

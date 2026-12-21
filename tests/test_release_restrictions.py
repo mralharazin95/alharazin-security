@@ -4,7 +4,7 @@ G5: the controller, the verifier and the coding agent run as the same OS user, s
 forge a passing verdict, ledger or record. Every output of fix, fix-check, verify-repair, runner serve/verify, bind-evidence, sign-run-metadata,
 approve-test (and the repair attestation) carries a machine-readable "trust" field and a human line saying so; verify-repair never prints a
 bare VERIFIED/OK headline.
-G7: every estimate says it is experimental, unverified (measured error up to +75%) and not for budget authorization, in JSON and in text."""
+G7: every estimate says it is experimental, unverified (states the measured error) and not for budget authorization, in JSON and in text."""
 import contextlib
 import io
 import json
@@ -171,7 +171,7 @@ class Runner(TrustMixin, TR.Base):
 
 
 class Estimator(unittest.TestCase):
-    LABEL = "experimental, unverified (measured error up to +75%); not for budget authorization"
+    LABEL = "experimental, unverified (leave-one-run-out error on 3 recorded runs: invocations up to 98%, wall time up to 35%); not for budget authorization"
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

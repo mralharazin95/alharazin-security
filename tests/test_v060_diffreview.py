@@ -55,15 +55,15 @@ def wrap(doc):
     return "<<<SDI-JSON\n" + json.dumps(doc) + "\nSDI-JSON>>>"
 
 
-def reviewer(findings=(), not_reviewed=(), seen=None):
+def reviewer(findings=(), not_reviewed=(), seen=None, model="test-double"):
     def respond(role, prompt):
         if seen is not None:
             seen.append((role, prompt))
         return wrap({"findings": list(findings), "not_reviewed": list(not_reviewed), "notes": ""})
-    return O.ScriptedAdapter(respond, name="scripted-reviewer")
+    return O.ScriptedAdapter(respond, name="scripted-reviewer", model=model)
 
 
-def verifier(verdict_for, seen=None):
+def verifier(verdict_for, seen=None, model="test-double"):
     """verdict_for(candidate) -> (verdict, severity) or None (no verdict)."""
     def respond(role, prompt):
         if seen is not None:
@@ -77,7 +77,7 @@ def verifier(verdict_for, seen=None):
             if v:
                 out.append({"id": c["id"], "verdict": v[0], "severity": v[1], "reason": "checked", "evidence": f"{c['file']}:{c['line']}"})
         return wrap({"verdicts": out})
-    return O.ScriptedAdapter(respond, name="scripted-verifier")
+    return O.ScriptedAdapter(respond, name="scripted-verifier", model=model)
 
 
 def rd(path):
@@ -277,8 +277,8 @@ class ReviewerStates(Base):
 class Verification(Base):
     def test_refuted_removes_block_unclear_and_malformed_keep_it(self):
         self.sqli_change()
-        rv = reviewer([finding("app/db.py", 2)])
-        res = self.run_dr(adapter=rv, verifier=verifier(lambda c: ("refuted", "high")))
+        rv = reviewer([finding("app/db.py", 2)], model="gpt-5")          # archfix A2: only a known, different model family removes a block
+        res = self.run_dr(adapter=rv, verifier=verifier(lambda c: ("refuted", "high"), model="claude-opus-5-5"))
         self.assertEqual((res["exit"], res["findings"][0]["verification"]), (DR.PASS, "refuted"))
         self.assertNotIn("variant_search", res["findings"][0])             # a refuted finding needs no variant search
         res = self.run_dr(adapter=rv, verifier=verifier(lambda c: ("unclear", "high")))
@@ -287,7 +287,7 @@ class Verification(Base):
         self.assertEqual((res["exit"], res["verification"]["status"]), (DR.FINDINGS, "malformed"))
         res = self.run_dr(adapter=rv, verifier=verifier(lambda c: None))                     # no verdict for the id: keeps blocking
         self.assertEqual((res["exit"], res["findings"][0]["verification"]), (DR.FINDINGS, "no verdict"))
-        res = self.run_dr(adapter=rv, verifier=verifier(lambda c: ("supported", "medium")))   # rated below --fail-on: no block
+        res = self.run_dr(adapter=rv, verifier=verifier(lambda c: ("supported", "medium"), model="claude-opus-5-5"))   # below --fail-on
         self.assertEqual((res["exit"], res["findings"][0]["severity_checked"]), (DR.PASS, "medium"))
         res = self.run_dr(adapter=reviewer([finding("app/db.py", 2, sev="low")]), verifier=verifier(lambda c: ("supported", "critical")))
         self.assertEqual(res["exit"], DR.PASS)                                                # a verdict never raises a block
@@ -300,7 +300,9 @@ class Verification(Base):
         vp = os.path.join(self.tmp, "verdicts.txt")
         with open(vp, "w") as fh:
             fh.write(wrap({"verdicts": [{"id": fid, "verdict": "refuted", "severity": "high", "reason": "bound", "evidence": "app/db.py:2"}]}))
-        self.assertEqual(self.run_dr(adapter=rv, verdicts=vp)["exit"], DR.PASS)
+        res = self.run_dr(adapter=rv, verdicts=vp)         # archfix A2: bound to the verify packet, recorded, never removes a block
+        self.assertEqual((res["exit"], res["verification"]["status"]), (DR.FINDINGS, "reviewed"))
+        self.assertEqual((res["findings"][0]["verification"], res["findings"][0]["verification_applied"]), ("refuted", False))
 
 
 class Gaps(Base):

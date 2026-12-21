@@ -1,6 +1,6 @@
 {
   "name": "alharazin-security",
-  "version": "0.5.0-rc.5",
+  "version": "0.6.0-rc.1",
   "description": "Alharazin Security (formerly SDI-Drift): AI-Native Security for Modern Software. Skill-first security audit, evidence and verified repair for AI-assisted development. Local development build; not published.",
   "author": { "name": "Mahmoud J. M. Alharazin" },
   "license": "MIT"

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0rc1 — release candidate, not released (NO-GO)
+Base 0.5.0rc5 (51bfebb), preserved unchanged. Upstream reference for capability work: cloudflare/security-audit-skill ff8913c (text review
+only; no upstream code is included). Every new result is a lead (`needs_validation`) unless verified evidence exists.
+- History lens (`history`): past security fixes, reintroduced or reverted fixes, removed guards and variants; hardened git only.
+- Built-in infrastructure checks (`alharazin-infra`, 41 rules: Dockerfile, Compose, Kubernetes, Terraform, GitHub Actions, nginx, Caddy)
+  with vulnerability vs hardening kinds; framework and proxy defaults (30 sections) per review unit. `scan --fail-on` leaves out only
+  hardening notes of the built-in rules. Default scans now include one more tool: SDI against 0.5.x scans is marked not comparable.
+- AI and agent security (`aisec`): model/tool/MCP surfaces, review units and deterministic candidates for model output reaching sinks.
+- Entry points and authorization consistency for JS/TS, Go, Java, PHP and Ruby (lexical).
+- Dependencies: per-package registry privacy (private packages are never sent to public advisory services), caret rule, dependency-check
+  errors as report gaps, parser-library review units with the library source (never executed).
+- Reviewer adapters for Claude Code, Copilot CLI, Antigravity, Gemini CLI and OpenCode (fake-CLI tested, unverified flags), provider
+  refusals recorded and never retried; installer targets for omp and `agy`.
+- Guidance mode (`guide`, writes nothing); threat model draft and review (`threat-model`), used by every workflow; stated invariants from
+  repository documents and spec-2 assertions (`invariants`).
+- Differential review (`diff-review`): git-object packets, five lenses, second check that can only remove a block, CI exit codes, SARIF;
+  a reply file is graded only against the packet its output directory recorded.
+- Attack-class catalog 152 -> 403 classes with guidance, validation rule, safe counter-example and CWE (author-written, not human-reviewed);
+  per-unit class selection with stated coverage limits.
+- One-step install of skills and a reproducible single-file engine (`install.py`, `scripts/build_engine.py`).
+- H-05: opt-in verifier under a separate OS identity (`verifier serve|doctor`, `fix-check --verifier`, `verify-repair --trusted`) with
+  owner-run setup scripts; not set up on any machine: results stay RESTRICTED. Engine fingerprint bound to its records.
+- Identity-checked reads of target files (device 0 unknown, file id 0 refused, oversized refused); FIFO and symlink-swap defects fixed;
+  macOS reviewer sandbox narrowed (still RESTRICTED); R17 review package.
+- Estimator calibrated on recorded runs with ranges and an insufficient-data path; mandatory critics reserved first (still experimental).
+- Reports: analysis-lens section, SDI evolution over several scans, five-format consistency tests; text is cut only at whitespace before
+  redaction (RC5-R1); fingerprints on one line; context-aware redaction of account names that are product words.
+- Comparison harness `bench/compare/` (three arms, isolated containers, frozen author-written ground truth): dry run only.
+- Version `0.6.0rc1` / `0.6.0-rc.1`.
+
 ## 0.5.0rc5 — release candidate, not released (NO-GO)
 - RC4-G1 (found in the owner's C7 repeat on 0.5.0rc4): the CWE-89 playbook gate read the `+` marker of an added diff line as a
   concatenation operator, so a parameterized query whose SQL literal opens a line (a multi-line `execute(` call) was always rejected.

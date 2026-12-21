@@ -45,23 +45,34 @@ def _py_calls(text: str):
     return out
 
 
-_CALL_RX = re.compile(r"([A-Za-z_$][\w$]*(?:(?:\.|->|::)[A-Za-z_$][\w$]*)*)\s*\(\s*(['\"`]?)")
-
-
 def _lex_calls(text: str):
+    """(line, dotted callee, first-arg-is-literal) for every `name(` call. Linear: lang.entries.calls scans identifiers once, instead of a
+    NAME-then-parenthesis regex that backtracks quadratically on a long identifier without a parenthesis (architecture review A4, as WP-E
+    did), and the literal check reads the line in place instead of copying the rest of the line once per call."""
+    from .lang.entries import calls
     out = []
     for i, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         if s.startswith(("//", "#", "*", "/*")):
             continue
-        for m in _CALL_RX.finditer(line):
-            out.append((i, re.sub(r"->|::", ".", m.group(1)), bool(m.group(2)) and _literal_only(line[m.end() - 1:])))
+        for name, start in calls(line, 0, len(line)):
+            k = line.index("(", start + len(name)) + 1
+            while k < len(line) and line[k].isspace():
+                k += 1
+            lit = k < len(line) and line[k] in "'\"`" and _literal_only(line, k)
+            name = name.split()[-1].lstrip(".:->")            # a chain broken by whitespace: the called part only, as before
+            out.append((i, re.sub(r"->|::", ".", name), lit))
     return out
 
 
-def _literal_only(rest: str) -> bool:
-    """The first argument is a plain string literal with nothing concatenated or interpolated into it."""
-    m = re.match(r"(['\"`])((?:\\.|(?!\1).)*)\1\s*[,)]", rest)
+# a string literal then `,` or `)`; a backslash only ever starts an escape (the older `(?!quote).` also matched a backslash, which
+# backtracked exponentially on a run of backslashes)
+_LITERAL = re.compile(r"(['\"`])((?:\\.|(?!\1)[^\\])*)\1\s*[,)]")
+
+
+def _literal_only(text: str, pos: int = 0) -> bool:
+    """The first argument (the literal starting at `pos`) is a plain string literal with nothing concatenated or interpolated into it."""
+    m = _LITERAL.match(text, pos)
     return bool(m) and not ("${" in m.group(2) and m.group(1) == "`")
 
 
